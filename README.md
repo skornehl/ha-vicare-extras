@@ -34,13 +34,13 @@ Enabled by default (tested on a Vitodens 200 / E3):
 | Hydraulic separator temperature | `heating.sensors.temperature.hydraulicSeparator` (the core entity stays empty on gas boilers) |
 | Target supply temperature per heating circuit | `heating.circuits.{x}.temperature` (core only reads it device-wide, so it never shows up) |
 | Internal boiler pump (running) and its set output in % | `heating.boiler.pumps.internal`, `heating.boiler.pumps.internal.target` |
-| Malfunction, external locks | `device.lock.*`, `heating.external.lock` |
+| Malfunction, external locks (the heating lock is deprecated, see below) | `device.lock.*`, `heating.external.lock` |
 | Status / service / info messages (count + entries) | `device.messages.*.raw` |
 | Burner stop counters by reason | `device.timeseries.burner.stops` |
 | Legionella protection running | `heating.dhw.hygiene` |
 | Holiday / holiday at home (with start/end) | `heating.operating.programs.holiday*` |
 | Schedules for heating circuit, DHW, circulation (entries as attributes) | `*.schedule` |
-| Forced-from-schedule, energy saving (with reason), summer eco | `heating.circuits.N.operating.programs.*` |
+| Forced-from-schedule, energy saving (with reason), summer eco (deprecated, see below) | `heating.circuits.N.operating.programs.*` |
 | Boiler target temperature | `heating.boiler.temperature` |
 | API data from (diagnostic timestamp, one per device) | time of the core integration's last API fetch |
 
@@ -54,6 +54,21 @@ span, so it can go down. The same features also report the burner runtime in
 seconds over both windows (`timeAllStops`, `timeLastStops`). These are
 duration sensors ("Burner runtime"), disabled by default; earlier versions
 mislabeled them as a stop reason "time limit".
+
+**Deprecated by Viessmann:** two of these values come from features the API
+marks as deprecated (removal announced for 2024-09-15), though some devices
+still report them. Their entities stay, but new installations get them
+disabled; entities that already exist keep their state.
+
+- *External lock heating* (`heating_external_lock`, `heating.external.lock`)
+  is replaced by *External lock device* (`device_external_lock`,
+  `device.lock.external`).
+- *Summer eco circuit N* (`circuit_N_program_summerEco`,
+  `heating.circuits.N.operating.programs.summerEco`) is replaced by the energy
+  saving program, *Energy saving mode circuit N*
+  (`circuit_N_program_reducedEnergySaving`), and the eco program
+  (`heating.circuits.N.operating.programs.eco`, the *Eco* preset of the core
+  climate entity).
 
 Every other enabled feature property that the core integration does not
 cover is created as a **disabled diagnostic entity**, so everything the API
