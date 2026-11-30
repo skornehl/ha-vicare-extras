@@ -126,3 +126,15 @@ async def test_every_raised_exception_is_translated() -> None:
         used |= set(re.findall(r'(?:validation_error|command_error)\(\s*"([a-z0-9_]+)"', path.read_text()))
     assert used
     assert used <= set(strings), used - set(strings)
+
+
+async def test_deprecated_values_are_disabled_by_default() -> None:
+    """heating.external.lock and summerEco are deprecated by Viessmann: kept, but off for new installs."""
+    specs = {s.key: s for s in build_specs(device(_all_features()))}
+    assert specs["heating_external_lock"].enabled_default is False
+    assert specs["circuit_1_program_summerEco"].enabled_default is False
+    # Their replacements stay enabled.
+    assert specs["device_external_lock"].enabled_default is True
+    assert specs["circuit_1_program_reducedEnergySaving"].enabled_default is True
+    assert specs["circuit_1_program_forcedLastFromSchedule"].enabled_default is True
+    assert specs["malfunction"].enabled_default is True

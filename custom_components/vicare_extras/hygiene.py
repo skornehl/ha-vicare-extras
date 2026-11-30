@@ -9,6 +9,7 @@ Features:
 
 from __future__ import annotations
 
+from collections.abc import Callable, Collection
 from datetime import time
 from typing import Any
 
@@ -49,9 +50,19 @@ HYGIENE_KEYS = {
 }
 
 
-def hygiene_keys(device: ExtrasDevice) -> set[str]:
-    """Unique-id keys of the hygiene entities this device gets."""
-    return {key for feature, keys in HYGIENE_KEYS.items() if feature in device.features for key in keys}
+def hygiene_keys(device: ExtrasDevice, skip: Collection[str] = ()) -> set[str]:
+    """Unique-id keys of the hygiene entities this device gets.
+
+    `skip` holds the keys the core integration took over for the device
+    (core_overlap.py); those entities are not created.
+    """
+    return {
+        key
+        for feature, keys in HYGIENE_KEYS.items()
+        if feature in device.features
+        for key in keys
+        if key not in skip
+    }
 
 
 def is_daily(weekdays: list[str]) -> bool:
@@ -243,3 +254,23 @@ class HygieneStartTime(HygieneEntity, TimeEntity):
         # The API only accepts minutes in 10-minute steps; validation in
         # commands.py rejects anything else with a clear message.
         await self.set_trigger(value.hour, value.minute, days)
+
+
+# ---------------------------------------------------------------- platforms
+
+
+def hygiene_factory(
+    *classes: type[HygieneEntity],
+) -> Callable[[ViCareExtrasCoordinator, ExtrasDevice], list[HygieneEntity]]:
+    """Return the entity factory of a platform for async_add_dynamic_entities.
+
+    Uses hygiene_keys() with the overlap of the device, the same as the
+    registry cleanup in __init__.py, so an entity the core took over is
+    neither created nor kept.
+    """
+
+    def factory(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> list[HygieneEntity]:
+        keys = hygiene_keys(device, coordinator.overlap(device.identifier)[0])
+        return [cls(coordinator, device) for cls in classes if cls._key in keys]
+
+    return factory

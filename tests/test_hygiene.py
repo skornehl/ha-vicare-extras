@@ -12,11 +12,14 @@ from homeassistant.exceptions import ServiceValidationError
 from custom_components.vicare_extras.entity import device_info
 from custom_components.vicare_extras.hygiene import (
     F_HYGIENE,
+    F_TEMP,
     F_TRIGGER,
     HygieneDay,
+    HygieneStartButton,
     HygieneStartTime,
     HygieneSwitch,
     HygieneTemperature,
+    hygiene_factory,
     hygiene_keys,
 )
 
@@ -115,3 +118,25 @@ async def test_hygiene_keys() -> None:
     assert hygiene_keys(dev) == {
         "dhw_hygiene_enabled", "dhw_hygiene_activate", "dhw_hygiene_day", "dhw_hygiene_time"
     }
+
+
+async def test_hygiene_keys_leave_out_what_the_core_took_over() -> None:
+    _, dev = _setup(_trigger([]), feature(F_HYGIENE), feature(F_TEMP, {"value": num(60, "celsius")}))
+    assert hygiene_keys(dev, {"dhw_hygiene_enabled", "dhw_hygiene_temperature"}) == {
+        "dhw_hygiene_activate", "dhw_hygiene_day", "dhw_hygiene_time"
+    }
+
+
+async def test_factory_creates_only_what_the_core_did_not_take_over() -> None:
+    coordinator, dev = _setup(feature(F_HYGIENE), feature(F_TEMP, {"value": num(60, "celsius")}))
+    skip: frozenset[str] = frozenset()
+    coordinator.overlap = lambda identifier: (skip, frozenset())
+    switch = hygiene_factory(HygieneSwitch, HygieneStartButton)
+    number = hygiene_factory(HygieneTemperature)
+    assert [type(e) for e in switch(coordinator, dev)] == [HygieneSwitch, HygieneStartButton]
+    assert [type(e) for e in number(coordinator, dev)] == [HygieneTemperature]
+    skip = frozenset({"dhw_hygiene_enabled", "dhw_hygiene_temperature"})
+    assert [type(e) for e in switch(coordinator, dev)] == [HygieneStartButton]
+    assert number(coordinator, dev) == []
+    # Without the feature there is nothing to create.
+    assert hygiene_factory(HygieneDay)(coordinator, dev) == []

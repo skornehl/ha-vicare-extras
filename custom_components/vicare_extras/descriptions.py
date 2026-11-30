@@ -242,10 +242,11 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
         )
 
     # --- malfunction / locks
-    for fname, key, name, dclass in (
-        ("device.lock.malfunction", "malfunction", "Malfunction", "problem"),
-        ("device.lock.external", "device_external_lock", "External lock device", None),
-        ("heating.external.lock", "heating_external_lock", "External lock heating", None),
+    for fname, key, name, dclass, enabled in (
+        ("device.lock.malfunction", "malfunction", "Malfunction", "problem", True),
+        ("device.lock.external", "device_external_lock", "External lock device", None, True),
+        # Deprecated by Viessmann (removal 2024-09-15), replaced by device.lock.external.
+        ("heating.external.lock", "heating_external_lock", "External lock heating", None, False),
     ):
         if has(fname):
             specs.append(
@@ -256,6 +257,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     feature=fname,
                     value_fn=_active,
                     device_class=dclass,
+                    enabled_default=enabled,
                 )
             )
 
@@ -402,6 +404,8 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     attrs_fn=(lambda f: {"reason": prop(f, "reason"), "demand": prop(f, "demand")})
                     if m[2] == "reducedEnergySaving"
                     else None,
+                    # summerEco is deprecated by Viessmann, replaced by reducedEnergySaving and eco.
+                    enabled_default=m[2] != "summerEco",
                 )
             )
     for fname in sorted(feats):

@@ -97,7 +97,7 @@ def expected_unique_ids(coordinator: ViCareExtrasCoordinator, identifier: str) -
     """Every unique ID the integration creates for a device right now."""
     device = coordinator.data[identifier]
     keys = {spec.key for spec in device_specs(coordinator, device)}
-    keys |= hygiene_keys(device)
+    keys |= hygiene_keys(device, coordinator.overlap(identifier)[0])
     keys.add("api_data_from")
     return unique_ids(identifier, keys)
 
