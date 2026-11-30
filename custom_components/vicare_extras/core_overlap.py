@@ -115,6 +115,25 @@ CORE_TAKEOVER: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "boiler_target_temperature",
         ("heating.boiler.temperature",),
     ),
+    # home-assistant/core#192458 (merged, HA 2026.12): today's heat production.
+    # The other periods stay in Extras, and with them the feature.
+    "heat_production_heating_currentDay": (
+        "sensor",
+        "heat_production_heating_today",
+        (),
+    ),
+    "heat_production_dhw_currentDay": (
+        "sensor",
+        "heat_production_dhw_today",
+        (),
+    ),
+    # The core has had this sensor since HA 2025.11, but PyViCare read it on
+    # fuel cells only until 2.66.0 (home-assistant/core#192703, HA 2026.12).
+    "hydraulic_separator_temperature": (
+        "sensor",
+        "hydraulic_separator_temperature",
+        ("heating.sensors.temperature.hydraulicSeparator",),
+    ),
     # home-assistant/core#194930 (open). Its service message binary sensor only
     # says whether there is one, so the Extras count with the entries stays.
     "malfunction": (
@@ -175,6 +194,13 @@ CORE_TAKEOVER_CIRCUITS: dict[str, tuple[str, str, tuple[str, ...]]] = {
 # only matter for the generic diagnostics.
 CORE_TAKEOVER_GENERIC: dict[tuple[str, str], tuple[str, ...]] = {
     ("sensor", "boiler_internal_pump_modulation"): ("heating.boiler.pumps.internal.current",),
+    # home-assistant/core#192458 (merged, HA 2026.12)
+    ("sensor", "heat_production_current"): ("heating.heat.production.current",),
+    # home-assistant/core#191289 (merged, HA 2026.12): levelOne and levelTwo
+    ("sensor", "heating_rod_runtime_level_one"): ("heating.heatingRod.runtime",),
+    ("sensor", "heating_rod_runtime_level_two"): ("heating.heatingRod.runtime",),
+    # home-assistant/core#195299 (open)
+    ("sensor", "power_consumption_current"): ("heating.power.consumption.current",),
 }
 
 CoreKeys = frozenset[tuple[str, str]]

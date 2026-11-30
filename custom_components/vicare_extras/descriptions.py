@@ -176,8 +176,8 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 )
             )
 
-    # --- hydraulic separator: the core entity exists but PyViCare only has
-    # the getter on the fuel-cell class, so it stays empty on gas boilers.
+    # --- hydraulic separator: the core sensor reads it on gas boilers only
+    # from PyViCare 2.66.0 (HA 2026.12) on; before that only on fuel cells.
     fname = "heating.sensors.temperature.hydraulicSeparator"
     if has(fname):
         specs.append(
