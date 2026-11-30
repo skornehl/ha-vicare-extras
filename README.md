@@ -249,9 +249,15 @@ Translations for more languages are welcome: `custom_components/vicare_extras/tr
 
 ## Installation
 
-1. HACS -> search for **ViCare Extras** (once it is in the HACS default
-   list; until then: HACS -> Custom repositories ->
-   `https://github.com/skornehl/ha-vicare-extras`, type Integration)
+ViCare Extras is not in the HACS default list and will not get there while it
+reads the core integration's internals
+([hacs/default#14913](https://github.com/hacs/default/pull/14913)). Add it as a
+custom repository instead:
+
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=skornehl&repository=ha-vicare-extras&category=integration)
+
+1. HACS -> three dots -> Custom repositories ->
+   `https://github.com/skornehl/ha-vicare-extras`, type Integration
 2. Install **ViCare Extras**, restart Home Assistant
 3. Settings -> Devices & services -> Add integration -> **ViCare Extras**
 
@@ -291,3 +297,6 @@ The integration reads internals of the core integration
 (`entry.runtime_data.devices`, PyViCare's `service._cache`). If a Home
 Assistant update changes them, ViCare Extras raises a repair issue and goes
 unavailable; the core integration keeps working.
+This is also why it is not in the HACS default list. The values that fit
+the core integration move there step by step instead (see
+[Values that moved into the core integration](#values-that-moved-into-the-core-integration)).
