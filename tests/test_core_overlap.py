@@ -10,6 +10,7 @@ import pytest
 from custom_components.vicare_extras import core_overlap as co
 from custom_components.vicare_extras.coordinator import ExtrasDevice
 from custom_components.vicare_extras.descriptions import build_specs
+from custom_components.vicare_extras.hygiene import hygiene_keys
 
 PUMP_FEATURES = {
     "heating.boiler.pumps.internal": {
@@ -167,16 +168,37 @@ class _Integration:
 async def test_async_core_keys_reads_loaded_integration(monkeypatch) -> None:
     sensor = SimpleNamespace(S=(SimpleNamespace(key="outside_temperature", translation_key="x"),))
     binary = SimpleNamespace(B=[SimpleNamespace(key="boiler_internal_pump_active", translation_key="y")])
+    switch = SimpleNamespace(
+        D=(SimpleNamespace(key="dhw_hygiene", translation_key="dhw_hygiene"),),
+        ENTITY_KEYS={"comfort": "quickmode_comfort"},  # a dict, not descriptions
+    )
+    number = SimpleNamespace(N=(SimpleNamespace(key="dhw_hygiene_temperature", translation_key="t"),))
 
     async def get(hass, domain):
         assert domain == "vicare"
-        return _Integration({"sensor": sensor, "binary_sensor": binary})
+        return _Integration({"sensor": sensor, "binary_sensor": binary, "switch": switch, "number": number})
 
     monkeypatch.setattr(co, "async_get_integration", get)
     assert await co.async_core_keys(None) == {
         ("sensor", "outside_temperature"),
         ("binary_sensor", "boiler_internal_pump_active"),
+        ("switch", "dhw_hygiene"),
+        ("number", "dhw_hygiene_temperature"),
     }
+
+
+async def test_async_core_keys_reads_every_core_platform(monkeypatch) -> None:
+    """Every platform of a takeover is read, and a missing one only skips itself."""
+    assert {platform for platform, _, _ in co.CORE_TAKEOVER.values()} <= set(co.CORE_PLATFORMS)
+    assert {platform for platform, _, _ in co.CORE_TAKEOVER_CIRCUITS.values()} <= set(co.CORE_PLATFORMS)
+    number = SimpleNamespace(N=(SimpleNamespace(key="dhw_hygiene_temperature", translation_key="t"),))
+
+    async def get(hass, domain):
+        # An older core without the other platforms (KeyError on import).
+        return _Integration({"number": number})
+
+    monkeypatch.setattr(co, "async_get_integration", get)
+    assert await co.async_core_keys(None) == {("number", "dhw_hygiene_temperature")}
 
 
 async def test_async_core_keys_survives_import_errors(monkeypatch) -> None:
@@ -197,8 +219,13 @@ async def test_async_core_keys_reads_installed_core() -> None:
     """Against the installed Home Assistant: the real description keys are found."""
     vicare_sensor = pytest.importorskip("homeassistant.components.vicare.sensor")
     vicare_binary = pytest.importorskip("homeassistant.components.vicare.binary_sensor")
+    vicare_number = pytest.importorskip("homeassistant.components.vicare.number")
+    vicare_switch = pytest.importorskip("homeassistant.components.vicare.switch")
     assert "outside_temperature" in co.description_keys(vicare_sensor)
     assert "circulationpump_active" in co.description_keys(vicare_binary)
+    assert "dhw_temperature" in co.description_keys(vicare_number)
+    # Older cores have only the ventilation quickmode switches, without descriptions.
+    assert co.description_keys(vicare_switch) <= {"dhw_hygiene"}
 
 
 async def test_remove_orphaned_entities(monkeypatch) -> None:
@@ -299,6 +326,16 @@ TAKEOVER_FEATURES = {
             "active": {"type": "boolean", "value": False},
         }
     },
+    "heating.dhw.temperature.hygiene": {
+        "properties": {"value": {"type": "number", "value": 60, "unit": "celsius"}}
+    },
+    "heating.dhw.hygiene.trigger": {
+        "properties": {
+            "startHour": {"type": "number", "value": 3},
+            "startMinute": {"type": "number", "value": 0},
+            "weekdays": {"type": "array", "value": ["Sat"]},
+        }
+    },
     "heating.boiler.temperature": {
         "properties": {"value": {"type": "number", "value": 54, "unit": "celsius"}}
     },
@@ -326,8 +363,10 @@ CORE_WITH_EVERYTHING = frozenset(
 
 
 def _takeover_keys(core_keys, created=None, circuits=None) -> set[str]:
+    """Keys of the curated, generic and writable (hygiene) entities Extras creates."""
     dev = ExtrasDevice("gateway_device", "E3_Vitodens_200", dict(TAKEOVER_FEATURES))
-    return {spec.key for spec in build_specs(dev, None, co.taken_over(core_keys, created, circuits))}
+    overlap = co.taken_over(core_keys, created, circuits)
+    return {spec.key for spec in build_specs(dev, None, overlap)} | hygiene_keys(dev, overlap[0])
 
 
 async def test_every_takeover_names_a_curated_entity() -> None:
@@ -353,6 +392,8 @@ async def test_a_new_core_takes_over_everything_it_created() -> None:
     # The core has the total of each stop reason; the last stops and the runtime stay.
     assert not any(key.startswith("burner_stops_") and key.endswith("_allstops") and "time" not in key for key in keys)
     assert {"burner_stops_normalStop_laststops", "burner_stops_time_allstops", "burner_stops_time_laststops"} <= keys
+    # Legionella protection: its start and starting it now stay writable entities of Extras.
+    assert {"dhw_hygiene_activate", "dhw_hygiene_day", "dhw_hygiene_time"} <= keys
 
 
 async def test_circuits_are_taken_over_one_by_one() -> None:
@@ -429,3 +470,45 @@ async def test_the_readme_links_every_takeover_to_its_core_pull_request() -> Non
         if key.startswith("burner_stops_") and key.endswith("_allstops"):
             shown = "burner_stops_<reason>_allstops"
         assert any(f"`{shown}`" in row for row in rows), f"README has no row with a core PR link for {key}"
+
+
+CORE_WITH_LEGIONELLA_CONTROLS = frozenset({("switch", "dhw_hygiene"), ("number", "dhw_hygiene_temperature")})
+
+
+async def test_legionella_controls_are_taken_over() -> None:
+    """The core switch and number replace the writable Extras ones; the rest of legionella protection stays."""
+    skip, features = co.taken_over(CORE_WITH_LEGIONELLA_CONTROLS)
+    assert skip == {"dhw_hygiene_enabled", "dhw_hygiene_temperature"}
+    assert features == {"heating.dhw.hygiene", "heating.dhw.temperature.hygiene"}
+    keys = _takeover_keys(CORE_WITH_LEGIONELLA_CONTROLS)
+    assert not keys & skip
+    assert {"dhw_hygiene_active", "dhw_hygiene_activate", "dhw_hygiene_day", "dhw_hygiene_time"} <= keys
+    # An older core keeps them in Extras.
+    assert skip <= _takeover_keys(frozenset())
+
+
+async def test_legionella_controls_only_where_the_core_created_them() -> None:
+    created = {("number", "dhw_hygiene_temperature")}
+    skip, features = co.taken_over(CORE_WITH_LEGIONELLA_CONTROLS, lambda p, k: (p, k) in created)
+    assert skip == {"dhw_hygiene_temperature"}
+    assert features == {"heating.dhw.temperature.hygiene"}
+    keys = _takeover_keys(CORE_WITH_LEGIONELLA_CONTROLS, lambda p, k: (p, k) in created)
+    assert "dhw_hygiene_enabled" in keys
+    assert "dhw_hygiene_temperature" not in keys
+
+
+async def test_takeover_targets_of_the_legionella_controls() -> None:
+    """The switch, the number and the running binary sensor each name their own core entity."""
+    registry = _Registry(
+        [
+            _entry("binary_sensor.running", "vicare", "gw_dev-dhw_hygiene_active"),
+            _entry("switch.legionella", "vicare", "gw_dev-dhw_hygiene"),
+            _entry("number.legionella", "vicare", "gw_dev-dhw_hygiene_temperature"),
+        ]
+    )
+    core_keys = CORE_WITH_LEGIONELLA_CONTROLS | {("binary_sensor", "dhw_hygiene_active")}
+    assert co.takeover_targets(registry, "gw_dev", core_keys) == {
+        "gw_dev-extras-dhw_hygiene_active": ("binary_sensor", "gw_dev-dhw_hygiene_active"),
+        "gw_dev-extras-dhw_hygiene_enabled": ("switch", "gw_dev-dhw_hygiene"),
+        "gw_dev-extras-dhw_hygiene_temperature": ("number", "gw_dev-dhw_hygiene_temperature"),
+    }

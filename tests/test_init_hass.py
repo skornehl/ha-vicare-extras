@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN
+from custom_components.vicare_extras.core_overlap import ISSUE_CORE_TAKEOVER, issue_moves
 
 from .common import FakeCoreCoordinator, feature, num
 
@@ -37,10 +38,26 @@ def _features() -> list[dict]:
     ]
 
 
-async def _setup(hass, options: dict, core_entities: list[tuple[str, str]] = ()):
+def _hygiene_features() -> list[dict]:
+    return [
+        feature(
+            "heating.dhw.hygiene",
+            {"enabled": {"type": "boolean", "value": True}, "active": {"type": "boolean", "value": False}},
+        ),
+        feature("heating.dhw.temperature.hygiene", {"value": num(60, "celsius")}),
+        feature(
+            "heating.dhw.hygiene.trigger",
+            {"startHour": num(3), "startMinute": num(0), "weekdays": {"type": "array", "value": ["Sat"]}},
+        ),
+    ]
+
+
+async def _setup(
+    hass, options: dict, core_entities: list[tuple[str, str]] = (), features: list[dict] | None = None
+):
     hass.config.components.add("vicare")
     core = FakeCoreCoordinator()
-    dev = _core_device(_features(), core)
+    dev = _core_device(_features() if features is None else features, core)
     vicare = MockConfigEntry(domain="vicare")
     vicare.add_to_hass(hass)
     vicare.mock_state(hass, ConfigEntryState.LOADED)
@@ -123,3 +140,66 @@ async def _core_keys(hass):
     from custom_components.vicare_extras.core_overlap import async_core_keys
 
     return await async_core_keys(hass)
+
+
+LEGIONELLA_CONTROLS = [("switch", "dhw_hygiene"), ("number", "dhw_hygiene_temperature")]
+
+
+async def _setup_legionella(hass, monkeypatch):
+    """Writable legionella entities of an older Extras, and a core that took the switch and number over."""
+
+    async def core_keys(hass):
+        return frozenset(LEGIONELLA_CONTROLS)
+
+    monkeypatch.setattr("custom_components.vicare_extras.async_core_keys", core_keys)
+    entry, _, _, registry = await _setup(
+        hass, {}, LEGIONELLA_CONTROLS, features=_features() + _hygiene_features()
+    )
+    for domain, key in (("switch", "dhw_hygiene_enabled"), ("number", "dhw_hygiene_temperature")):
+        registry.async_get_or_create(
+            domain, DOMAIN, f"{IDENT}-extras-{key}", config_entry=entry, suggested_object_id=f"extras_{key}"
+        )
+    return entry, registry
+
+
+async def test_core_takeover_removes_legionella_controls(extras_hass, monkeypatch) -> None:
+    hass = extras_hass
+    entry, registry = await _setup_legionella(hass, monkeypatch)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    # Neither removed and created again by the platforms.
+    assert _uid(registry, "switch", "dhw_hygiene_enabled") is None
+    assert _uid(registry, "number", "dhw_hygiene_temperature") is None
+    assert hass.states.get("switch.extras_dhw_hygiene_enabled") is None
+    # Its start and starting it now stay with Extras.
+    assert _uid(registry, "button", "dhw_hygiene_activate")
+    assert _uid(registry, "select", "dhw_hygiene_day")
+    assert _uid(registry, "time", "dhw_hygiene_time")
+    assert _uid(registry, "binary_sensor", "dhw_hygiene_active")
+
+    # The repair hands both entity IDs on to the core entities.
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_CORE_TAKEOVER)
+    moves = {move["old"]: move for move in issue_moves(issue.data)}
+    assert set(moves) == {"switch.extras_dhw_hygiene_enabled", "number.extras_dhw_hygiene_temperature"}
+    assert moves["switch.extras_dhw_hygiene_enabled"]["core"] == registry.async_get_entity_id(
+        "switch", "vicare", f"{IDENT}-dhw_hygiene"
+    )
+    assert moves["number.extras_dhw_hygiene_temperature"]["unique_id"] == f"{IDENT}-dhw_hygiene_temperature"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_a_disabled_core_switch_leaves_the_extras_switch(extras_hass, monkeypatch) -> None:
+    hass = extras_hass
+    entry, registry = await _setup_legionella(hass, monkeypatch)
+    core_switch = registry.async_get_entity_id("switch", "vicare", f"{IDENT}-dhw_hygiene")
+    registry.async_update_entity(core_switch, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _uid(registry, "switch", "dhw_hygiene_enabled")
+    assert hass.states.get("switch.extras_dhw_hygiene_enabled").state == "on"
+    assert _uid(registry, "number", "dhw_hygiene_temperature") is None
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_CORE_TAKEOVER)
+    assert [move["old"] for move in issue_moves(issue.data)] == ["number.extras_dhw_hygiene_temperature"]
+    assert await hass.config_entries.async_unload(entry.entry_id)

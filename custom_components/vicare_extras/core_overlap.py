@@ -13,9 +13,10 @@ HA 2026.12). An Extras entity is only left out when both hold:
    a duplicate than a missing value. Once it is enabled, the next start of
    Extras leaves its own out.
 
-Then the curated Extras entity is not created and its feature is not offered
-as a generic diagnostic either, so nothing shows up twice. With an older core,
-or a device the core does not support the value for, everything stays.
+Then the curated Extras entity (descriptions.py) or the writable one
+(hygiene.py) is not created and its feature is not offered as a generic
+diagnostic either, so nothing shows up twice. With an older core, or a device
+the core does not support the value for, everything stays.
 
 An Extras entity that was in use is removed from the entity registry and
 listed in the repair issue `core_takeover`. Its fix (repairs.py) gives the
@@ -57,10 +58,12 @@ _LOGGER = logging.getLogger(__name__)
 ISSUE_CORE_TAKEOVER = "core_takeover"
 DOCUMENTATION_URL = "https://github.com/skornehl/ha-vicare-extras"
 
-CORE_PLATFORMS = ("sensor", "binary_sensor")
+# Platform modules of the core whose entity description keys are read.
+CORE_PLATFORMS = ("sensor", "binary_sensor", "switch", "number")
 
-# Curated Extras key -> (core platform, core description key, features the
-# core now reads). The features are also kept out of the generic layer.
+# Curated or writable Extras key -> (core platform, core description key,
+# features the core now reads). The features are also kept out of the generic
+# layer.
 CORE_TAKEOVER: dict[str, tuple[str, str, tuple[str, ...]]] = {
     # home-assistant/core#193054 (merged, HA 2026.12)
     "boiler_pump_internal": (
@@ -85,12 +88,26 @@ CORE_TAKEOVER: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "holiday_at_home_active",
         ("heating.operating.programs.holidayAtHome",),
     ),
-    # home-assistant/core#194939 (merged, HA 2027.1). Switching it, its
-    # temperature and its start stay writable entities of Extras (hygiene.py).
+    # home-assistant/core#194939 (merged, HA 2027.1)
     "dhw_hygiene_active": (
         "binary_sensor",
         "dhw_hygiene_active",
         ("heating.dhw.hygiene",),
+    ),
+    # home-assistant/core#195475 (open)
+    # Switching legionella protection on and off and its temperature
+    # (hygiene.py). The core writes the same `setEnabled` command through
+    # PyViCare. Its start time and weekday, and starting it now, stay writable
+    # entities of Extras.
+    "dhw_hygiene_enabled": (
+        "switch",
+        "dhw_hygiene",
+        ("heating.dhw.hygiene",),
+    ),
+    "dhw_hygiene_temperature": (
+        "number",
+        "dhw_hygiene_temperature",
+        ("heating.dhw.temperature.hygiene",),
     ),
     # home-assistant/core#194940 (merged, HA 2027.1)
     "boiler_target_temperature": (

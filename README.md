@@ -158,6 +158,8 @@ the value for, everything stays as before.
 | External lock device (`device_external_lock`) | External lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | not merged yet |
 | Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | not merged yet |
+| Legionella protection, switch (`dhw_hygiene_enabled`) | DHW legionella protection (switch) | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
+| Legionella protection temperature (`dhw_hygiene_temperature`) | DHW legionella protection temperature | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 
 A row whose pull request is not merged yet changes nothing until a Home
 Assistant release has the core entity. Each heating circuit is checked on its
@@ -173,8 +175,10 @@ Some values stay in Extras next to a core entity, because the core shows less:
 - **Service messages:** core [#194930](https://github.com/home-assistant/core/pull/194930)
   adds a "Service message" binary sensor that only says whether there is one.
   The Extras sensor keeps the count and the entries.
-- **Legionella protection:** the core shows only whether it runs. Switching it
-  on or off, its temperature and its start stay writable entities of Extras.
+- **Legionella protection:** the core shows whether it runs, and with core
+  [#195475](https://github.com/home-assistant/core/pull/195475) it switches it on and
+  off and sets its temperature. The start time and weekday, and *Start
+  legionella protection now*, stay writable entities of Extras.
 - **Burner stops:** the core counts the total of each reason in heating. The
   last stops, the burner runtime and the stops during hot water heating stay
   in Extras.
