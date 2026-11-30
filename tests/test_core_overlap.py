@@ -347,6 +347,21 @@ TAKEOVER_FEATURES = {
     "heating.circuits.1.temperature": {
         "properties": {"value": {"type": "number", "value": 35, "unit": "celsius"}}
     },
+    **{
+        f"heating.heat.production.summary.{circuit}": {
+            "properties": {
+                period: {"type": "number", "value": 12.5, "unit": "kilowattHour"}
+                for period in ("currentDay", "lastSevenDays", "currentMonth", "lastMonth", "currentYear", "lastYear")
+            }
+        }
+        for circuit in ("heating", "dhw")
+    },
+    "heating.sensors.temperature.hydraulicSeparator": {
+        "properties": {
+            "status": {"type": "string", "value": "connected"},
+            "value": {"type": "number", "value": 41.2, "unit": "celsius"},
+        }
+    },
     "device.timeseries.burner.stops": {
         "properties": {
             f"{reason}{window}": {"type": "number", "value": 2}
@@ -512,3 +527,64 @@ async def test_takeover_targets_of_the_legionella_controls() -> None:
         "gw_dev-extras-dhw_hygiene_enabled": ("switch", "gw_dev-dhw_hygiene"),
         "gw_dev-extras-dhw_hygiene_temperature": ("number", "gw_dev-dhw_hygiene_temperature"),
     }
+
+
+CORE_2026_12_SENSORS = frozenset(
+    {
+        ("sensor", "heat_production_heating_today"),
+        ("sensor", "heat_production_dhw_today"),
+        ("sensor", "hydraulic_separator_temperature"),
+    }
+)
+
+
+async def test_heat_production_today_and_hydraulic_separator_are_taken_over() -> None:
+    """The core has today's heat production; the other periods stay in Extras."""
+    skip, features = co.taken_over(CORE_2026_12_SENSORS)
+    assert skip == {
+        "heat_production_heating_currentDay",
+        "heat_production_dhw_currentDay",
+        "hydraulic_separator_temperature",
+    }
+    assert features == {"heating.sensors.temperature.hydraulicSeparator"}
+    keys = _takeover_keys(CORE_2026_12_SENSORS)
+    assert not keys & skip
+    for circuit in ("heating", "dhw"):
+        assert {f"heat_production_{circuit}_{p}" for p in ("currentMonth", "currentYear", "lastYear")} <= keys
+    assert not any(key.startswith("x_heating_heat_production_summary") for key in keys)
+    # Before PyViCare 2.66.0 the core did not create the separator on gas boilers.
+    created = {("sensor", "heat_production_heating_today"), ("sensor", "heat_production_dhw_today")}
+    keys = _takeover_keys(CORE_2026_12_SENSORS, lambda p, k: (p, k) in created)
+    assert "hydraulic_separator_temperature" in keys
+
+
+async def test_generic_heat_pump_values_leave_with_the_core() -> None:
+    feats = {
+        "heating.heat.production.current": {
+            "properties": {"value": {"type": "number", "value": 3.2, "unit": "kilowatt"}}
+        },
+        "heating.power.consumption.current": {
+            "properties": {"value": {"type": "number", "value": 0.8, "unit": "kilowatt"}}
+        },
+        "heating.heatingRod.runtime": {
+            "properties": {
+                "levelOne": {"type": "number", "value": 10, "unit": "seconds"},
+                "levelTwo": {"type": "number", "value": 20, "unit": "seconds"},
+            }
+        },
+    }
+    dev = ExtrasDevice("gateway_device", "E3_Vitocal_250A", feats)
+
+    def generic(core_keys) -> set[str]:
+        return {s.key for s in build_specs(dev, None, co.taken_over(core_keys)) if s.feature in feats}
+
+    assert len(generic(frozenset())) == 4
+    core = frozenset(
+        {
+            ("sensor", "heat_production_current"),
+            ("sensor", "heating_rod_runtime_level_one"),
+            ("sensor", "heating_rod_runtime_level_two"),
+            ("sensor", "power_consumption_current"),
+        }
+    )
+    assert generic(core) == set()

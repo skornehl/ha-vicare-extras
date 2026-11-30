@@ -167,12 +167,18 @@ the value for, everything stays as before.
 | generic `heating.boiler.pumps.internal.current` | Internal pump modulation | [#193054](https://github.com/home-assistant/core/pull/193054) | 2026.12 |
 | Holiday (`holiday`) | Holiday (binary sensor), with Holiday start and end sensors | [#189621](https://github.com/home-assistant/core/pull/189621) | 2026.12 |
 | Holiday at home (`holiday_at_home`) | Holiday at home (binary sensor), with its start and end sensors | [#189621](https://github.com/home-assistant/core/pull/189621) | 2026.12 |
+| Heat produced heating today (`heat_production_heating_currentDay`) | Heating heat production today | [#192458](https://github.com/home-assistant/core/pull/192458) | 2026.12 |
+| Heat produced hot water today (`heat_production_dhw_currentDay`) | DHW heat production today | [#192458](https://github.com/home-assistant/core/pull/192458) | 2026.12 |
+| generic `heating.heat.production.current` | Heat production | [#192458](https://github.com/home-assistant/core/pull/192458) | 2026.12 |
+| Hydraulic separator temperature (`hydraulic_separator_temperature`) | Hydraulic separator temperature (on gas boilers from PyViCare 2.66.0 on) | [#192703](https://github.com/home-assistant/core/pull/192703) | 2026.12 |
+| generic `heating.heatingRod.runtime` | Heating rod runtime level 1 and 2 | [#191289](https://github.com/home-assistant/core/pull/191289) | 2026.12 |
 | Legionella protection running (`dhw_hygiene_active`) | DHW legionella protection | [#194939](https://github.com/home-assistant/core/pull/194939) | 2027.1 |
 | Boiler target temperature (`boiler_target_temperature`) | Boiler target temperature | [#194940](https://github.com/home-assistant/core/pull/194940) | 2027.1 |
 | Malfunction (`malfunction`) | Malfunction lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | External lock device (`device_external_lock`) | External lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | not merged yet |
 | Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | not merged yet |
+| generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | not merged yet |
 | Legionella protection, switch (`dhw_hygiene_enabled`) | DHW legionella protection (switch) | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 | Legionella protection temperature (`dhw_hygiene_temperature`) | DHW legionella protection temperature | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 
@@ -194,6 +200,8 @@ Some values stay in Extras next to a core entity, because the core shows less:
   [#195475](https://github.com/home-assistant/core/pull/195475) it switches it on and
   off and sets its temperature. The start time and weekday, and *Start
   legionella protection now*, stay writable entities of Extras.
+- **Heat production:** the core shows today's value. The last 7 days, the
+  month and the year stay in Extras.
 - **Burner stops:** the core counts the total of each reason in heating. The
   last stops, the burner runtime and the stops during hot water heating stay
   in Extras.
