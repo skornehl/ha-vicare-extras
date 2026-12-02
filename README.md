@@ -178,7 +178,7 @@ the value for, everything stays as before.
 | External lock device (`device_external_lock`) | External lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | not merged yet |
 | Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | 2027.1 |
-| generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | not merged yet |
+| generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | 2027.1 |
 | Legionella protection, switch (`dhw_hygiene_enabled`) | DHW legionella protection (switch) | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 | Legionella protection temperature (`dhw_hygiene_temperature`) | DHW legionella protection temperature | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 
