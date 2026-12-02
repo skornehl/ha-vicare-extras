@@ -38,6 +38,7 @@ from .core_overlap import (
 )
 from .entity import device_specs
 from .hygiene import hygiene_keys
+from .programs import program_switch_keys
 from .services import async_register_services
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,6 +99,7 @@ def expected_unique_ids(coordinator: ViCareExtrasCoordinator, identifier: str) -
     device = coordinator.data[identifier]
     keys = {spec.key for spec in device_specs(coordinator, device)}
     keys |= hygiene_keys(device, coordinator.overlap(identifier)[0])
+    keys |= program_switch_keys(device)
     keys.add("api_data_from")
     return unique_ids(identifier, keys)
 
