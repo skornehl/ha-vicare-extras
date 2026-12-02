@@ -382,6 +382,9 @@
       "allengra_return_temperature": {
         "name": "Allengra return temperature"
       },
+      "anode_current": {
+        "name": "Anode current"
+      },
       "api_data_from": {
         "name": "API data from"
       },
@@ -396,6 +399,15 @@
       },
       "burner_demand_temperature": {
         "name": "Burner {burner} target temperature"
+      },
+      "burner_error_status": {
+        "name": "Burner {burner} error status"
+      },
+      "burner_oxygen": {
+        "name": "Burner {burner} oxygen"
+      },
+      "burner_start_preconditions": {
+        "name": "Burner {burner} start preconditions"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "name": "Burner stops: Flame loss during operation (total)"
@@ -487,11 +499,29 @@
       "burner_stops_undervoltage_laststops": {
         "name": "Burner stops: Undervoltage (last stops)"
       },
+      "burner_target_modulation": {
+        "name": "Burner {burner} target modulation"
+      },
+      "burners_total_modulation": {
+        "name": "Total burner modulation"
+      },
       "calculated_outside_temperature": {
         "name": "Calculated outside temperature"
       },
       "central_heating_cylinder_size": {
         "name": "Central heating cylinder size"
+      },
+      "circuit_dew_point_detector": {
+        "name": "Dew point detector circuit {circuit}"
+      },
+      "circuit_dhw_schedule_today": {
+        "name": "Schedule hot water circuit {circuit} today"
+      },
+      "circuit_heating_hysteresis_switch_off": {
+        "name": "Heating hysteresis switch-off circuit {circuit}"
+      },
+      "circuit_heating_hysteresis_switch_on": {
+        "name": "Heating hysteresis switch-on circuit {circuit}"
       },
       "circuit_summer_eco_threshold": {
         "name": "Summer eco threshold circuit {circuit}"
@@ -504,6 +534,21 @@
       },
       "circuit_target_supply_temperature": {
         "name": "Target supply temperature circuit {circuit}"
+      },
+      "common_return_temperature": {
+        "name": "Common return temperature"
+      },
+      "common_supply_target_temperature": {
+        "name": "Common supply target temperature"
+      },
+      "d6_errors": {
+        "name": "D6 errors"
+      },
+      "device_status": {
+        "name": "Device status"
+      },
+      "dhw_cylinder_max_temperature": {
+        "name": "Hot water cylinder maximum temperature"
       },
       "dhw_cylinder_pump_default_limit": {
         "name": "Hot water cylinder pump default limit"
@@ -613,6 +658,18 @@
       "dhw_temperature_min": {
         "name": "Hot water minimum temperature"
       },
+      "flow_temperature_max": {
+        "name": "Maximum flow temperature"
+      },
+      "flow_temperature_min": {
+        "name": "Minimum flow temperature"
+      },
+      "flue_gas_oxygen": {
+        "name": "Flue gas oxygen"
+      },
+      "flue_gas_temperature": {
+        "name": "Flue gas temperature"
+      },
       "gas_energy_dhw_currentday": {
         "name": "Gas energy hot water today"
       },
@@ -700,11 +757,20 @@
       "internal_pump_default_limit": {
         "name": "Internal pump default limit"
       },
+      "internal_pump_one_default_limit": {
+        "name": "Internal pump 1 default limit"
+      },
+      "internal_pump_two_default_limit": {
+        "name": "Internal pump 2 default limit"
+      },
       "ionization_monitoring_statistics": {
         "name": "Ionization monitoring statistics"
       },
       "messages_info": {
         "name": "Info messages"
+      },
+      "messages_logbook": {
+        "name": "Logbook"
       },
       "messages_service": {
         "name": "Service messages"
@@ -718,6 +784,12 @@
       "primary_circuit_target_temperature": {
         "name": "Primary circuit target temperature"
       },
+      "return_boost_target_temperature": {
+        "name": "Return boost target temperature"
+      },
+      "return_boost_temperature": {
+        "name": "Return boost temperature"
+      },
       "schedule_today_circuit": {
         "name": "Schedule circuit {circuit} today"
       },
@@ -727,13 +799,22 @@
       "schedule_today_dhw": {
         "name": "Schedule hot water today"
       },
+      "system_return_temperature": {
+        "name": "System return temperature"
+      },
       "water_pressure_peaks": {
         "name": "Water pressure peaks"
       }
     },
     "binary_sensor": {
+      "boiler_circuit_pump": {
+        "name": "Boiler circuit pump"
+      },
       "boiler_pump_internal": {
         "name": "Internal boiler pump"
+      },
+      "circuit_dhw_schedule": {
+        "name": "Schedule hot water circuit {circuit}"
       },
       "circuit_program_comfortcoolingenergysaving": {
         "name": "Cooling energy saving mode comfort circuit {circuit}"
@@ -762,8 +843,17 @@
       "circuit_schedule": {
         "name": "Schedule circuit {circuit}"
       },
+      "circuit_secondary_pump": {
+        "name": "Secondary circulation pump circuit {circuit}"
+      },
       "circuit_summer_eco_function": {
         "name": "Summer eco function circuit {circuit}"
+      },
+      "circuit_zone_connected": {
+        "name": "Zone connected circuit {circuit}"
+      },
+      "circuit_zone_demand": {
+        "name": "Zone heat demand circuit {circuit}"
       },
       "circulation_schedule": {
         "name": "Schedule circulation"
@@ -771,14 +861,23 @@
       "device_external_lock": {
         "name": "External lock device"
       },
+      "dhw_cylinder_frost_protection": {
+        "name": "Hot water cylinder frost protection"
+      },
       "dhw_hygiene_active": {
         "name": "Legionella protection running"
+      },
+      "dhw_pump_secondary": {
+        "name": "Hot water pump secondary circuit"
       },
       "dhw_scald_protection": {
         "name": "Scald protection"
       },
       "dhw_schedule": {
         "name": "Schedule hot water"
+      },
+      "external_demand": {
+        "name": "External demand"
       },
       "heating_external_lock": {
         "name": "External lock heating"
@@ -789,11 +888,17 @@
       "holiday_at_home": {
         "name": "Holiday at home"
       },
+      "maintenance_mode": {
+        "name": "Maintenance mode"
+      },
       "malfunction": {
         "name": "Malfunction"
       },
       "system_pressure_outside_normal_range": {
         "name": "System pressure outside normal range"
+      },
+      "wireless_remote_controller": {
+        "name": "Wireless remote controller"
       }
     },
     "select": {
