@@ -540,7 +540,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 state_class="measurement",
             )
         )
-    return specs + _more(dev, has)
+    return specs + _more(dev, has) + _more_boiler(dev, has)
 
 
 def _temperature(key: str, name: str, feature: str, prop_name: str = "value", **kw: Any) -> Spec:
@@ -794,6 +794,227 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                     attrs_fn=_limit_attrs,
                     unit="%",
                     diagnostic=True,
+                )
+            )
+    return specs
+
+
+def _status_on(f: Feature) -> bool | None:
+    status = prop(f, "status")
+    return None if status is None else status == "on"
+
+
+def _status_attrs(f: Feature) -> dict[str, Any]:
+    return {"status": prop(f, "status")}
+
+
+def _other_attrs(f: Feature, *skip: str) -> dict[str, Any]:
+    """Every property except `skip`, as attributes (short values only)."""
+    attrs: dict[str, Any] = {}
+    for name, p in (f.get("properties") or {}).items():
+        if name in skip or not isinstance(p, dict):
+            continue
+        value, truncated = bounded(p.get("value"))
+        attrs[_slug(re.sub(r"(?<!^)(?=[A-Z])", "_", name))] = None if truncated else value
+    return attrs
+
+
+def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
+    """More data points of the list, mostly gas and oil boilers (2026-12).
+
+    Several of them are not in any PyViCare fixture, so each entity is only
+    created when the property it reads is there; otherwise the feature stays
+    a generic diagnostic.
+    """
+    feats = dev.features
+    specs: list[Spec] = []
+
+    def ok(fname: str, *props: str) -> bool:
+        return has(fname) and all(p in (feats[fname].get("properties") or {}) for p in props)
+
+    def sensor(key: str, name: str, fname: str, pname: str = "value", **kw: Any) -> Spec:
+        unit = kw.pop("unit", None) or prop_unit(feats[fname], pname)
+        return Spec(key=key, platform="sensor", name=name, feature=fname, value_fn=_value(pname), unit=unit, **kw)
+
+    def binary(key: str, name: str, fname: str, value_fn: Callable[[Feature], Any] = _active, **kw: Any) -> Spec:
+        return Spec(key=key, platform="binary_sensor", name=name, feature=fname, value_fn=value_fn, **kw)
+
+    def text(key: str, name: str, fname: str, pname: str = "status", **kw: Any) -> Spec:
+        return Spec(
+            key=key,
+            platform="sensor",
+            name=name,
+            feature=fname,
+            value_fn=lambda f: _as_text(prop(f, pname)),
+            attrs_fn=lambda f: _other_attrs(f, pname),
+            **kw,
+        )
+
+    # --- device
+    fname = "device.messages.logbook"
+    if ok(fname, "entries"):
+        specs.append(
+            Spec(
+                key="messages_logbook",
+                platform="sensor",
+                name="Logbook",
+                feature=fname,
+                value_fn=_count_entries,
+                attrs_fn=_entries_attrs,
+                state_class="measurement",
+            )
+        )
+    if ok("device.status", "status"):
+        specs.append(text("device_status", "Device status", "device.status", diagnostic=True))
+    if ok("device.maintenance", "active"):
+        specs.append(binary("maintenance_mode", "Maintenance mode", "device.maintenance"))
+    if ok("device.messages.errors.counter.d6", "value"):
+        specs.append(
+            sensor("d6_errors", "D6 errors", "device.messages.errors.counter.d6",
+                   state_class="total_increasing", diagnostic=True)
+        )
+    if ok("device.demand.external", "active"):
+        specs.append(binary("external_demand", "External demand", "device.demand.external"))
+    if ok("tcu.features.wirelessRemoteController", "active"):
+        specs.append(
+            binary("wireless_remote_controller", "Wireless remote controller",
+                   "tcu.features.wirelessRemoteController", diagnostic=True)
+        )
+
+    # --- burners and flue gas
+    for fname in sorted(feats):
+        m = re.fullmatch(r"heating\.burners\.(\d+)\.(errorStatus|demand\.modulation|preConditions|sensors\.o2)", fname)
+        if not m:
+            continue
+        n, kind = m[1], m[2]
+        if kind == "errorStatus" and ok(fname, "status"):
+            specs.append(text(f"burner_{n}_error_status", f"Burner {n} error status", fname))
+        elif kind == "demand.modulation" and ok(fname, "value"):
+            specs.append(
+                sensor(f"burner_{n}_target_modulation", f"Burner {n} target modulation", fname,
+                       unit="%", state_class="measurement")
+            )
+        elif kind == "preConditions" and ok(fname, "status"):
+            specs.append(text(f"burner_{n}_start_preconditions", f"Burner {n} start preconditions", fname,
+                              diagnostic=True))
+        elif kind == "sensors.o2" and ok(fname, "value"):
+            specs.append(
+                sensor(f"burner_{n}_oxygen", f"Burner {n} oxygen", fname,
+                       attrs_fn=_status_attrs, state_class="measurement")
+            )
+    for fname, key, name, extra in (
+        ("heating.flue.sensors.temperature.main", "flue_gas_temperature", "Flue gas temperature",
+         {"unit": "°C", "device_class": "temperature"}),
+        ("heating.flue.sensors.o2.lambda", "flue_gas_oxygen", "Flue gas oxygen", {}),
+        ("heating.burners.modulation.total", "burners_total_modulation", "Total burner modulation",
+         {"unit": "%"}),
+    ):
+        if ok(fname, "value"):
+            specs.append(sensor(key, name, fname, attrs_fn=_status_attrs, state_class="measurement", **extra))
+
+    # --- temperatures of the system
+    for fname, key, name in (
+        ("heating.boiler.sensors.temperature.commonReturn", "common_return_temperature",
+         "Common return temperature"),
+        ("heating.temperature.commonSupply", "common_supply_target_temperature",
+         "Common supply target temperature"),
+        # Return of a cascade (Viessmann: "return sum of temperature").
+        ("heating.sensors.temperature.systemReturn", "system_return_temperature", "System return temperature"),
+        ("heating.increasedReturn.temperature", "return_boost_target_temperature",
+         "Return boost target temperature"),
+        ("heating.sensors.temperature.increasedReturn", "return_boost_temperature", "Return boost temperature"),
+    ):
+        if ok(fname, "value"):
+            specs.append(_temperature(key, name, fname, attrs_fn=_status_attrs, state_class="measurement"))
+
+    # --- pumps
+    for fname, key, name in (
+        ("heating.boiler.pumps.circuit", "boiler_circuit_pump", "Boiler circuit pump"),
+        ("heating.dhw.pumps.secondary", "dhw_pump_secondary", "Hot water pump secondary circuit"),
+    ):
+        if ok(fname, "status"):
+            specs.append(binary(key, name, fname, _status_on, device_class="running"))
+    for fname, key, name in (
+        ("heating.configuration.internalPumpOne", "internal_pump_one_default_limit",
+         "Internal pump 1 default limit"),
+        ("heating.configuration.internalPumpTwo", "internal_pump_two_default_limit",
+         "Internal pump 2 default limit"),
+    ):
+        if ok(fname, "defaultLimit"):
+            specs.append(
+                sensor(key, name, fname, "defaultLimit", unit="%", attrs_fn=_limit_attrs, diagnostic=True)
+            )
+
+    # --- configuration
+    for p, label in (("min", "Minimum"), ("max", "Maximum")):
+        fname = f"heating.configuration.flow.temperature.{p}"
+        if ok(fname, "value"):
+            specs.append(_temperature(f"flow_temperature_{p}", f"{label} flow temperature", fname, diagnostic=True))
+    # The old feature name is deprecated in favour of heating.dhw.configuration.
+    for fname in (
+        "heating.dhw.configuration.temperature.dhwCylinder.max",
+        "heating.configuration.dhw.temperature.dhwCylinder.max",
+    ):
+        if ok(fname, "value"):
+            specs.append(
+                _temperature("dhw_cylinder_max_temperature", "Hot water cylinder maximum temperature", fname,
+                             diagnostic=True)
+            )
+            break
+
+    # --- hot water cylinder
+    fname = "heating.dhw.sensors.dhwCylinder.rustSurveillance.anode"
+    if ok(fname, "value"):
+        unit = prop_unit(feats[fname], "value")
+        specs.append(
+            sensor("anode_current", "Anode current", fname, attrs_fn=_status_attrs,
+                   device_class="current" if unit == "mA" else None, state_class="measurement", diagnostic=True)
+        )
+    fname = "heating.dhw.dhwCylinder.frostprotection"
+    if ok(fname, "status"):
+        specs.append(binary("dhw_cylinder_frost_protection", "Hot water cylinder frost protection", fname,
+                            _status_on))
+
+    # --- per heating circuit
+    for fname in sorted(feats):
+        m = re.fullmatch(
+            r"heating\.circuits\.(\d+)\.(zone\.mode|zone\.demand|heating\.hysteresis\.switch|"
+            r"circulation\.secondaryPump|sensors\.humidity\.dewpoint|dhw\.schedule)",
+            fname,
+        )
+        if not m:
+            continue
+        c, kind = m[1], m[2]
+        if kind == "zone.mode" and ok(fname, "active"):
+            # Viessmann: "Shows if zone is connected to heating circuit."
+            specs.append(binary(f"circuit_{c}_zone_connected", f"Zone connected circuit {c}", fname,
+                                device_class="connectivity"))
+        elif kind == "zone.demand" and ok(fname, "active"):
+            specs.append(binary(f"circuit_{c}_zone_demand", f"Zone heat demand circuit {c}", fname))
+        elif kind == "heating.hysteresis.switch":
+            for p, label in (("switchOnValue", "on"), ("switchOffValue", "off")):
+                if ok(fname, p):
+                    specs.append(
+                        sensor(f"circuit_{c}_heating_hysteresis_switch_{label}",
+                               f"Heating hysteresis switch-{label} circuit {c}", fname, p, unit="K",
+                               diagnostic=True)
+                    )
+        elif kind == "circulation.secondaryPump" and ok(fname, "status"):
+            specs.append(binary(f"circuit_{c}_secondary_pump", f"Secondary circulation pump circuit {c}", fname,
+                                _status_on, device_class="running"))
+        elif kind == "sensors.humidity.dewpoint" and ok(fname, "status"):
+            specs.append(text(f"circuit_{c}_dew_point_detector", f"Dew point detector circuit {c}", fname,
+                              diagnostic=True))
+        elif kind == "dhw.schedule" and ok(fname, "entries"):
+            specs.append(binary(f"circuit_{c}_dhw_schedule", f"Schedule hot water circuit {c}", fname,
+                                attrs_fn=_schedule_attrs))
+            specs.append(
+                Spec(
+                    key=f"circuit_{c}_dhw_schedule_today",
+                    platform="sensor",
+                    name=f"Schedule hot water circuit {c} today",
+                    feature=fname,
+                    value_fn=_schedule_today,
                 )
             )
     return specs

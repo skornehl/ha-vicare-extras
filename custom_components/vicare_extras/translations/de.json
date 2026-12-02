@@ -382,6 +382,9 @@
       "allengra_return_temperature": {
         "name": "Rücklauftemperatur Allengra"
       },
+      "anode_current": {
+        "name": "Anodenstrom"
+      },
       "api_data_from": {
         "name": "API-Daten von"
       },
@@ -396,6 +399,15 @@
       },
       "burner_demand_temperature": {
         "name": "Brenner {burner} Solltemperatur"
+      },
+      "burner_error_status": {
+        "name": "Brenner {burner} Fehlerstatus"
+      },
+      "burner_oxygen": {
+        "name": "Brenner {burner} Sauerstoff"
+      },
+      "burner_start_preconditions": {
+        "name": "Brenner {burner} Startbedingungen"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "name": "Brennerstopps: Flammenverlust im Betrieb (gesamt)"
@@ -487,11 +499,29 @@
       "burner_stops_undervoltage_laststops": {
         "name": "Brennerstopps: Unterspannung (letzte Stopps)"
       },
+      "burner_target_modulation": {
+        "name": "Brenner {burner} Soll-Modulation"
+      },
+      "burners_total_modulation": {
+        "name": "Gesamtmodulation der Brenner"
+      },
       "calculated_outside_temperature": {
         "name": "Berechnete Außentemperatur"
       },
       "central_heating_cylinder_size": {
         "name": "Heizwasserspeicher Größe"
+      },
+      "circuit_dew_point_detector": {
+        "name": "Taupunktwächter Heizkreis {circuit}"
+      },
+      "circuit_dhw_schedule_today": {
+        "name": "Zeitplan Warmwasser Heizkreis {circuit} heute"
+      },
+      "circuit_heating_hysteresis_switch_off": {
+        "name": "Heiz-Hysterese Ausschalten Heizkreis {circuit}"
+      },
+      "circuit_heating_hysteresis_switch_on": {
+        "name": "Heiz-Hysterese Einschalten Heizkreis {circuit}"
       },
       "circuit_summer_eco_threshold": {
         "name": "Sommer-Eco-Schwelle Heizkreis {circuit}"
@@ -504,6 +534,21 @@
       },
       "circuit_target_supply_temperature": {
         "name": "Vorlauf-Solltemperatur Heizkreis {circuit}"
+      },
+      "common_return_temperature": {
+        "name": "Gemeinsame Rücklauftemperatur"
+      },
+      "common_supply_target_temperature": {
+        "name": "Gemeinsame Vorlauf-Solltemperatur"
+      },
+      "d6_errors": {
+        "name": "D6-Fehler"
+      },
+      "device_status": {
+        "name": "Gerätestatus"
+      },
+      "dhw_cylinder_max_temperature": {
+        "name": "Warmwasserspeicher Höchsttemperatur"
       },
       "dhw_cylinder_pump_default_limit": {
         "name": "Speicherladepumpe Standardgrenze"
@@ -613,6 +658,18 @@
       "dhw_temperature_min": {
         "name": "Warmwasser Mindesttemperatur"
       },
+      "flow_temperature_max": {
+        "name": "Maximale Vorlauftemperatur"
+      },
+      "flow_temperature_min": {
+        "name": "Minimale Vorlauftemperatur"
+      },
+      "flue_gas_oxygen": {
+        "name": "Sauerstoff im Abgas"
+      },
+      "flue_gas_temperature": {
+        "name": "Abgastemperatur"
+      },
       "gas_energy_dhw_currentday": {
         "name": "Gasenergie Warmwasser heute"
       },
@@ -700,11 +757,20 @@
       "internal_pump_default_limit": {
         "name": "Interne Pumpe Standardgrenze"
       },
+      "internal_pump_one_default_limit": {
+        "name": "Interne Pumpe 1 Standardgrenze"
+      },
+      "internal_pump_two_default_limit": {
+        "name": "Interne Pumpe 2 Standardgrenze"
+      },
       "ionization_monitoring_statistics": {
         "name": "Statistik Ionisationsüberwachung"
       },
       "messages_info": {
         "name": "Infomeldungen"
+      },
+      "messages_logbook": {
+        "name": "Logbuch"
       },
       "messages_service": {
         "name": "Wartungsmeldungen"
@@ -718,6 +784,12 @@
       "primary_circuit_target_temperature": {
         "name": "Solltemperatur Primärkreis"
       },
+      "return_boost_target_temperature": {
+        "name": "Rücklaufanhebung Solltemperatur"
+      },
+      "return_boost_temperature": {
+        "name": "Rücklaufanhebung Temperatur"
+      },
       "schedule_today_circuit": {
         "name": "Zeitprogramm Heizkreis {circuit} heute"
       },
@@ -727,13 +799,22 @@
       "schedule_today_dhw": {
         "name": "Zeitprogramm Warmwasser heute"
       },
+      "system_return_temperature": {
+        "name": "Anlagen-Rücklauftemperatur"
+      },
       "water_pressure_peaks": {
         "name": "Wasserdruckspitzen"
       }
     },
     "binary_sensor": {
+      "boiler_circuit_pump": {
+        "name": "Kesselkreispumpe"
+      },
       "boiler_pump_internal": {
         "name": "Interne Kesselpumpe"
+      },
+      "circuit_dhw_schedule": {
+        "name": "Zeitplan Warmwasser Heizkreis {circuit}"
       },
       "circuit_program_comfortcoolingenergysaving": {
         "name": "Energiesparbetrieb Kühlen Komfort Heizkreis {circuit}"
@@ -762,8 +843,17 @@
       "circuit_schedule": {
         "name": "Zeitprogramm Heizkreis {circuit}"
       },
+      "circuit_secondary_pump": {
+        "name": "Sekundäre Umwälzpumpe Heizkreis {circuit}"
+      },
       "circuit_summer_eco_function": {
         "name": "Sommer-Eco-Funktion Heizkreis {circuit}"
+      },
+      "circuit_zone_connected": {
+        "name": "Zone verbunden Heizkreis {circuit}"
+      },
+      "circuit_zone_demand": {
+        "name": "Zonen-Wärmeanforderung Heizkreis {circuit}"
       },
       "circulation_schedule": {
         "name": "Zeitprogramm Zirkulation"
@@ -771,14 +861,23 @@
       "device_external_lock": {
         "name": "Externe Sperre Gerät"
       },
+      "dhw_cylinder_frost_protection": {
+        "name": "Frostschutz Warmwasserspeicher"
+      },
       "dhw_hygiene_active": {
         "name": "Legionellenschutz läuft"
+      },
+      "dhw_pump_secondary": {
+        "name": "Warmwasserpumpe Sekundärkreis"
       },
       "dhw_scald_protection": {
         "name": "Verbrühschutz"
       },
       "dhw_schedule": {
         "name": "Zeitprogramm Warmwasser"
+      },
+      "external_demand": {
+        "name": "Externe Anforderung"
       },
       "heating_external_lock": {
         "name": "Externe Sperre Heizung"
@@ -789,11 +888,17 @@
       "holiday_at_home": {
         "name": "Urlaub zu Hause"
       },
+      "maintenance_mode": {
+        "name": "Wartungsmodus"
+      },
       "malfunction": {
         "name": "Störung"
       },
       "system_pressure_outside_normal_range": {
         "name": "Anlagendruck außerhalb des Normalbereichs"
+      },
+      "wireless_remote_controller": {
+        "name": "Funk-Fernbedienung"
       }
     },
     "select": {
