@@ -95,9 +95,36 @@ Viessmann.
 | House heating load, house orientation (diagnostic) | `heating.configuration.houseHeatingLoad`, `.houseOrientation` | heating load per m² and year, orientation in degrees |
 | Gas type (diagnostic) | `heating.gas.configuration.type`, else the deprecated `heating.configuration.gasType` | configured gas type |
 | Internal pump / hot water cylinder pump default limit (diagnostic) | `heating.configuration.internalPumps`, `.dhwCylinderPump` | default pump limit in %, minimum and maximum as attributes |
+| Logbook (count + entries) | `device.messages.logbook` | the up to five latest logbook entries of the controller |
+| Device status, D6 errors (diagnostic) | `device.status`, `device.messages.errors.counter.d6` | whether the device is OK, number of D6 errors |
+| Maintenance mode, external demand | `device.maintenance`, `device.demand.external` | maintenance mode state, demand by an external influence |
+| Wireless remote controller (diagnostic) | `tcu.features.wirelessRemoteController` | whether a wireless remote controller can be connected |
+| Burner N error status, target modulation, start preconditions (diagnostic), oxygen | `heating.burners.N.errorStatus`, `.demand.modulation`, `.preConditions`, `.sensors.o2` | `errorStatus` replaces the deprecated `heating.burners.N.automatic` |
+| Flue gas temperature, flue gas oxygen | `heating.flue.sensors.temperature.main`, `heating.flue.sensors.o2.lambda` | measured flue gas temperature, oxygen from the lambda sensor (sensor status as attribute) |
+| Total burner modulation, system return temperature | `heating.burners.modulation.total`, `heating.sensors.temperature.systemReturn` | values of a cascade |
+| Common return temperature, common supply target temperature | `heating.boiler.sensors.temperature.commonReturn`, `heating.temperature.commonSupply` | |
+| Return boost target temperature, return boost temperature | `heating.increasedReturn.temperature`, `heating.sensors.temperature.increasedReturn` | return temperature increase, e.g. behind a buffer |
+| Boiler circuit pump, hot water pump secondary circuit (running) | `heating.boiler.pumps.circuit`, `heating.dhw.pumps.secondary` | |
+| Internal pump 1 / 2 default limit (diagnostic) | `heating.configuration.internalPumpOne`, `.internalPumpTwo` | like the internal pumps above |
+| Minimum / maximum flow temperature (diagnostic) | `heating.configuration.flow.temperature.min`, `.max` | |
+| Hot water cylinder maximum temperature (diagnostic) | `heating.dhw.configuration.temperature.dhwCylinder.max`, else the deprecated `heating.configuration.dhw.temperature.dhwCylinder.max` | |
+| Anode current (diagnostic), hot water cylinder frost protection | `heating.dhw.sensors.dhwCylinder.rustSurveillance.anode`, `heating.dhw.dhwCylinder.frostprotection` | current of the anode control sensor in mA |
+| Zone connected / zone heat demand circuit N | `heating.circuits.N.zone.mode`, `.zone.demand` | whether a zone is connected to the circuit, whether one of its zones needs heat |
+| Heating hysteresis switch-on / switch-off circuit N (diagnostic) | `heating.circuits.N.heating.hysteresis.switch` | relative to the circuit's target temperature |
+| Secondary circulation pump circuit N, dew point detector circuit N (diagnostic) | `heating.circuits.N.circulation.secondaryPump`, `.sensors.humidity.dewpoint` | |
+| Schedule hot water circuit N (+ today) | `heating.circuits.N.dhw.schedule` | hot water schedule of one circuit |
+
+Several features of the second block are in no PyViCare test fixture, so
+their property names come from the description. Such an entity is only
+created when the property it reads is there; otherwise the feature stays a
+generic diagnostic.
 
 These features had disabled generic entities before (see below); those are
 removed now that the curated entities exist.
+
+What the core integration covers is derived from the PyViCare getters it
+calls, last updated for Home Assistant 2026.11.3 (heat pumps, buffers,
+ventilation, solar, ESS, TRVs).
 
 Every other enabled feature property that the core integration does not
 cover is created as a **disabled diagnostic entity**, so everything the API

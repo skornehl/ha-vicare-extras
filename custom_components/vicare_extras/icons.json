@@ -1,8 +1,14 @@
 {
   "entity": {
     "binary_sensor": {
+      "boiler_circuit_pump": {
+        "default": "mdi:pump"
+      },
       "boiler_pump_internal": {
         "default": "mdi:pump"
+      },
+      "circuit_dhw_schedule": {
+        "default": "mdi:calendar-week"
       },
       "circuit_program_comfortcoolingenergysaving": {
         "default": "mdi:leaf"
@@ -31,8 +37,17 @@
       "circuit_schedule": {
         "default": "mdi:calendar-week"
       },
+      "circuit_secondary_pump": {
+        "default": "mdi:pump"
+      },
       "circuit_summer_eco_function": {
         "default": "mdi:weather-sunny"
+      },
+      "circuit_zone_connected": {
+        "default": "mdi:home-floor-1"
+      },
+      "circuit_zone_demand": {
+        "default": "mdi:home-thermometer"
       },
       "circulation_schedule": {
         "default": "mdi:calendar-week"
@@ -40,11 +55,20 @@
       "device_external_lock": {
         "default": "mdi:lock-alert"
       },
+      "dhw_cylinder_frost_protection": {
+        "default": "mdi:snowflake-thermometer"
+      },
+      "dhw_pump_secondary": {
+        "default": "mdi:pump"
+      },
       "dhw_scald_protection": {
         "default": "mdi:shield-sun-outline"
       },
       "dhw_schedule": {
         "default": "mdi:calendar-week"
+      },
+      "external_demand": {
+        "default": "mdi:import"
       },
       "heating_external_lock": {
         "default": "mdi:lock-alert"
@@ -55,8 +79,14 @@
       "holiday_at_home": {
         "default": "mdi:palm-tree"
       },
+      "maintenance_mode": {
+        "default": "mdi:wrench-clock"
+      },
       "system_pressure_outside_normal_range": {
         "default": "mdi:gauge"
+      },
+      "wireless_remote_controller": {
+        "default": "mdi:remote"
       }
     },
     "button": {
@@ -75,11 +105,23 @@
       }
     },
     "sensor": {
+      "anode_current": {
+        "default": "mdi:current-dc"
+      },
       "boiler_pump_internal_target": {
         "default": "mdi:pump"
       },
       "buffer_cylinder_size": {
         "default": "mdi:water-boiler"
+      },
+      "burner_error_status": {
+        "default": "mdi:fire-alert"
+      },
+      "burner_oxygen": {
+        "default": "mdi:molecule"
+      },
+      "burner_start_preconditions": {
+        "default": "mdi:fire"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "default": "mdi:fire-off"
@@ -165,14 +207,38 @@
       "burner_stops_undervoltage_laststops": {
         "default": "mdi:fire-off"
       },
+      "burner_target_modulation": {
+        "default": "mdi:fire"
+      },
+      "burners_total_modulation": {
+        "default": "mdi:fire"
+      },
       "central_heating_cylinder_size": {
         "default": "mdi:water-boiler"
+      },
+      "circuit_dew_point_detector": {
+        "default": "mdi:water-percent"
+      },
+      "circuit_dhw_schedule_today": {
+        "default": "mdi:calendar-today"
+      },
+      "circuit_heating_hysteresis_switch_off": {
+        "default": "mdi:thermometer-chevron-down"
+      },
+      "circuit_heating_hysteresis_switch_on": {
+        "default": "mdi:thermometer-chevron-up"
       },
       "circuit_summer_eco_threshold": {
         "default": "mdi:weather-sunny"
       },
       "circuit_target_supply_temperature": {
         "default": "mdi:thermometer-chevron-up"
+      },
+      "d6_errors": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "device_status": {
+        "default": "mdi:check-circle-outline"
       },
       "dhw_cylinder_pump_default_limit": {
         "default": "mdi:pump"
@@ -267,6 +333,9 @@
       "dhw_stops_undervoltage_laststops": {
         "default": "mdi:fire-off"
       },
+      "flue_gas_oxygen": {
+        "default": "mdi:molecule"
+      },
       "gas_energy_dhw_currentday": {
         "default": "mdi:fire"
       },
@@ -351,11 +420,20 @@
       "internal_pump_default_limit": {
         "default": "mdi:pump"
       },
+      "internal_pump_one_default_limit": {
+        "default": "mdi:pump"
+      },
+      "internal_pump_two_default_limit": {
+        "default": "mdi:pump"
+      },
       "ionization_monitoring_statistics": {
         "default": "mdi:fire-alert"
       },
       "messages_info": {
         "default": "mdi:message-alert-outline"
+      },
+      "messages_logbook": {
+        "default": "mdi:notebook-outline"
       },
       "messages_service": {
         "default": "mdi:message-alert-outline"
