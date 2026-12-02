@@ -148,7 +148,7 @@ CORE_TAKEOVER: dict[str, tuple[str, str, tuple[str, ...]]] = {
     ),
 }
 
-# home-assistant/core#195089 (open): the total of each heating stop reason, one
+# home-assistant/core#195089 (merged, HA 2027.1): the total of each heating stop reason, one
 # core sensor per reason, `burner_stops_<reason in snake case>`. The Extras
 # window of the last stops and the burner runtime stay, and so do the stops
 # during hot water heating. The feature stays with Extras for them.
