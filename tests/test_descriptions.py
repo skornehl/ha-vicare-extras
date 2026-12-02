@@ -9,6 +9,7 @@ import re
 from custom_components.vicare_extras.descriptions import bounded, build_specs
 
 from .common import device, feature, num
+from .test_more_datapoints import _features as more_features
 
 COMPONENT = Path(__file__).resolve().parents[1] / "custom_components" / "vicare_extras"
 GAS = "heating.gas.consumption.summary.heating"
@@ -92,6 +93,7 @@ def _all_features() -> list[dict]:
         feature("heating.dhw.pumps.circulation.schedule", schedule),
         feature("heating.boiler.temperature", {"value": num(50, "celsius")}),
         *(feature(n, active) for n in names_active),
+        *more_features(),
     ]
 
 

@@ -4,7 +4,22 @@
       "boiler_pump_internal": {
         "default": "mdi:pump"
       },
+      "circuit_program_comfortcoolingenergysaving": {
+        "default": "mdi:leaf"
+      },
+      "circuit_program_comfortenergysaving": {
+        "default": "mdi:leaf"
+      },
       "circuit_program_forcedlastfromschedule": {
+        "default": "mdi:leaf"
+      },
+      "circuit_program_normalcoolingenergysaving": {
+        "default": "mdi:leaf"
+      },
+      "circuit_program_normalenergysaving": {
+        "default": "mdi:leaf"
+      },
+      "circuit_program_reducedcoolingenergysaving": {
         "default": "mdi:leaf"
       },
       "circuit_program_reducedenergysaving": {
@@ -16,11 +31,17 @@
       "circuit_schedule": {
         "default": "mdi:calendar-week"
       },
+      "circuit_summer_eco_function": {
+        "default": "mdi:weather-sunny"
+      },
       "circulation_schedule": {
         "default": "mdi:calendar-week"
       },
       "device_external_lock": {
         "default": "mdi:lock-alert"
+      },
+      "dhw_scald_protection": {
+        "default": "mdi:shield-sun-outline"
       },
       "dhw_schedule": {
         "default": "mdi:calendar-week"
@@ -33,6 +54,9 @@
       },
       "holiday_at_home": {
         "default": "mdi:palm-tree"
+      },
+      "system_pressure_outside_normal_range": {
+        "default": "mdi:gauge"
       }
     },
     "button": {
@@ -53,6 +77,9 @@
     "sensor": {
       "boiler_pump_internal_target": {
         "default": "mdi:pump"
+      },
+      "buffer_cylinder_size": {
+        "default": "mdi:water-boiler"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "default": "mdi:fire-off"
@@ -138,8 +165,23 @@
       "burner_stops_undervoltage_laststops": {
         "default": "mdi:fire-off"
       },
+      "central_heating_cylinder_size": {
+        "default": "mdi:water-boiler"
+      },
+      "circuit_summer_eco_threshold": {
+        "default": "mdi:weather-sunny"
+      },
       "circuit_target_supply_temperature": {
         "default": "mdi:thermometer-chevron-up"
+      },
+      "dhw_cylinder_pump_default_limit": {
+        "default": "mdi:pump"
+      },
+      "dhw_cylinder_size": {
+        "default": "mdi:water-boiler"
+      },
+      "dhw_hysteresis": {
+        "default": "mdi:thermometer-water"
       },
       "dhw_stops_flamelossduringoperation_allstops": {
         "default": "mdi:fire-off"
@@ -255,6 +297,9 @@
       "gas_energy_heating_lastyear": {
         "default": "mdi:fire"
       },
+      "gas_type": {
+        "default": "mdi:fire"
+      },
       "heat_production_dhw_currentday": {
         "default": "mdi:fire"
       },
@@ -291,6 +336,24 @@
       "heat_production_heating_lastyear": {
         "default": "mdi:fire"
       },
+      "house_heating_load": {
+        "default": "mdi:home-thermometer-outline"
+      },
+      "house_orientation_horizontal": {
+        "default": "mdi:compass-outline"
+      },
+      "house_orientation_vertical": {
+        "default": "mdi:compass-outline"
+      },
+      "ignition_time_statistics": {
+        "default": "mdi:fire"
+      },
+      "internal_pump_default_limit": {
+        "default": "mdi:pump"
+      },
+      "ionization_monitoring_statistics": {
+        "default": "mdi:fire-alert"
+      },
       "messages_info": {
         "default": "mdi:message-alert-outline"
       },
@@ -300,6 +363,9 @@
       "messages_status": {
         "default": "mdi:message-alert-outline"
       },
+      "outside_temperature_damping": {
+        "default": "mdi:timer-sand"
+      },
       "schedule_today_circuit": {
         "default": "mdi:calendar-today"
       },
@@ -308,9 +374,15 @@
       },
       "schedule_today_dhw": {
         "default": "mdi:calendar-today"
+      },
+      "water_pressure_peaks": {
+        "default": "mdi:gauge-full"
       }
     },
     "switch": {
+      "circuit_hold_schedule_program": {
+        "default": "mdi:calendar-clock"
+      },
       "dhw_hygiene": {
         "default": "mdi:bacteria-outline"
       }

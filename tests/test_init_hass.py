@@ -10,6 +10,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
+from custom_components.vicare_extras import expected_unique_ids
 from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN
 from custom_components.vicare_extras.core_overlap import ISSUE_CORE_TAKEOVER, issue_moves
 
@@ -203,3 +204,21 @@ async def test_a_disabled_core_switch_leaves_the_extras_switch(extras_hass, monk
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_CORE_TAKEOVER)
     assert [move["old"] for move in issue_moves(issue.data)] == ["number.extras_dhw_hygiene_temperature"]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_hold_schedule_program_switch_is_created_and_kept(extras_hass) -> None:
+    hass = extras_hass
+    forced = feature(
+        "heating.circuits.0.operating.programs.forcedLastFromSchedule",
+        {"active": {"type": "boolean", "value": False}},
+        commands={"activate": {"isExecutable": True, "params": {}},
+                  "deactivate": {"isExecutable": False, "params": {}}},
+    )
+    entry, _, _, registry = await _setup(hass, {}, features=[*_features(), forced])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entity_id = _uid(registry, "switch", "circuit_0_hold_schedule_program")
+    assert entity_id
+    assert hass.states.get(entity_id).state == "off"
+    # The registry cleanup on setup must count the switch as provided.
+    assert f"{IDENT}-extras-circuit_0_hold_schedule_program" in expected_unique_ids(entry.runtime_data, IDENT)

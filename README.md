@@ -70,6 +70,35 @@ disabled; entities that already exist keep their state.
   (`heating.circuits.N.operating.programs.eco`, the *Eco* preset of the core
   climate entity).
 
+### More data points (since v1.3)
+
+From the Viessmann data point list. Each entity is created only when the
+device reports the feature; the right column says what it means according to
+Viessmann.
+
+| Entity | Feature | Meaning |
+|---|---|---|
+| System pressure outside normal range (problem) | `heating.configuration.pressure.total` + `heating.sensors.pressure.supply` | on when the pressure is outside default ± normal delta (1.0-2.0 bar on a Vitodens 200); the limits, the maximum and the error threshold are attributes |
+| Ignition time statistics, ionization monitoring statistics, water pressure peaks (diagnostic) | `device.timeseries.ignitionTimeSteps`, `.monitoringIonization`, `.water.pressure.peaks` | frequency in statistical classes: the state is the sum, `class_N` and `class_N_last` are attributes. Viessmann does not document the class boundaries |
+| Primary circuit target temperature | `heating.boiler.temperature.current` | set temperature of the primary heating circuit (despite the name, not a measured value) |
+| Calculated outside temperature | `heating.calculated.temperature.outside` | outside temperature with the damping applied |
+| Outside temperature damping (diagnostic) | `heating.configuration.temperature.outside.DampingFactor` | damping of the outside temperature |
+| Burner N target temperature | `heating.burners.N.demand.temperature` | target burner temperature |
+| Allengra return temperature | `heating.sensors.temperature.allengra` | return temperature of the Allengra sensor |
+| Summer eco function circuit N, Summer eco threshold circuit N | `heating.circuits.N.configuration.summerEco.absolute` | summer eco on/off and its outside temperature threshold |
+| Minimum / maximum supply temperature circuit N | `heating.circuits.N.temperature.levels` | limits of the supply temperature |
+| Energy saving mode normal / comfort, cooling energy saving mode reduced / normal / comfort, per circuit (with reason) | `heating.circuits.N.operating.programs.*EnergySaving` | energy saving while that program is scheduled |
+| Scald protection | `heating.dhw.scaldProtection` | DHW scald protection active |
+| Hot water hysteresis (diagnostic) | `heating.dhw.temperature.hysteresis` | the single hysteresis value of heat pumps; switch-on and switch-off values are numbers in the core |
+| Hot water minimum / maximum / default temperature (diagnostic) | `heating.dhw.temperature.levels` | DHW temperature range |
+| Buffer, central heating and hot water cylinder size (diagnostic) | `heating.configuration.*CylinderSize` | configured size in liters, 0 = none |
+| House heating load, house orientation (diagnostic) | `heating.configuration.houseHeatingLoad`, `.houseOrientation` | heating load per m² and year, orientation in degrees |
+| Gas type (diagnostic) | `heating.gas.configuration.type`, else the deprecated `heating.configuration.gasType` | configured gas type |
+| Internal pump / hot water cylinder pump default limit (diagnostic) | `heating.configuration.internalPumps`, `.dhwCylinderPump` | default pump limit in %, minimum and maximum as attributes |
+
+These features had disabled generic entities before (see below); those are
+removed now that the curated entities exist.
+
 Every other enabled feature property that the core integration does not
 cover is created as a **disabled diagnostic entity**, so everything the API
 reports is reachable. Excluded on purpose: `device.setDefaultValues`
@@ -87,6 +116,7 @@ it is sent. One command costs one API call plus one refresh.
 | Button *Start legionella protection now* | `heating.dhw.hygiene` `activate` |
 | Number *Legionella protection temperature* | `heating.dhw.temperature.hygiene` `setTemperature` |
 | Select *Legionella protection day* (daily or a weekday) + Time *Legionella protection start time* (10-minute steps) | `heating.dhw.hygiene.trigger` `triggerDaily` / `triggerOncePerWeek` |
+| Switch *Hold schedule program circuit N* (since v1.3): keeps the program the schedule started running until switched off | `heating.circuits.N.operating.programs.forcedLastFromSchedule` `activate` / `deactivate` |
 | `vicare_extras.set_holiday` / `change_holiday_end` / `cancel_holiday` | `heating.operating.programs.holiday` / `holidayAtHome` |
 | `vicare_extras.execute_command` (opt-in, see below) | any other command of any feature, same validation (blocked: factory reset) |
 

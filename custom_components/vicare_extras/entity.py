@@ -117,17 +117,22 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
     def available(self) -> bool:
         return super().available and self._feature is not None
 
+    def _inputs(self) -> list[dict[str, Any]] | None:
+        """The main feature and spec.inputs, or None while one is missing."""
+        features = [self._feature, *(self.feature(name) for name in self.spec.inputs)]
+        return None if any(f is None for f in features) else features  # type: ignore[return-value]
+
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        feature = self._feature
+        features = self._inputs()
         attrs: dict[str, Any] = {"feature": self.spec.feature}
-        if feature is not None and self.spec.attrs_fn is not None:
-            attrs.update(self.spec.attrs_fn(feature))
+        if features is not None and self.spec.attrs_fn is not None:
+            attrs.update(self.spec.attrs_fn(*features))
         # No per-poll timestamp here: any attribute change fires state_changed
         # and makes the recorder write a new row for every entity on every
         # poll. The cache time has its own sensor (ViCareExtrasApiDataSensor).
         return attrs
 
     def _raw_value(self) -> Any:
-        feature = self._feature
-        return None if feature is None else self.spec.value_fn(feature)
+        features = self._inputs()
+        return None if features is None else self.spec.value_fn(*features)

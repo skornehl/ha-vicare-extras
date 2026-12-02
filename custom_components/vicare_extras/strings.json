@@ -379,6 +379,9 @@
   },
   "entity": {
     "sensor": {
+      "allengra_return_temperature": {
+        "name": "Allengra return temperature"
+      },
       "api_data_from": {
         "name": "API data from"
       },
@@ -387,6 +390,12 @@
       },
       "boiler_target_temperature": {
         "name": "Boiler target temperature"
+      },
+      "buffer_cylinder_size": {
+        "name": "Buffer cylinder size"
+      },
+      "burner_demand_temperature": {
+        "name": "Burner {burner} target temperature"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "name": "Burner stops: Flame loss during operation (total)"
@@ -478,8 +487,32 @@
       "burner_stops_undervoltage_laststops": {
         "name": "Burner stops: Undervoltage (last stops)"
       },
+      "calculated_outside_temperature": {
+        "name": "Calculated outside temperature"
+      },
+      "central_heating_cylinder_size": {
+        "name": "Central heating cylinder size"
+      },
+      "circuit_summer_eco_threshold": {
+        "name": "Summer eco threshold circuit {circuit}"
+      },
+      "circuit_supply_temperature_max": {
+        "name": "Maximum supply temperature circuit {circuit}"
+      },
+      "circuit_supply_temperature_min": {
+        "name": "Minimum supply temperature circuit {circuit}"
+      },
       "circuit_target_supply_temperature": {
         "name": "Target supply temperature circuit {circuit}"
+      },
+      "dhw_cylinder_pump_default_limit": {
+        "name": "Hot water cylinder pump default limit"
+      },
+      "dhw_cylinder_size": {
+        "name": "Hot water cylinder size"
+      },
+      "dhw_hysteresis": {
+        "name": "Hot water hysteresis"
       },
       "dhw_stops_flamelossduringoperation_allstops": {
         "name": "Burner stops hot water: Flame loss during operation (total)"
@@ -571,6 +604,15 @@
       "dhw_stops_undervoltage_laststops": {
         "name": "Burner stops hot water: Undervoltage (last stops)"
       },
+      "dhw_temperature_default": {
+        "name": "Hot water default temperature"
+      },
+      "dhw_temperature_max": {
+        "name": "Hot water maximum temperature"
+      },
+      "dhw_temperature_min": {
+        "name": "Hot water minimum temperature"
+      },
       "gas_energy_dhw_currentday": {
         "name": "Gas energy hot water today"
       },
@@ -600,6 +642,9 @@
       },
       "gas_energy_heating_lastyear": {
         "name": "Gas energy heating last year"
+      },
+      "gas_type": {
+        "name": "Gas type"
       },
       "heat_production_dhw_currentday": {
         "name": "Heat produced hot water today"
@@ -637,8 +682,26 @@
       "heat_production_heating_lastyear": {
         "name": "Heat produced heating last year"
       },
+      "house_heating_load": {
+        "name": "House heating load"
+      },
+      "house_orientation_horizontal": {
+        "name": "House orientation horizontal"
+      },
+      "house_orientation_vertical": {
+        "name": "House orientation vertical"
+      },
       "hydraulic_separator_temperature": {
         "name": "Hydraulic separator temperature"
+      },
+      "ignition_time_statistics": {
+        "name": "Ignition time statistics"
+      },
+      "internal_pump_default_limit": {
+        "name": "Internal pump default limit"
+      },
+      "ionization_monitoring_statistics": {
+        "name": "Ionization monitoring statistics"
       },
       "messages_info": {
         "name": "Info messages"
@@ -649,6 +712,12 @@
       "messages_status": {
         "name": "Status messages"
       },
+      "outside_temperature_damping": {
+        "name": "Outside temperature damping"
+      },
+      "primary_circuit_target_temperature": {
+        "name": "Primary circuit target temperature"
+      },
       "schedule_today_circuit": {
         "name": "Schedule circuit {circuit} today"
       },
@@ -657,14 +726,32 @@
       },
       "schedule_today_dhw": {
         "name": "Schedule hot water today"
+      },
+      "water_pressure_peaks": {
+        "name": "Water pressure peaks"
       }
     },
     "binary_sensor": {
       "boiler_pump_internal": {
         "name": "Internal boiler pump"
       },
+      "circuit_program_comfortcoolingenergysaving": {
+        "name": "Cooling energy saving mode comfort circuit {circuit}"
+      },
+      "circuit_program_comfortenergysaving": {
+        "name": "Energy saving mode comfort circuit {circuit}"
+      },
       "circuit_program_forcedlastfromschedule": {
         "name": "Forced operation by schedule circuit {circuit}"
+      },
+      "circuit_program_normalcoolingenergysaving": {
+        "name": "Cooling energy saving mode normal circuit {circuit}"
+      },
+      "circuit_program_normalenergysaving": {
+        "name": "Energy saving mode normal circuit {circuit}"
+      },
+      "circuit_program_reducedcoolingenergysaving": {
+        "name": "Cooling energy saving mode reduced circuit {circuit}"
       },
       "circuit_program_reducedenergysaving": {
         "name": "Energy saving mode circuit {circuit}"
@@ -675,6 +762,9 @@
       "circuit_schedule": {
         "name": "Schedule circuit {circuit}"
       },
+      "circuit_summer_eco_function": {
+        "name": "Summer eco function circuit {circuit}"
+      },
       "circulation_schedule": {
         "name": "Schedule circulation"
       },
@@ -683,6 +773,9 @@
       },
       "dhw_hygiene_active": {
         "name": "Legionella protection running"
+      },
+      "dhw_scald_protection": {
+        "name": "Scald protection"
       },
       "dhw_schedule": {
         "name": "Schedule hot water"
@@ -698,6 +791,9 @@
       },
       "malfunction": {
         "name": "Malfunction"
+      },
+      "system_pressure_outside_normal_range": {
+        "name": "System pressure outside normal range"
       }
     },
     "select": {
@@ -716,6 +812,9 @@
       }
     },
     "switch": {
+      "circuit_hold_schedule_program": {
+        "name": "Hold schedule program circuit {circuit}"
+      },
       "dhw_hygiene": {
         "name": "Legionella protection"
       }

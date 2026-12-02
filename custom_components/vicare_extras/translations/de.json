@@ -379,6 +379,9 @@
   },
   "entity": {
     "sensor": {
+      "allengra_return_temperature": {
+        "name": "Rücklauftemperatur Allengra"
+      },
       "api_data_from": {
         "name": "API-Daten von"
       },
@@ -387,6 +390,12 @@
       },
       "boiler_target_temperature": {
         "name": "Kessel-Solltemperatur"
+      },
+      "buffer_cylinder_size": {
+        "name": "Pufferspeicher Größe"
+      },
+      "burner_demand_temperature": {
+        "name": "Brenner {burner} Solltemperatur"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "name": "Brennerstopps: Flammenverlust im Betrieb (gesamt)"
@@ -478,8 +487,32 @@
       "burner_stops_undervoltage_laststops": {
         "name": "Brennerstopps: Unterspannung (letzte Stopps)"
       },
+      "calculated_outside_temperature": {
+        "name": "Berechnete Außentemperatur"
+      },
+      "central_heating_cylinder_size": {
+        "name": "Heizwasserspeicher Größe"
+      },
+      "circuit_summer_eco_threshold": {
+        "name": "Sommer-Eco-Schwelle Heizkreis {circuit}"
+      },
+      "circuit_supply_temperature_max": {
+        "name": "Maximale Vorlauftemperatur Heizkreis {circuit}"
+      },
+      "circuit_supply_temperature_min": {
+        "name": "Minimale Vorlauftemperatur Heizkreis {circuit}"
+      },
       "circuit_target_supply_temperature": {
         "name": "Vorlauf-Solltemperatur Heizkreis {circuit}"
+      },
+      "dhw_cylinder_pump_default_limit": {
+        "name": "Speicherladepumpe Standardgrenze"
+      },
+      "dhw_cylinder_size": {
+        "name": "Warmwasserspeicher Größe"
+      },
+      "dhw_hysteresis": {
+        "name": "Warmwasser-Hysterese"
       },
       "dhw_stops_flamelossduringoperation_allstops": {
         "name": "Brennerstopps WW: Flammenverlust im Betrieb (gesamt)"
@@ -571,6 +604,15 @@
       "dhw_stops_undervoltage_laststops": {
         "name": "Brennerstopps WW: Unterspannung (letzte Stopps)"
       },
+      "dhw_temperature_default": {
+        "name": "Warmwasser Standardtemperatur"
+      },
+      "dhw_temperature_max": {
+        "name": "Warmwasser Höchsttemperatur"
+      },
+      "dhw_temperature_min": {
+        "name": "Warmwasser Mindesttemperatur"
+      },
       "gas_energy_dhw_currentday": {
         "name": "Gasenergie Warmwasser heute"
       },
@@ -600,6 +642,9 @@
       },
       "gas_energy_heating_lastyear": {
         "name": "Gasenergie Heizung letztes Jahr"
+      },
+      "gas_type": {
+        "name": "Gasart"
       },
       "heat_production_dhw_currentday": {
         "name": "Erzeugte Wärme Warmwasser heute"
@@ -637,8 +682,26 @@
       "heat_production_heating_lastyear": {
         "name": "Erzeugte Wärme Heizung letztes Jahr"
       },
+      "house_heating_load": {
+        "name": "Heizlast des Hauses"
+      },
+      "house_orientation_horizontal": {
+        "name": "Ausrichtung des Hauses horizontal"
+      },
+      "house_orientation_vertical": {
+        "name": "Ausrichtung des Hauses vertikal"
+      },
       "hydraulic_separator_temperature": {
         "name": "Temperatur hydraulische Weiche"
+      },
+      "ignition_time_statistics": {
+        "name": "Zündzeit-Statistik"
+      },
+      "internal_pump_default_limit": {
+        "name": "Interne Pumpe Standardgrenze"
+      },
+      "ionization_monitoring_statistics": {
+        "name": "Statistik Ionisationsüberwachung"
       },
       "messages_info": {
         "name": "Infomeldungen"
@@ -649,6 +712,12 @@
       "messages_status": {
         "name": "Statusmeldungen"
       },
+      "outside_temperature_damping": {
+        "name": "Dämpfung Außentemperatur"
+      },
+      "primary_circuit_target_temperature": {
+        "name": "Solltemperatur Primärkreis"
+      },
       "schedule_today_circuit": {
         "name": "Zeitprogramm Heizkreis {circuit} heute"
       },
@@ -657,14 +726,32 @@
       },
       "schedule_today_dhw": {
         "name": "Zeitprogramm Warmwasser heute"
+      },
+      "water_pressure_peaks": {
+        "name": "Wasserdruckspitzen"
       }
     },
     "binary_sensor": {
       "boiler_pump_internal": {
         "name": "Interne Kesselpumpe"
       },
+      "circuit_program_comfortcoolingenergysaving": {
+        "name": "Energiesparbetrieb Kühlen Komfort Heizkreis {circuit}"
+      },
+      "circuit_program_comfortenergysaving": {
+        "name": "Energiesparbetrieb Komfort Heizkreis {circuit}"
+      },
       "circuit_program_forcedlastfromschedule": {
         "name": "Zwangsbetrieb nach Zeitplan Heizkreis {circuit}"
+      },
+      "circuit_program_normalcoolingenergysaving": {
+        "name": "Energiesparbetrieb Kühlen Normal Heizkreis {circuit}"
+      },
+      "circuit_program_normalenergysaving": {
+        "name": "Energiesparbetrieb Normal Heizkreis {circuit}"
+      },
+      "circuit_program_reducedcoolingenergysaving": {
+        "name": "Energiesparbetrieb Kühlen reduziert Heizkreis {circuit}"
       },
       "circuit_program_reducedenergysaving": {
         "name": "Energiesparbetrieb Heizkreis {circuit}"
@@ -675,6 +762,9 @@
       "circuit_schedule": {
         "name": "Zeitprogramm Heizkreis {circuit}"
       },
+      "circuit_summer_eco_function": {
+        "name": "Sommer-Eco-Funktion Heizkreis {circuit}"
+      },
       "circulation_schedule": {
         "name": "Zeitprogramm Zirkulation"
       },
@@ -683,6 +773,9 @@
       },
       "dhw_hygiene_active": {
         "name": "Legionellenschutz läuft"
+      },
+      "dhw_scald_protection": {
+        "name": "Verbrühschutz"
       },
       "dhw_schedule": {
         "name": "Zeitprogramm Warmwasser"
@@ -698,6 +791,9 @@
       },
       "malfunction": {
         "name": "Störung"
+      },
+      "system_pressure_outside_normal_range": {
+        "name": "Anlagendruck außerhalb des Normalbereichs"
       }
     },
     "select": {
@@ -716,6 +812,9 @@
       }
     },
     "switch": {
+      "circuit_hold_schedule_program": {
+        "name": "Zeitprogramm-Phase halten Heizkreis {circuit}"
+      },
       "dhw_hygiene": {
         "name": "Legionellenschutz"
       }

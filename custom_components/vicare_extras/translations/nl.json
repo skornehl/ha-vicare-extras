@@ -379,6 +379,9 @@
   },
   "entity": {
     "sensor": {
+      "allengra_return_temperature": {
+        "name": "Retourtemperatuur Allengra"
+      },
       "api_data_from": {
         "name": "API-gegevens van"
       },
@@ -387,6 +390,12 @@
       },
       "boiler_target_temperature": {
         "name": "Doeltemperatuur ketel"
+      },
+      "buffer_cylinder_size": {
+        "name": "Grootte buffervat"
+      },
+      "burner_demand_temperature": {
+        "name": "Doeltemperatuur brander {burner}"
       },
       "burner_stops_flamelossduringoperation_allstops": {
         "name": "Branderstops: Vlamverlies tijdens bedrijf (totaal)"
@@ -478,8 +487,32 @@
       "burner_stops_undervoltage_laststops": {
         "name": "Branderstops: Onderspanning (laatste stops)"
       },
+      "calculated_outside_temperature": {
+        "name": "Berekende buitentemperatuur"
+      },
+      "central_heating_cylinder_size": {
+        "name": "Grootte cv-buffervat"
+      },
+      "circuit_summer_eco_threshold": {
+        "name": "Zomer-eco-drempel circuit {circuit}"
+      },
+      "circuit_supply_temperature_max": {
+        "name": "Maximale aanvoertemperatuur circuit {circuit}"
+      },
+      "circuit_supply_temperature_min": {
+        "name": "Minimale aanvoertemperatuur circuit {circuit}"
+      },
       "circuit_target_supply_temperature": {
         "name": "Gewenste aanvoertemperatuur circuit {circuit}"
+      },
+      "dhw_cylinder_pump_default_limit": {
+        "name": "Standaardlimiet boilerlaadpomp"
+      },
+      "dhw_cylinder_size": {
+        "name": "Grootte warmwaterboiler"
+      },
+      "dhw_hysteresis": {
+        "name": "Hysterese warm water"
       },
       "dhw_stops_flamelossduringoperation_allstops": {
         "name": "Branderstops SWW: Vlamverlies tijdens bedrijf (totaal)"
@@ -571,6 +604,15 @@
       "dhw_stops_undervoltage_laststops": {
         "name": "Branderstops SWW: Onderspanning (laatste stops)"
       },
+      "dhw_temperature_default": {
+        "name": "Standaard warmwatertemperatuur"
+      },
+      "dhw_temperature_max": {
+        "name": "Maximale warmwatertemperatuur"
+      },
+      "dhw_temperature_min": {
+        "name": "Minimale warmwatertemperatuur"
+      },
       "gas_energy_dhw_currentday": {
         "name": "Gasenergie SWW vandaag"
       },
@@ -600,6 +642,9 @@
       },
       "gas_energy_heating_lastyear": {
         "name": "Gasenergie verwarming vorig jaar"
+      },
+      "gas_type": {
+        "name": "Gassoort"
       },
       "heat_production_dhw_currentday": {
         "name": "Energieproductie SWW vandaag"
@@ -637,8 +682,26 @@
       "heat_production_heating_lastyear": {
         "name": "Energieproductie verwarming vorig jaar"
       },
+      "house_heating_load": {
+        "name": "Warmtebehoefte woning"
+      },
+      "house_orientation_horizontal": {
+        "name": "Oriëntatie woning horizontaal"
+      },
+      "house_orientation_vertical": {
+        "name": "Oriëntatie woning verticaal"
+      },
       "hydraulic_separator_temperature": {
         "name": "Temperatuur open verdeler"
+      },
+      "ignition_time_statistics": {
+        "name": "Statistiek ontstekingstijd"
+      },
+      "internal_pump_default_limit": {
+        "name": "Standaardlimiet interne pomp"
+      },
+      "ionization_monitoring_statistics": {
+        "name": "Statistiek ionisatiebewaking"
       },
       "messages_info": {
         "name": "Infomeldingen"
@@ -649,6 +712,12 @@
       "messages_status": {
         "name": "Statusmeldingen"
       },
+      "outside_temperature_damping": {
+        "name": "Demping buitentemperatuur"
+      },
+      "primary_circuit_target_temperature": {
+        "name": "Doeltemperatuur primaire kring"
+      },
       "schedule_today_circuit": {
         "name": "Tijdprogramma circuit {circuit} vandaag"
       },
@@ -657,14 +726,32 @@
       },
       "schedule_today_dhw": {
         "name": "Tijdprogramma SWW vandaag"
+      },
+      "water_pressure_peaks": {
+        "name": "Waterdrukpieken"
       }
     },
     "binary_sensor": {
       "boiler_pump_internal": {
         "name": "Interne ketelpomp"
       },
+      "circuit_program_comfortcoolingenergysaving": {
+        "name": "Energiebesparende modus koelen comfort circuit {circuit}"
+      },
+      "circuit_program_comfortenergysaving": {
+        "name": "Energiebesparende modus comfort circuit {circuit}"
+      },
       "circuit_program_forcedlastfromschedule": {
         "name": "Geforceerd bedrijf volgens schema circuit {circuit}"
+      },
+      "circuit_program_normalcoolingenergysaving": {
+        "name": "Energiebesparende modus koelen normaal circuit {circuit}"
+      },
+      "circuit_program_normalenergysaving": {
+        "name": "Energiebesparende modus normaal circuit {circuit}"
+      },
+      "circuit_program_reducedcoolingenergysaving": {
+        "name": "Energiebesparende modus koelen verlaagd circuit {circuit}"
       },
       "circuit_program_reducedenergysaving": {
         "name": "Energiebesparende modus circuit {circuit}"
@@ -675,6 +762,9 @@
       "circuit_schedule": {
         "name": "Tijdprogramma circuit {circuit}"
       },
+      "circuit_summer_eco_function": {
+        "name": "Zomer-eco-functie circuit {circuit}"
+      },
       "circulation_schedule": {
         "name": "Tijdprogramma circulatie"
       },
@@ -683,6 +773,9 @@
       },
       "dhw_hygiene_active": {
         "name": "Legionellabescherming actief"
+      },
+      "dhw_scald_protection": {
+        "name": "Verbrandingsbeveiliging"
       },
       "dhw_schedule": {
         "name": "Tijdprogramma SWW"
@@ -698,6 +791,9 @@
       },
       "malfunction": {
         "name": "Storing"
+      },
+      "system_pressure_outside_normal_range": {
+        "name": "Systeemdruk buiten normaal bereik"
       }
     },
     "select": {
@@ -716,6 +812,9 @@
       }
     },
     "switch": {
+      "circuit_hold_schedule_program": {
+        "name": "Programma uit schema vasthouden circuit {circuit}"
+      },
       "dhw_hygiene": {
         "name": "Legionellabescherming"
       }
