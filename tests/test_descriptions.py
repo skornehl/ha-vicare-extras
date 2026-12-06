@@ -49,7 +49,8 @@ async def test_no_calorific_no_gas_energy() -> None:
 async def test_attributes_are_english() -> None:
     name = "heating.heat.production.summary.heating"
     feat = feature(name, {"currentDay": num(5, "kilowattHour")})
-    spec = next(s for s in build_specs(device([feat])) if s.key == "heat_production_heating_currentDay")
+    gas = feature("heating.gas.consumption.summary.heating", {"currentDay": num(1, "cubicMeter")})
+    spec = next(s for s in build_specs(device([feat, gas])) if s.key == "heat_production_heating_currentDay")
     assert spec.attrs_fn(feat) == {"note": "Viessmann estimate: gas m³ × 10 kWh/m³, not measured"}
 
 
