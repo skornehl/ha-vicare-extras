@@ -254,9 +254,13 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
 - The day is stored in the hour starting at local midnight (Home
   Assistant's time zone, which has to be the installation's): day, month
   and year views are exact, the hourly view shows one bar per day.
-- If you change Home Assistant's time zone after the first import, delete
-  the three statistics (*Developer tools → Statistics*); the next fetch
-  writes the last 7 days again under the new time zone.
+- If you change Home Assistant's time zone after the first import, the
+  stored days sit under the old time zone. Fixing that means deleting the
+  three statistics (*Developer tools → Statistics*), and **that deletes
+  their whole history**: only the last 7 days can be written again. Take a
+  backup first if you need the older data. Then reload ViCare Extras (or
+  restart Home Assistant) so the next fetch writes the 7 days at once;
+  otherwise it happens with the next new day or after an hour.
 - Switching the option off stops the import; the statistics stay (delete
   them under *Developer tools → Statistics*).
 
