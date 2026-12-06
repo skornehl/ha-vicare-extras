@@ -168,6 +168,10 @@ def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
     return value
 
 
+def _today():
+    return dt_util.now().date()
+
+
 def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]:
     def attrs(f: Feature) -> dict[str, Any]:
         anchor = period_anchor(f)
@@ -175,7 +179,9 @@ def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]
         # Closed periods only (index >= 1): the running one changes with every
         # poll, and any attribute change makes the recorder write a new row.
         out: dict[str, Any] = {}
-        if anchor is not None:
+        # Dates only while the timestamp is from today: an older one may name
+        # the day before an array that has already moved on.
+        if anchor is not None and anchor == _today():
             out["period"] = _period_label(period, anchor, 1)
             if isinstance(values, list):
                 out["history"] = {
