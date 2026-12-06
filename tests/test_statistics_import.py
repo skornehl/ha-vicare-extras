@@ -11,6 +11,7 @@ from custom_components.vicare_extras.statistics_import import (
     base_sum,
     closed_days,
     cumulative,
+    fill_gaps,
     fetch_date,
     hour_start,
     row_day,
@@ -97,6 +98,8 @@ def test_hour_start_and_row_day_round_trip() -> None:
                 start = hour_start(day)
                 assert start.tzinfo is not None and start.minute == 0
                 assert row_day(start) == day, (tz, day)
+                # the daily view groups by the local date of the start
+                assert dt_util.as_local(start).date() == day, (tz, day)
     finally:
         dt_util.set_default_time_zone(old)
 
@@ -108,3 +111,32 @@ def test_fetch_date_handles_naive_and_aware() -> None:
     naive = datetime(2026, 12, 4, 12, 0)
     assert fetch_date(naive) == dt_util.as_local(naive.astimezone()).date()
     assert fetch_date(datetime(2026, 12, 4, 12, 0, tzinfo=timezone(timedelta(hours=1)))) is not None
+
+
+def test_fill_gaps_keeps_stored_values_of_missing_days() -> None:
+    days = [(date(2026, 11, 27), 10.0), (date(2026, 11, 29), 10.0), (date(2026, 11, 30), 10.0)]
+    stored = [
+        (date(2026, 11, 26), 9.0, 9.0),
+        (date(2026, 11, 27), 10.0, 19.0),
+        (date(2026, 11, 28), 10.0, 29.0),
+        (date(2026, 11, 29), 10.0, 39.0),
+    ]
+    filled = fill_gaps(days, stored)
+    assert filled == [
+        (date(2026, 11, 27), 10.0),
+        (date(2026, 11, 28), 10.0),
+        (date(2026, 11, 29), 10.0),
+        (date(2026, 11, 30), 10.0),
+    ]
+    rows = cumulative(filled, base_sum(stored, filled[0][0]))
+    assert [r[2] for r in rows] == [19.0, 29.0, 39.0, 49.0]
+    # days outside the window and an empty window stay untouched
+    assert fill_gaps([], stored) == []
+    assert date(2026, 11, 26) not in dict(filled)
+
+
+def test_closed_days_with_a_none_leave_a_gap_that_is_filled() -> None:
+    days = closed_days(_power([0.4, 8.4, None, 13.8, 10.5, 13.2, 18.6, 18.6]))
+    assert date(2026, 12, 2) not in dict(days)
+    stored = [(date(2026, 12, 2), 10.5, 99.0)]
+    assert dict(fill_gaps(days, stored))[date(2026, 12, 2)] == 10.5

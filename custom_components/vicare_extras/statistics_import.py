@@ -20,6 +20,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 import logging
 import re
+from time import monotonic as time_monotonic
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
@@ -41,6 +42,9 @@ from .coordinator import ExtrasDevice
 from .descriptions import period_anchor, prop
 
 _LOGGER = logging.getLogger(__name__)
+
+# An unchanged window is written again after this time (upsert, harmless).
+RETRY_SECONDS = 3600
 
 CIRCUITS = (("heating", "heating"), ("dhw", "hot water"), ("total", "total"))
 
@@ -94,14 +98,36 @@ def cumulative(days: list[tuple[date, float]], base: float) -> list[tuple[date, 
 
 
 def hour_start(day: date) -> datetime:
-    """UTC hour containing local midnight (statistics must start on a full UTC hour)."""
-    midnight = datetime.combine(day, time(), tzinfo=dt_util.get_default_time_zone())
-    return dt_util.as_utc(midnight).replace(minute=0, second=0, microsecond=0)
+    """First full UTC hour at or after local midnight.
+
+    Statistics must start on a full UTC hour. In time zones with a half-hour
+    offset rounding down would put the day on 23:30 of the day before, and
+    Home Assistant's daily view groups by the local start date.
+    """
+    midnight = dt_util.as_utc(datetime.combine(day, time(), tzinfo=dt_util.get_default_time_zone()))
+    floor = midnight.replace(minute=0, second=0, microsecond=0)
+    return floor if floor == midnight else floor + timedelta(hours=1)
 
 
 def row_day(start: datetime) -> date:
-    """Inverse of hour_start, also for time zones with a half-hour offset."""
-    return dt_util.as_local(start + timedelta(minutes=59)).date()
+    """Local date a stored row belongs to (inverse of hour_start)."""
+    return dt_util.as_local(start).date()
+
+
+def fill_gaps(
+    days: list[tuple[date, float]], stored: list[tuple[date, float, float]]
+) -> list[tuple[date, float]]:
+    """Keep the stored value of a day the fetched window lacks.
+
+    Without it, rewriting the sums after a day that came back as None would
+    give the next day a zero increment.
+    """
+    if not days:
+        return days
+    have = {day for day, _ in days}
+    oldest, newest = days[0][0], days[-1][0]
+    extra = [(day, value) for day, value, _ in stored if oldest < day < newest and day not in have]
+    return sorted(days + extra)
 
 
 def fetch_date(cache_time: datetime | None) -> date | None:
@@ -126,7 +152,7 @@ class ElectricityStatistics:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self._written: dict[str, tuple[tuple[date, float], ...]] = {}
+        self._written: dict[str, tuple[tuple[tuple[date, float], ...], float]] = {}
         self._busy = False
         self._failing = False
         self._warned = False
@@ -174,9 +200,12 @@ class ElectricityStatistics:
             return
         sid = statistic_id(identifier, circuit)
         window = tuple(days)
-        if self._written.get(sid) == window:
+        written = self._written.get(sid)
+        if written and written[0] == window and time_monotonic() - written[1] < RETRY_SECONDS:
             return  # nothing changed, no database query
-        base = base_sum(await self._async_stored(sid), days[0][0])
+        stored = await self._async_stored(sid)
+        days = fill_gaps(days, stored)
+        base = base_sum(stored, days[0][0])
         metadata = StatisticMetaData(
             mean_type=StatisticMeanType.NONE,
             has_sum=True,
@@ -191,7 +220,9 @@ class ElectricityStatistics:
             for day, value, total in cumulative(days, base)
         ]
         async_add_external_statistics(self.hass, metadata, statistics)
-        self._written[sid] = window
+        # The recorder only queued the write; an unchanged window is written
+        # again after RETRY_SECONDS in case the queued job was dropped.
+        self._written[sid] = (window, time_monotonic())
         _LOGGER.debug("Wrote %s day(s) into %s", len(statistics), sid)
 
     async def _async_stored(self, sid: str) -> list[tuple[date, float, float]]:

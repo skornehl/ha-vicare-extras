@@ -132,3 +132,35 @@ async def test_without_recorder_warns_once(hass, caplog) -> None:
     await stats.async_update(devices)
     warnings = [r for r in caplog.records if "recorder is not running" in r.getMessage()]
     assert len(warnings) == 1
+
+
+async def test_missing_day_keeps_its_stored_value(recorder_mock, hass) -> None:
+    sid = statistic_id("gw_dev", "heating")
+    stats = ElectricityStatistics(hass)
+    await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
+    gap = list(DAYS)
+    gap[2] = None  # 02.12. missing in a later fetch
+    await _run(hass, stats, _device(_power("heating", gap, "2026-12-04T12:00:00Z")))
+    rows = await _rows(hass, sid)
+    sums = [r["sum"] for r in rows]
+    assert all(b > a for a, b in zip(sums, sums[1:]))
+    assert rows[-1]["sum"] == round(sum(DAYS[1:]), 3)
+
+
+async def test_unchanged_window_is_written_again_after_the_retry_time(recorder_mock, hass, monkeypatch) -> None:
+    import custom_components.vicare_extras.statistics_import as mod
+
+    calls = []
+    real = mod.async_add_external_statistics
+    monkeypatch.setattr(mod, "async_add_external_statistics", lambda *a: (calls.append(1), real(*a)))
+    clock = [1000.0]
+    monkeypatch.setattr(mod, "time_monotonic", lambda: clock[0])
+    stats = ElectricityStatistics(hass)
+    devices = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
+    await _run(hass, stats, devices)
+    await _run(hass, stats, devices)
+    assert len(calls) == 1
+    clock[0] += mod.RETRY_SECONDS + 1
+    await _run(hass, stats, devices)
+    assert len(calls) == 2
+    assert len(await _rows(hass, statistic_id("gw_dev", "heating"))) == 7
