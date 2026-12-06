@@ -223,11 +223,14 @@ same cached data (no extra API calls):
   attributes. Heat pumps only: on gas boilers the electricity is just the
   auxiliary power. There is no daily COP: the API has no daily heat values,
   and the running day's heat and electricity are updated at different times.
+  Right after a month or year change the COP stays unknown until both
+  summaries have moved on.
 
 Index 0 of the arrays is the period of the feature's own timestamp (checked
 against a Vitocal 250-A: the arrays move on at local midnight, weeks start on
 Monday). `...ValueReadAt` lags behind and is only passed through as
-`value_read_at`.
+`value_read_at`. The dates use Home Assistant's time zone, so it has to be
+the one of the installation.
 
 ## Values that moved into the core integration
 

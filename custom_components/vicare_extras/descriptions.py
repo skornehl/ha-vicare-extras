@@ -139,7 +139,7 @@ POWER_PERIODS = (
 )
 
 
-def _anchor(f: Feature):
+def period_anchor(f: Feature):
     """Local date of index 0: the date of the feature's timestamp."""
     ts = dt_util.parse_datetime(f.get("timestamp") or "")
     return dt_util.as_local(ts).date() if ts else None
@@ -170,7 +170,7 @@ def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
 
 def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]:
     def attrs(f: Feature) -> dict[str, Any]:
-        anchor = _anchor(f)
+        anchor = period_anchor(f)
         values = prop(f, period)
         # Closed periods only (index >= 1): the running one changes with every
         # poll, and any attribute change makes the recorder write a new row.
@@ -191,10 +191,26 @@ def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]
     return attrs
 
 
+def _same_period(period: str, heat: Feature, power: Feature) -> bool:
+    """Both summaries already moved on to the same month/year.
+
+    They update separately (minutes to hours apart); right after a month or
+    year change one may still report the period before.
+    """
+    a, b = period_anchor(heat), period_anchor(power)
+    if a is None or b is None:
+        return False
+    if period == "lastMonth":
+        return (a.year, a.month) == (b.year, b.month)
+    return a.year == b.year
+
+
 def _cop(period: str) -> Callable[[Feature, Feature], Any]:
     """Heat produced / electricity used over one closed summary period."""
 
     def value(heat: Feature, power: Feature) -> Any:
+        if not _same_period(period, heat, power):
+            return None
         produced, used = prop(heat, period), prop(power, period)
         if not isinstance(produced, (int, float)) or not isinstance(used, (int, float)) or used <= 0:
             return None
@@ -318,7 +334,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
     # --- heat produced (kWh). On gas boilers Viessmann derives this as gas
     # m³ x 10 kWh/m³, an estimate, not a measurement (see _gas_energy); heat
     # pumps report their own value, so the note is only added with gas data.
-    gas = any(name.startswith("heating.gas.consumption") for name in feats)
+    gas = any(name.startswith("heating.gas.consumption") and has(name) for name in feats)
     for circuit, label in (("heating", "heating"), ("dhw", "hot water")):
         fname = f"heating.heat.production.summary.{circuit}"
         if not has(fname):
@@ -378,10 +394,13 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
         power = f"heating.power.consumption.summary.{circuit}"
         if gas or not (has(heat) and has(power)):
             continue
-        for period, plabel in (("lastMonth", "last month"), ("lastYear", "last year")):
+        for period, suffix, plabel in (
+            ("lastMonth", "last_month", "last month"),
+            ("lastYear", "last_year", "last year"),
+        ):
             specs.append(
                 Spec(
-                    key=f"cop_{circuit}_{period}",
+                    key=f"cop_{circuit}_{suffix}",
                     platform="sensor",
                     name=f"COP {label} {plabel}",
                     feature=heat,

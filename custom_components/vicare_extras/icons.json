@@ -492,16 +492,16 @@
       "power_consumption_total_previous_year": {
         "default": "mdi:lightning-bolt"
       },
-      "cop_heating_lastmonth": {
+      "cop_heating_last_month": {
         "default": "mdi:heat-pump-outline"
       },
-      "cop_heating_lastyear": {
+      "cop_heating_last_year": {
         "default": "mdi:heat-pump-outline"
       },
-      "cop_dhw_lastmonth": {
+      "cop_dhw_last_month": {
         "default": "mdi:heat-pump-outline"
       },
-      "cop_dhw_lastyear": {
+      "cop_dhw_last_year": {
         "default": "mdi:heat-pump-outline"
       }
     },

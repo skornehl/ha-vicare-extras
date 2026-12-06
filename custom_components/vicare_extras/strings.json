@@ -841,16 +841,16 @@
       "power_consumption_total_previous_year": {
         "name": "Electricity total previous year"
       },
-      "cop_heating_lastmonth": {
+      "cop_heating_last_month": {
         "name": "COP heating last month"
       },
-      "cop_heating_lastyear": {
+      "cop_heating_last_year": {
         "name": "COP heating last year"
       },
-      "cop_dhw_lastmonth": {
+      "cop_dhw_last_month": {
         "name": "COP hot water last month"
       },
-      "cop_dhw_lastyear": {
+      "cop_dhw_last_year": {
         "name": "COP hot water last year"
       }
     },

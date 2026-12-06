@@ -841,16 +841,16 @@
       "power_consumption_total_previous_year": {
         "name": "Strom gesamt Vorjahr"
       },
-      "cop_heating_lastmonth": {
+      "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"
       },
-      "cop_heating_lastyear": {
+      "cop_heating_last_year": {
         "name": "JAZ Heizung letztes Jahr"
       },
-      "cop_dhw_lastmonth": {
+      "cop_dhw_last_month": {
         "name": "JAZ Warmwasser letzter Monat"
       },
-      "cop_dhw_lastyear": {
+      "cop_dhw_last_year": {
         "name": "JAZ Warmwasser letztes Jahr"
       }
     },

@@ -841,16 +841,16 @@
       "power_consumption_total_previous_year": {
         "name": "Stroomverbruik totaal vorig jaar"
       },
-      "cop_heating_lastmonth": {
+      "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"
       },
-      "cop_heating_lastyear": {
+      "cop_heating_last_year": {
         "name": "COP verwarming vorig jaar"
       },
-      "cop_dhw_lastmonth": {
+      "cop_dhw_last_month": {
         "name": "COP SWW vorige maand"
       },
-      "cop_dhw_lastyear": {
+      "cop_dhw_last_year": {
         "name": "COP SWW vorig jaar"
       }
     },

@@ -28,7 +28,7 @@ def _power(circuit: str = "heating", ts: str = TS) -> dict:
     )
 
 
-def _summary(name: str, last_month: float, last_year: float = 0) -> dict:
+def _summary(name: str, last_month: float, last_year: float = 0, ts: str = TS) -> dict:
     return feature(
         name,
         {
@@ -36,6 +36,7 @@ def _summary(name: str, last_month: float, last_year: float = 0) -> dict:
             "lastMonth": num(last_month, "kilowattHour"),
             "lastYear": num(last_year, "kilowattHour"),
         },
+        timestamp=ts,
     )
 
 
@@ -86,12 +87,12 @@ async def test_cop_from_closed_summaries() -> None:
     heat = _summary("heating.heat.production.summary.heating", 1563.8)
     power = _summary("heating.power.consumption.summary.heating", 332.3)
     specs = _specs(heat, power)
-    cop = specs["cop_heating_lastMonth"]
+    cop = specs["cop_heating_last_month"]
     assert cop.inputs == ("heating.power.consumption.summary.heating",)
     assert cop.value_fn(heat, power) == 4.71
     assert cop.attrs_fn(heat, power) == {"heat_kwh": 1563.8, "electricity_kwh": 332.3}
     # no consumption last year: unknown, not a division by zero
-    assert specs["cop_heating_lastYear"].value_fn(heat, power) is None
+    assert specs["cop_heating_last_year"].value_fn(heat, power) is None
 
 
 async def test_heat_pump_heat_production_has_no_gas_note() -> None:
@@ -121,3 +122,51 @@ async def test_missing_timestamp_keeps_value_without_dates() -> None:
     spec = _specs(feat)["power_consumption_heating_previous_day"]
     assert spec.value_fn(feat) == 8.4
     assert spec.attrs_fn(feat) == {"value_read_at": READ_AT}
+
+
+async def test_cop_unknown_while_summaries_straddle_a_month_change() -> None:
+    heat = _summary("heating.heat.production.summary.heating", 1563.8, 9000, ts="2026-12-01T10:00:00Z")
+    power = _summary("heating.power.consumption.summary.heating", 300.0, 2000, ts="2026-11-30T21:00:00Z")
+    specs = _specs(heat, power)
+    assert specs["cop_heating_last_month"].value_fn(heat, power) is None
+    # same year: the yearly COP is fine
+    assert specs["cop_heating_last_year"].value_fn(heat, power) == 4.5
+    no_ts = dict(power)
+    del no_ts["timestamp"]
+    assert specs["cop_heating_last_month"].value_fn(heat, no_ts) is None
+
+
+async def test_cop_ignores_non_numeric_values() -> None:
+    heat = _summary("heating.heat.production.summary.heating", 1563.8)
+    power = feature(
+        "heating.power.consumption.summary.heating",
+        {"lastMonth": {"type": "string", "value": "n/a"}},
+        timestamp=TS,
+    )
+    assert _specs(heat, power)["cop_heating_last_month"].value_fn(heat, power) is None
+
+
+async def test_disabled_gas_feature_does_not_hide_cop() -> None:
+    gas = feature("heating.gas.consumption.summary.heating", {}, isEnabled=False)
+    heat = _summary("heating.heat.production.summary.heating", 1563.8)
+    power = _summary("heating.power.consumption.summary.heating", 332.3)
+    assert "cop_heating_last_month" in _specs(gas, heat, power)
+
+
+async def test_week_label_across_the_year_boundary() -> None:
+    feat = _power(ts="2027-01-06T10:00:00Z")  # Wednesday of 2027-W01
+    attrs = _specs(feat)["power_consumption_heating_previous_week"].attrs_fn(feat)
+    assert attrs["period"] == "2026-W53"
+    assert list(attrs["history"])[:2] == ["2026-W53", "2026-W52"]
+
+
+async def test_history_skips_non_numeric_entries() -> None:
+    feat = feature(
+        "heating.power.consumption.dhw",
+        {"day": _arr([1.0, 2.0, None, 3.0])},
+        timestamp=TS,
+    )
+    spec = _specs(feat)["power_consumption_dhw_previous_day"]
+    assert spec.attrs_fn(feat)["history"] == {"2026-12-03": 2.0, "2026-12-01": 3.0}
+    bad = feature("heating.power.consumption.dhw", {"day": _arr([1.0, "x"])}, timestamp=TS)
+    assert spec.value_fn(bad) is None
