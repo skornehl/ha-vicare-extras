@@ -115,7 +115,9 @@ def row_day(start: datetime) -> date:
 
 
 def fill_gaps(
-    days: list[tuple[date, float]], stored: list[tuple[date, float, float]]
+    days: list[tuple[date, float]],
+    stored: list[tuple[date, float, float]],
+    newest: date | None = None,
 ) -> list[tuple[date, float]]:
     """Keep the stored value of a day the fetched window lacks.
 
@@ -124,9 +126,12 @@ def fill_gaps(
     """
     if not days:
         return days
+    # `newest` is the last closed day of the window (the day before the
+    # anchor), so a missing newest day is kept too and gets its sum rewritten.
     have = {day for day, _ in days}
-    oldest, newest = days[0][0], days[-1][0]
-    extra = [(day, value) for day, value, _ in stored if oldest < day < newest and day not in have]
+    oldest = days[0][0]
+    newest = max(newest or days[-1][0], days[-1][0])
+    extra = [(day, value) for day, value, _ in stored if oldest < day <= newest and day not in have]
     return sorted(days + extra)
 
 
@@ -204,7 +209,7 @@ class ElectricityStatistics:
         if written and written[0] == window and time_monotonic() - written[1] < RETRY_SECONDS:
             return  # nothing changed, no database query
         stored = await self._async_stored(sid)
-        days = fill_gaps(days, stored)
+        days = fill_gaps(days, stored, period_anchor(feature) - timedelta(days=1))
         base = base_sum(stored, days[0][0])
         metadata = StatisticMetaData(
             mean_type=StatisticMeanType.NONE,

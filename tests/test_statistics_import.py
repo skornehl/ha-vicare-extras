@@ -140,3 +140,22 @@ def test_closed_days_with_a_none_leave_a_gap_that_is_filled() -> None:
     assert date(2026, 12, 2) not in dict(days)
     stored = [(date(2026, 12, 2), 10.5, 99.0)]
     assert dict(fill_gaps(days, stored))[date(2026, 12, 2)] == 10.5
+
+
+def test_fill_gaps_keeps_a_missing_newest_day() -> None:
+    """03.12. is None in this fetch while 01.12. was corrected."""
+    days = [(date(2026, 12, 1), 12.0), (date(2026, 12, 2), 10.0)]
+    stored = [
+        (date(2026, 11, 30), 10.0, 100.0),
+        (date(2026, 12, 1), 10.0, 110.0),
+        (date(2026, 12, 2), 10.0, 120.0),
+        (date(2026, 12, 3), 10.0, 130.0),
+    ]
+    filled = fill_gaps(days, stored, date(2026, 12, 3))
+    assert filled[-1] == (date(2026, 12, 3), 10.0)
+    rows = cumulative(filled, base_sum(stored, filled[0][0]))
+    assert [r[2] for r in rows] == [112.0, 122.0, 132.0]
+    # without the window end, only gaps between fetched days are filled
+    assert date(2026, 12, 3) not in dict(fill_gaps(days, stored))
+    # nothing after the window end
+    assert dict(fill_gaps(days, stored, date(2026, 12, 2))).keys() == {date(2026, 12, 1), date(2026, 12, 2)}

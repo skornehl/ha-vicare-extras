@@ -254,6 +254,9 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
 - The day is stored in the hour starting at local midnight (Home
   Assistant's time zone, which has to be the installation's): day, month
   and year views are exact, the hourly view shows one bar per day.
+- If you change Home Assistant's time zone after the first import, delete
+  the three statistics (*Developer tools → Statistics*); the next fetch
+  writes the last 7 days again under the new time zone.
 - Switching the option off stops the import; the statistics stay (delete
   them under *Developer tools → Statistics*).
 

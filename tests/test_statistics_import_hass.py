@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import logging
 
+import pytest
+
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
@@ -164,3 +166,17 @@ async def test_unchanged_window_is_written_again_after_the_retry_time(recorder_m
     await _run(hass, stats, devices)
     assert len(calls) == 2
     assert len(await _rows(hass, statistic_id("gw_dev", "heating"))) == 7
+
+
+async def test_missing_newest_day_is_rewritten_with_a_correction(recorder_mock, hass) -> None:
+    sid = statistic_id("gw_dev", "heating")
+    stats = ElectricityStatistics(hass)
+    await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
+    later = list(DAYS)
+    later[1] = None  # 03.12. missing
+    later[2] = 11.5  # 02.12. corrected from 10.5
+    await _run(hass, stats, _device(_power("heating", later, "2026-12-04T12:00:00Z")))
+    rows = await _rows(hass, sid)
+    assert rows[-1]["state"] == 8.4
+    assert rows[-1]["sum"] == round(sum(DAYS[1:]) + 1.0, 3)
+    assert rows[-1]["sum"] - rows[-2]["sum"] == pytest.approx(8.4)
