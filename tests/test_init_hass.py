@@ -11,7 +11,11 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.vicare_extras import expected_unique_ids
-from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN
+from custom_components.vicare_extras.const import (
+    CONF_ALLOW_RAW_COMMANDS,
+    CONF_IMPORT_ELECTRICITY,
+    DOMAIN,
+)
 from custom_components.vicare_extras.core_overlap import ISSUE_CORE_TAKEOVER, issue_moves
 
 from .common import FakeCoreCoordinator, feature, num
@@ -222,3 +226,29 @@ async def test_hold_schedule_program_switch_is_created_and_kept(extras_hass) -> 
     assert hass.states.get(entity_id).state == "off"
     # The registry cleanup on setup must count the switch as provided.
     assert f"{IDENT}-extras-circuit_0_hold_schedule_program" in expected_unique_ids(entry.runtime_data, IDENT)
+
+
+async def test_option_imports_electricity_statistics(recorder_mock, extras_hass) -> None:
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    from homeassistant.components.recorder.statistics import list_statistic_ids
+
+    from custom_components.vicare_extras.statistics_import import statistic_id
+
+    hass = extras_hass
+    power = feature(
+        "heating.power.consumption.total",
+        {"day": {"type": "array", "value": [0.4, 11.1, 15.2], "unit": "kilowattHour"}},
+        timestamp="2026-12-04T11:10:21Z",
+    )
+    entry, _, _, _ = await _setup(
+        hass, {CONF_ALLOW_RAW_COMMANDS: False, CONF_IMPORT_ELECTRICITY: True}, features=[*_features(), power]
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await async_wait_recording_done(hass)
+    sid = statistic_id(IDENT, "total")
+    ids = await hass.async_add_executor_job(list_statistic_ids, hass, {sid})
+    assert [i["statistic_id"] for i in ids] == [sid]

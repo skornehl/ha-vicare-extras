@@ -232,6 +232,21 @@ Monday). `...ValueReadAt` lags behind and is only passed through as
 `value_read_at`. The dates use Home Assistant's time zone, so it has to be
 the one of the installation.
 
+#### Daily electricity in the long-term statistics (opt-in)
+
+Enable **Import daily electricity into long-term statistics** in the
+integration options to write every closed day of these arrays as an external
+statistic (`vicare_extras:<device>_electricity_heating`, `_dhw`, `_total`,
+kWh). Add it under *Energy → Individual devices* (or as grid consumption).
+
+- Days missed while Home Assistant was offline are filled in after the
+  restart, as long as Viessmann still has them (7 closed days).
+- Each day is added once; a day Viessmann corrects later is not rewritten.
+- The day is stored in the hour starting at local midnight: day, month and
+  year views are exact, the hourly view shows one bar per day.
+- Switching the option off stops the import; the statistics stay (delete
+  them under *Developer tools → Statistics*).
+
 ## Values that moved into the core integration
 
 Some values started here and were later added to the core ViCare integration.

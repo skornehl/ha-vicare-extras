@@ -20,7 +20,13 @@ from homeassistant.helpers.selector import (
     NumberSelectorMode,
 )
 
-from .const import CONF_ALLOW_RAW_COMMANDS, CONF_CALORIFIC_VALUE, DOMAIN, VICARE_DOMAIN
+from .const import (
+    CONF_ALLOW_RAW_COMMANDS,
+    CONF_CALORIFIC_VALUE,
+    CONF_IMPORT_ELECTRICITY,
+    DOMAIN,
+    VICARE_DOMAIN,
+)
 
 CALORIFIC_SELECTOR = NumberSelector(
     NumberSelectorConfig(
@@ -86,6 +92,10 @@ class ViCareExtrasOptionsFlow(OptionsFlow):
             vol.Optional(
                 CONF_ALLOW_RAW_COMMANDS,
                 default=bool(options.get(CONF_ALLOW_RAW_COMMANDS, False)),
+            ): BooleanSelector(),
+            vol.Optional(
+                CONF_IMPORT_ELECTRICITY,
+                default=bool(options.get(CONF_IMPORT_ELECTRICITY, False)),
             ): BooleanSelector(),
         }
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
