@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import date
+from unittest.mock import patch
+
 from custom_components.vicare_extras.descriptions import build_specs
 
 from .common import device, feature, num
@@ -44,6 +47,11 @@ def _specs(*features: dict) -> dict:
     return {s.key: s for s in build_specs(device(list(features)))}
 
 
+def _on(day: str):
+    """Pretend today is `day` (dates are only shown for a timestamp from today)."""
+    return patch("custom_components.vicare_extras.descriptions._today", return_value=date.fromisoformat(day))
+
+
 async def test_previous_periods_from_arrays() -> None:
     feat = _power()
     specs = _specs(feat)
@@ -51,23 +59,26 @@ async def test_previous_periods_from_arrays() -> None:
     assert day.value_fn(feat) == 8.4
     assert day.unit == "kWh" and day.device_class == "energy" and day.state_class is None
     assert day.translation_key == "power_consumption_heating_previous_day"
-    attrs = day.attrs_fn(feat)
+    with _on("2026-12-04"):
+        attrs = day.attrs_fn(feat)
     assert attrs["period"] == "2026-12-03"
     # index 0 (running day) is left out of the history
     assert list(attrs["history"].items())[:2] == [("2026-12-03", 8.4), ("2026-12-02", 10.5)]
     assert "2026-12-04" not in attrs["history"]
     assert attrs["value_read_at"] == READ_AT
-    assert specs["power_consumption_heating_previous_week"].attrs_fn(feat)["period"] == "2026-W48"
     month = specs["power_consumption_heating_previous_month"]
     assert month.value_fn(feat) == 332.3
-    assert month.attrs_fn(feat)["period"] == "2026-11"
-    assert specs["power_consumption_heating_previous_year"].attrs_fn(feat)["period"] == "2025"
+    with _on("2026-12-04"):
+        assert specs["power_consumption_heating_previous_week"].attrs_fn(feat)["period"] == "2026-W48"
+        assert month.attrs_fn(feat)["period"] == "2026-11"
+        assert specs["power_consumption_heating_previous_year"].attrs_fn(feat)["period"] == "2025"
 
 
 async def test_month_rolls_over_the_year() -> None:
     feat = _power(ts="2027-01-01T10:00:00Z")
     spec = _specs(feat)["power_consumption_heating_previous_month"]
-    assert spec.attrs_fn(feat)["period"] == "2026-12"
+    with _on("2027-01-01"):
+        assert spec.attrs_fn(feat)["period"] == "2026-12"
 
 
 async def test_week_and_year_disabled_by_default() -> None:
@@ -117,7 +128,8 @@ async def test_sensor_exists_while_the_array_is_still_empty() -> None:
     )
     spec = _specs(feat)["power_consumption_heating_previous_day"]
     assert spec.value_fn(feat) is None
-    assert spec.attrs_fn(feat) == {"period": "2026-12-03"}
+    with _on("2026-12-04"):
+        assert spec.attrs_fn(feat) == {"period": "2026-12-03"}
 
 
 async def test_no_arrays_no_entities() -> None:
@@ -164,7 +176,8 @@ async def test_disabled_gas_feature_does_not_hide_cop() -> None:
 
 async def test_week_label_across_the_year_boundary() -> None:
     feat = _power(ts="2027-01-06T10:00:00Z")  # Wednesday of 2027-W01
-    attrs = _specs(feat)["power_consumption_heating_previous_week"].attrs_fn(feat)
+    with _on("2027-01-06"):
+        attrs = _specs(feat)["power_consumption_heating_previous_week"].attrs_fn(feat)
     assert attrs["period"] == "2026-W53"
     assert list(attrs["history"])[:2] == ["2026-W53", "2026-W52"]
 
@@ -176,6 +189,16 @@ async def test_history_skips_non_numeric_entries() -> None:
         timestamp=TS,
     )
     spec = _specs(feat)["power_consumption_dhw_previous_day"]
-    assert spec.attrs_fn(feat)["history"] == {"2026-12-03": 2.0, "2026-12-01": 3.0}
+    with _on("2026-12-04"):
+        assert spec.attrs_fn(feat)["history"] == {"2026-12-03": 2.0, "2026-12-01": 3.0}
     bad = feature("heating.power.consumption.dhw", {"day": _arr([1.0, "x"])}, timestamp=TS)
     assert spec.value_fn(bad) is None
+
+
+async def test_dates_withheld_while_the_timestamp_is_not_from_today() -> None:
+    """The array may already have moved on while the timestamp names yesterday."""
+    feat = _power()  # timestamp 2026-12-04
+    spec = _specs(feat)["power_consumption_heating_previous_day"]
+    with _on("2026-12-05"):
+        assert spec.attrs_fn(feat) == {"value_read_at": READ_AT}
+    assert spec.value_fn(feat) == 8.4
