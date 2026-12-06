@@ -369,7 +369,9 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
         if not has(fname):
             continue
         for period, suffix, plabel, limit in POWER_PERIODS:
-            if prop(feats[fname], period) is None:
+            # The property, not its value: an array that is still empty
+            # on the first poll must not keep the sensor away for good.
+            if period not in (feats[fname].get("properties") or {}):
                 continue
             specs.append(
                 Spec(

@@ -221,10 +221,12 @@ same cached data (no extra API calls):
 - **COP heating / hot water, last month / last year** = heat produced ÷
   electricity used from Viessmann's summaries, with both values as
   attributes. Heat pumps only: on gas boilers the electricity is just the
-  auxiliary power. There is no daily COP: the API has no daily heat values,
-  and the running day's heat and electricity are updated at different times.
-  Right after a month or year change the COP stays unknown until both
-  summaries have moved on.
+  auxiliary power. There is no COP for single past days: the API reports
+  heat only as summaries (today, last 7 days, month, year), not per closed
+  day, and today's heat and electricity are updated at different times.
+  While the two summaries report different months (or years), the COP is
+  unknown; as long as both still report the period before, it shows that
+  period's COP.
 
 Index 0 of the arrays is the period of the feature's own timestamp (checked
 against a Vitocal 250-A: the arrays move on at local midnight, weeks start on

@@ -111,6 +111,15 @@ async def test_gas_boiler_gets_electricity_but_no_cop() -> None:
     assert not any(k.startswith("cop_") for k in keys)
 
 
+async def test_sensor_exists_while_the_array_is_still_empty() -> None:
+    feat = feature(
+        "heating.power.consumption.heating", {"day": {"type": "array", "value": None}}, timestamp=TS
+    )
+    spec = _specs(feat)["power_consumption_heating_previous_day"]
+    assert spec.value_fn(feat) is None
+    assert spec.attrs_fn(feat) == {"period": "2026-12-03"}
+
+
 async def test_no_arrays_no_entities() -> None:
     feat = feature("heating.power.consumption.heating", {}, timestamp=TS)
     assert not any(k.startswith("power_consumption_") for k in _specs(feat))
