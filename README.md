@@ -205,9 +205,10 @@ Why not an efficiency sensor: Viessmann's "heat production" is exactly
 gas m³ × 10 kWh/m³ (checked against two years of data), so heat/gas would
 always be the same constant.
 
-### Heat pumps: electricity history and COP (since v1.4)
+### Electricity history and heat pump COP (since v1.4)
 
-Heat pumps report their electricity use per day, week, month and year
+Heat pumps (and gas boilers, for their auxiliary power) report electricity
+use per day, week, month and year
 (`heating.power.consumption.heating/.dhw/.total`). The core integration shows
 the running periods; ViCare Extras adds the **closed** ones, read from the
 same cached data (no extra API calls):
@@ -219,7 +220,8 @@ same cached data (no extra API calls):
   1 year), each with its date - also after Home Assistant was offline.
 - **COP heating / hot water, last month / last year** = heat produced ÷
   electricity used from Viessmann's summaries, with both values as
-  attributes. There is no daily COP: the API has no daily heat values,
+  attributes. Heat pumps only: on gas boilers the electricity is just the
+  auxiliary power. There is no daily COP: the API has no daily heat values,
   and the running day's heat and electricity are updated at different times.
 
 Index 0 of the arrays is the period of the feature's own timestamp (checked

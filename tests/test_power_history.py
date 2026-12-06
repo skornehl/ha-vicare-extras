@@ -100,7 +100,24 @@ async def test_heat_pump_heat_production_has_no_gas_note() -> None:
     assert spec.attrs_fn is None
 
 
-async def test_gas_boiler_gets_no_power_entities() -> None:
+async def test_gas_boiler_gets_electricity_but_no_cop() -> None:
+    """A Vitodens 200 reports auxiliary power and heat too (gas x 10)."""
     gas = feature("heating.gas.consumption.summary.heating", {"currentDay": num(1, "cubicMeter")})
-    keys = set(_specs(gas))
-    assert not any(k.startswith(("power_consumption_", "cop_")) for k in keys)
+    heat = _summary("heating.heat.production.summary.heating", 620.4)
+    power = _summary("heating.power.consumption.summary.heating", 8.8)
+    keys = set(_specs(gas, heat, power, _power()))
+    assert "power_consumption_heating_previous_day" in keys
+    assert not any(k.startswith("cop_") for k in keys)
+
+
+async def test_no_arrays_no_entities() -> None:
+    feat = feature("heating.power.consumption.heating", {}, timestamp=TS)
+    assert not any(k.startswith("power_consumption_") for k in _specs(feat))
+
+
+async def test_missing_timestamp_keeps_value_without_dates() -> None:
+    feat = _power()
+    del feat["timestamp"]
+    spec = _specs(feat)["power_consumption_heating_previous_day"]
+    assert spec.value_fn(feat) == 8.4
+    assert spec.attrs_fn(feat) == {"value_read_at": READ_AT}

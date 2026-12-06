@@ -370,11 +370,13 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
             )
 
     # --- seasonal performance (COP) over closed periods: heat produced /
-    # electricity used, both from Viessmann's summaries
+    # electricity used, both from Viessmann's summaries. Heat pumps only: gas
+    # boilers report both features too, but their electricity is just the
+    # auxiliary power (a Vitodens 200 would show a "COP" of ~70).
     for circuit, label in (("heating", "heating"), ("dhw", "hot water")):
         heat = f"heating.heat.production.summary.{circuit}"
         power = f"heating.power.consumption.summary.{circuit}"
-        if not (has(heat) and has(power)):
+        if gas or not (has(heat) and has(power)):
             continue
         for period, plabel in (("lastMonth", "last month"), ("lastYear", "last year")):
             specs.append(
