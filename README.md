@@ -241,9 +241,16 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
 
 - Days missed while Home Assistant was offline are filled in after the
   restart, as long as Viessmann still has them (7 closed days).
-- Each day is added once; a day Viessmann corrects later is not rewritten.
-- The day is stored in the hour starting at local midnight: day, month and
-  year views are exact, the hourly view shows one bar per day.
+- The whole window is written again when it changes, so a day Viessmann
+  corrects afterwards is updated; a day is never counted twice.
+- Add either `_total` **or** `_heating` and `_dhw` to the Energy dashboard,
+  not all three (double counting), and not next to a real meter that
+  already measures the heat pump.
+- The values come one day late: *Today* stays empty, yesterday fills in
+  once Viessmann closes the day.
+- The day is stored in the hour starting at local midnight (Home
+  Assistant's time zone, which has to be the installation's): day, month
+  and year views are exact, the hourly view shows one bar per day.
 - Switching the option off stops the import; the statistics stay (delete
   them under *Developer tools → Statistics*).
 

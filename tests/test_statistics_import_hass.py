@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import logging
 
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -23,13 +24,19 @@ from .common import feature
 DAYS = [0.4, 8.4, 10.5, 13.8, 10.5, 13.2, 18.6, 18.6]
 
 
-def _device(values: list[float], ts: str) -> dict[str, ExtrasDevice]:
-    power = feature(
-        "heating.power.consumption.heating",
+def _power(circuit: str, values: list[float], ts: str, **extra) -> dict:
+    return feature(
+        f"heating.power.consumption.{circuit}",
         {"day": {"type": "array", "value": values, "unit": "kilowattHour"}},
         timestamp=ts,
+        **extra,
     )
-    return {"gw_dev": ExtrasDevice("gw_dev", "E3 Vitocal 17", {power["feature"]: power}, datetime.now())}
+
+
+def _device(*features: dict) -> dict[str, ExtrasDevice]:
+    ts = dt_util.parse_datetime(features[0]["timestamp"])
+    fetched = dt_util.as_local(ts) + timedelta(minutes=5)
+    return {"gw_dev": ExtrasDevice("gw_dev", "E3 Vitocal 17", {f["feature"]: f for f in features}, fetched)}
 
 
 async def _rows(hass, sid: str) -> list[dict]:
@@ -40,39 +47,88 @@ async def _rows(hass, sid: str) -> list[dict]:
     return result.get(sid, [])
 
 
-async def test_import_fills_days_once_and_continues(recorder_mock, hass) -> None:
+async def _run(hass, stats: ElectricityStatistics, devices) -> None:
+    await stats.async_update(devices)
+    await async_wait_recording_done(hass)
+
+
+async def test_window_is_written_rewritten_and_continued(recorder_mock, hass) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
     sid = statistic_id("gw_dev", "heating")
     stats = ElectricityStatistics(hass)
 
-    await stats.async_update(_device(DAYS, "2026-12-04T11:10:21Z"))
-    await async_wait_recording_done(hass)
+    await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
     rows = await _rows(hass, sid)
     assert len(rows) == 7
     assert rows[-1]["state"] == 8.4
     assert rows[-1]["sum"] == round(sum(DAYS[1:]), 3)
 
-    # Same data again (also with a fresh instance, as after a restart): no duplicates
-    await stats.async_update(_device(DAYS, "2026-12-04T12:00:00Z"))
-    await ElectricityStatistics(hass).async_update(_device(DAYS, "2026-12-04T12:00:00Z"))
-    await async_wait_recording_done(hass)
+    # Same data again, also from a fresh instance (as after a restart): no duplicates
+    await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T12:00:00Z")))
+    await _run(hass, ElectricityStatistics(hass), _device(_power("heating", DAYS, "2026-12-04T12:00:00Z")))
     assert len(await _rows(hass, sid)) == 7
 
-    # Next day: one new row, sum continues
-    await stats.async_update(_device([1.0, 9.9, *DAYS[:6]], "2026-12-05T11:00:00Z"))
-    await async_wait_recording_done(hass)
+    # Next day: 03.12. corrected 8.4 -> 9.0, 04.12. new; sums stay continuous
+    later = [2.0, 9.9, 9.0, *DAYS[2:7]]
+    await _run(hass, stats, _device(_power("heating", later, "2026-12-05T11:00:00Z")))
     rows = await _rows(hass, sid)
     assert len(rows) == 8
-    assert rows[-1]["state"] == 9.9
-    assert rows[-1]["sum"] == round(sum(DAYS[1:]) + 9.9, 3)
+    assert [r["state"] for r in rows[-2:]] == [9.0, 9.9]
+    assert rows[-1]["sum"] == round(sum(DAYS[1:]) - 8.4 + 9.0 + 9.9, 3)
+    assert rows[0]["sum"] == 18.6  # 27.11. left the window and stays as it was
 
     ids = await get_instance(hass).async_add_executor_job(list_statistic_ids, hass, {sid})
     assert ids[0]["source"] == "vicare_extras"
     assert ids[0]["statistics_unit_of_measurement"] == "kWh"
 
 
+async def test_circuits_disabled_features_and_stale_timestamps(recorder_mock, hass) -> None:
+    ts = "2026-12-04T11:10:21Z"
+    devices = _device(
+        _power("heating", DAYS, ts),
+        _power("dhw", DAYS, ts, isEnabled=False),
+        _power("total", DAYS, "2026-12-02T11:00:00Z"),  # timestamp two days before the fetch
+    )
+    await _run(hass, ElectricityStatistics(hass), devices)
+    assert len(await _rows(hass, statistic_id("gw_dev", "heating"))) == 7
+    assert await _rows(hass, statistic_id("gw_dev", "dhw")) == []
+    assert await _rows(hass, statistic_id("gw_dev", "total")) == []
+
+
 async def test_devices_without_arrays_write_nothing(recorder_mock, hass) -> None:
     gas = feature("heating.gas.consumption.summary.heating", {})
     devices = {"gw_dev": ExtrasDevice("gw_dev", "E3 Vitodens 200", {gas["feature"]: gas}, datetime.now())}
-    await ElectricityStatistics(hass).async_update(devices)
-    await async_wait_recording_done(hass)
+    await _run(hass, ElectricityStatistics(hass), devices)
     assert await _rows(hass, statistic_id("gw_dev", "heating")) == []
+
+
+async def test_busy_run_is_skipped(recorder_mock, hass) -> None:
+    stats = ElectricityStatistics(hass)
+    stats._busy = True
+    await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
+    assert await _rows(hass, statistic_id("gw_dev", "heating")) == []
+
+
+async def test_errors_are_logged_once_per_streak(recorder_mock, hass, caplog, monkeypatch) -> None:
+    stats = ElectricityStatistics(hass)
+
+    async def boom(sid):
+        raise RuntimeError("db gone")
+
+    monkeypatch.setattr(stats, "_async_stored", boom)
+    devices = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
+    with caplog.at_level(logging.DEBUG, logger="custom_components.vicare_extras.statistics_import"):
+        await stats.async_update(devices)
+        await stats.async_update(devices)
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1
+    assert not stats._busy
+
+
+async def test_without_recorder_warns_once(hass, caplog) -> None:
+    stats = ElectricityStatistics(hass)
+    devices = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
+    await stats.async_update(devices)
+    await stats.async_update(devices)
+    warnings = [r for r in caplog.records if "recorder is not running" in r.getMessage()]
+    assert len(warnings) == 1

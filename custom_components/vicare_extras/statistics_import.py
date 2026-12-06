@@ -7,16 +7,17 @@ closed day is written as an external statistic
 dashboard has complete days even after Home Assistant was offline - as long
 as the day is still in the array (7 closed days).
 
-Each day lands in the hour starting at local midnight: daily, monthly and
-yearly views are right, the hourly view shows the day as one bar.
+Each day lands in the (UTC) hour containing local midnight: daily, monthly
+and yearly views are right, the hourly view shows the day as one bar.
 
-Only days after the last imported one are added, so repeated runs never
-duplicate a day. A day Viessmann corrects afterwards is not rewritten.
+The whole window is written again when it changes; external statistics are
+upserted by start hour, so a day is never counted twice and a day Viessmann
+corrects afterwards is updated (while it is still in the array).
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 import logging
 import re
 from typing import Any
@@ -67,86 +68,140 @@ def closed_days(feature: dict[str, Any]) -> list[tuple[date, float]]:
     return sorted(days)
 
 
-def new_rows(
-    days: list[tuple[date, float]], last_day: date | None, last_sum: float
-) -> list[tuple[date, float, float]]:
-    """(date, kWh, running sum) for the days after `last_day`."""
+def base_sum(stored: list[tuple[date, float, float]], oldest: date) -> float:
+    """Running sum just before `oldest`, from stored (day, kWh, sum) rows.
+
+    Uses the last stored day before the window; without one, the earliest
+    stored day inside the window minus its own value; without any, 0.
+    """
+    before = [row for row in stored if row[0] < oldest]
+    if before:
+        return max(before)[2]
+    if stored:
+        first = min(stored)
+        return round(first[2] - first[1], 3)
+    return 0.0
+
+
+def cumulative(days: list[tuple[date, float]], base: float) -> list[tuple[date, float, float]]:
+    """(date, kWh, running sum) for all closed days, starting at `base`."""
     rows = []
-    total = last_sum
+    total = base
     for day, value in days:
-        if last_day is not None and day <= last_day:
-            continue
         total = round(total + value, 3)
-        rows.append((day, value, total))
+        rows.append((day, round(value, 3), total))
     return rows
 
 
-def _midnight(day: date) -> datetime:
-    return datetime.combine(day, time(), tzinfo=dt_util.get_default_time_zone())
+def hour_start(day: date) -> datetime:
+    """UTC hour containing local midnight (statistics must start on a full UTC hour)."""
+    midnight = datetime.combine(day, time(), tzinfo=dt_util.get_default_time_zone())
+    return dt_util.as_utc(midnight).replace(minute=0, second=0, microsecond=0)
+
+
+def row_day(start: datetime) -> date:
+    """Inverse of hour_start, also for time zones with a half-hour offset."""
+    return dt_util.as_local(start + timedelta(minutes=59)).date()
+
+
+def fetch_date(cache_time: datetime | None) -> date | None:
+    """Local date of the core fetch.
+
+    PyViCare stores a naive datetime.now() (the system's local time);
+    astimezone() reads it as such before converting to HA's time zone.
+    """
+    if not isinstance(cache_time, datetime):
+        return None
+    return dt_util.as_local(cache_time.astimezone()).date()
 
 
 class ElectricityStatistics:
-    """Writes closed days of all devices; remembers what is already stored."""
+    """Writes the closed days of all devices.
+
+    The whole window of closed days is written again whenever it changes (a
+    new day, or Viessmann corrected a day). External statistics are upserted
+    by their start hour, so this never duplicates a day; it also repairs days
+    an earlier run stored under the wrong date or with a too-low value.
+    """
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
-        self._last: dict[str, date | None] = {}
+        self._written: dict[str, tuple[tuple[date, float], ...]] = {}
         self._busy = False
+        self._failing = False
+        self._warned = False
 
     async def async_update(self, devices: dict[str, ExtrasDevice]) -> None:
         if self._busy:
             return
+        if "recorder" not in self.hass.config.components:
+            if not self._warned:
+                _LOGGER.warning("The recorder is not running, no electricity statistics are imported")
+                self._warned = True
+            return
         self._busy = True
         try:
+            if not await get_instance(self.hass).async_db_ready:
+                return
             for identifier, device in devices.items():
                 for circuit, label in CIRCUITS:
                     feature = device.features.get(f"heating.power.consumption.{circuit}")
                     if feature is None or not feature.get("isEnabled", True):
                         continue
-                    await self._async_write(identifier, device.model, circuit, label, feature)
+                    await self._async_write(identifier, device, circuit, label, feature)
         except Exception:  # noqa: BLE001 - statistics must never break the entities
-            _LOGGER.exception("Could not import the electricity statistics")
+            # Once per failure streak, not on every poll.
+            if self._failing:
+                _LOGGER.debug("Electricity statistics still failing", exc_info=True)
+            else:
+                _LOGGER.exception("Could not import the electricity statistics")
+            self._failing = True
+        else:
+            self._failing = False
         finally:
             self._busy = False
 
     async def _async_write(
-        self, identifier: str, model: str, circuit: str, label: str, feature: dict[str, Any]
+        self, identifier: str, device: ExtrasDevice, circuit: str, label: str, feature: dict[str, Any]
     ) -> None:
         days = closed_days(feature)
         if not days:
             return
-        sid = statistic_id(identifier, circuit)
-        known = self._last.get(sid)
-        if sid in self._last and known is not None and days[-1][0] <= known:
-            return  # nothing new since the last run, no database query
-        last_day, last_sum = await self._async_last(sid)
-        rows = new_rows(days, last_day, last_sum)
-        self._last[sid] = rows[-1][0] if rows else last_day
-        if not rows:
+        # Only data of the fetch day: right after midnight, or when the
+        # feature has not been updated for a while, the array may already
+        # have moved on while its timestamp still names the day before.
+        if period_anchor(feature) != fetch_date(device.cache_time):
             return
+        sid = statistic_id(identifier, circuit)
+        window = tuple(days)
+        if self._written.get(sid) == window:
+            return  # nothing changed, no database query
+        base = base_sum(await self._async_stored(sid), days[0][0])
         metadata = StatisticMetaData(
             mean_type=StatisticMeanType.NONE,
             has_sum=True,
-            name=f"{model} electricity {label} (daily, Viessmann)",
+            name=f"{device.model} electricity {label} (daily, Viessmann)",
             source=DOMAIN,
             statistic_id=sid,
             unit_class="energy",
             unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         )
         statistics = [
-            StatisticData(start=_midnight(day), state=value, sum=total) for day, value, total in rows
+            StatisticData(start=hour_start(day), state=value, sum=total)
+            for day, value, total in cumulative(days, base)
         ]
         async_add_external_statistics(self.hass, metadata, statistics)
-        _LOGGER.debug("Imported %s day(s) into %s", len(rows), sid)
+        self._written[sid] = window
+        _LOGGER.debug("Wrote %s day(s) into %s", len(statistics), sid)
 
-    async def _async_last(self, sid: str) -> tuple[date | None, float]:
+    async def _async_stored(self, sid: str) -> list[tuple[date, float, float]]:
+        """The last 8 stored days (one more than the window) as (day, kWh, sum)."""
         result = await get_instance(self.hass).async_add_executor_job(
-            get_last_statistics, self.hass, 1, sid, True, {"sum"}
+            get_last_statistics, self.hass, 8, sid, True, {"state", "sum"}
         )
-        rows = result.get(sid) or []
-        if not rows:
-            return None, 0.0
-        row = rows[0]
-        start = row["start"]
-        start_dt = dt_util.utc_from_timestamp(start) if isinstance(start, (int, float)) else start
-        return dt_util.as_local(start_dt).date(), float(row.get("sum") or 0.0)
+        stored = []
+        for row in result.get(sid) or []:
+            start = row["start"]
+            start_dt = dt_util.utc_from_timestamp(start) if isinstance(start, (int, float)) else start
+            stored.append((row_day(start_dt), float(row.get("state") or 0.0), float(row.get("sum") or 0.0)))
+        return stored

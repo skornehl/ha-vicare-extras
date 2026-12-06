@@ -228,7 +228,23 @@ async def test_hold_schedule_program_switch_is_created_and_kept(extras_hass) -> 
     assert f"{IDENT}-extras-circuit_0_hold_schedule_program" in expected_unique_ids(entry.runtime_data, IDENT)
 
 
-async def test_option_imports_electricity_statistics(recorder_mock, extras_hass) -> None:
+async def _setup_with_power(hass, import_on: bool):
+    from homeassistant.util import dt as dt_util
+
+    power = feature(
+        "heating.power.consumption.total",
+        {"day": {"type": "array", "value": [0.4, 11.1, 15.2], "unit": "kilowattHour"}},
+        timestamp=dt_util.utcnow().isoformat(),
+    )
+    entry, _, _, _ = await _setup(
+        hass, {CONF_ALLOW_RAW_COMMANDS: False, CONF_IMPORT_ELECTRICITY: import_on}, features=[*_features(), power]
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return entry
+
+
+async def _statistic_ids(hass) -> list[str]:
     from pytest_homeassistant_custom_component.components.recorder.common import (
         async_wait_recording_done,
     )
@@ -237,18 +253,23 @@ async def test_option_imports_electricity_statistics(recorder_mock, extras_hass)
 
     from custom_components.vicare_extras.statistics_import import statistic_id
 
-    hass = extras_hass
-    power = feature(
-        "heating.power.consumption.total",
-        {"day": {"type": "array", "value": [0.4, 11.1, 15.2], "unit": "kilowattHour"}},
-        timestamp="2026-12-04T11:10:21Z",
-    )
-    entry, _, _, _ = await _setup(
-        hass, {CONF_ALLOW_RAW_COMMANDS: False, CONF_IMPORT_ELECTRICITY: True}, features=[*_features(), power]
-    )
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done(wait_background_tasks=True)
     await async_wait_recording_done(hass)
-    sid = statistic_id(IDENT, "total")
-    ids = await hass.async_add_executor_job(list_statistic_ids, hass, {sid})
-    assert [i["statistic_id"] for i in ids] == [sid]
+    ids = await hass.async_add_executor_job(list_statistic_ids, hass, {statistic_id(IDENT, "total")})
+    return [i["statistic_id"] for i in ids]
+
+
+async def test_option_imports_electricity_statistics(recorder_mock, extras_hass) -> None:
+    from custom_components.vicare_extras.statistics_import import statistic_id
+
+    hass = extras_hass
+    entry = await _setup_with_power(hass, True)
+    assert await _statistic_ids(hass) == [statistic_id(IDENT, "total")]
+    # unload removes the listener; a later refresh writes nothing and raises nothing
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_option_off_imports_nothing(recorder_mock, extras_hass) -> None:
+    hass = extras_hass
+    await _setup_with_power(hass, False)
+    assert await _statistic_ids(hass) == []

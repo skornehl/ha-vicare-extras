@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime, timezone, timedelta
+import zoneinfo
 
-from custom_components.vicare_extras.statistics_import import closed_days, new_rows, statistic_id
+from homeassistant.util import dt as dt_util
+
+from custom_components.vicare_extras.statistics_import import (
+    base_sum,
+    closed_days,
+    cumulative,
+    fetch_date,
+    hour_start,
+    row_day,
+    statistic_id,
+)
 
 from .common import feature
 
@@ -42,21 +53,58 @@ def test_closed_days_need_timestamp_and_array() -> None:
     assert closed_days(feature("heating.power.consumption.heating", {}, timestamp="2026-12-04T11:00:00Z")) == []
 
 
-def test_new_rows_continue_the_sum_and_skip_known_days() -> None:
+def test_cumulative_from_base() -> None:
     days = closed_days(_power())
-    first = new_rows(days, None, 0.0)
-    assert len(first) == 7
-    assert first[-1] == (date(2026, 12, 3), 8.4, round(sum(DAYS[1:]), 3))
-    # next day: the array moved on by one; only 04.12 is new
-    later = closed_days(_power([2.0, 9.9, *DAYS[:6]], ts="2026-12-05T10:00:00Z"))
-    rows = new_rows(later, first[-1][0], first[-1][2])
-    assert rows == [(date(2026, 12, 4), 9.9, round(first[-1][2] + 9.9, 3))]
-    # same data again: nothing
-    assert new_rows(later, rows[-1][0], rows[-1][2]) == []
+    rows = cumulative(days, 100.0)
+    assert rows[0] == (date(2026, 11, 27), 18.6, 118.6)
+    assert rows[-1] == (date(2026, 12, 3), 8.4, round(100 + sum(DAYS[1:]), 3))
+    assert cumulative([(date(2026, 12, 1), 117.30000000000001)], 0)[0][1] == 117.3
 
 
-def test_gap_after_downtime_is_filled() -> None:
-    days = closed_days(_power())
-    rows = new_rows(days, date(2026, 11, 29), 100.0)
-    assert [r[0] for r in rows] == [date(2026, 11, d) for d in (30,)] + [date(2026, 12, d) for d in (1, 2, 3)]
-    assert rows[-1][2] == round(100 + 10.5 + 13.8 + 10.5 + 8.4, 3)
+def test_base_sum_uses_the_day_before_the_window() -> None:
+    oldest = date(2026, 11, 27)
+    stored = [
+        (date(2026, 11, 25), 5.0, 50.0),
+        (date(2026, 11, 26), 6.0, 56.0),
+        (date(2026, 11, 27), 18.0, 74.0),  # will be rewritten
+    ]
+    assert base_sum(stored, oldest) == 56.0
+    # only days inside the window stored: earliest sum minus its value
+    assert base_sum(stored[2:], oldest) == 56.0
+    assert base_sum([], oldest) == 0.0
+
+
+def test_rewriting_the_window_keeps_sums_consistent() -> None:
+    """A corrected day and the next day: the old rows are overwritten, not added."""
+    first = cumulative(closed_days(_power()), 0.0)
+    stored = [(d, v, s) for d, v, s in first]
+    # next day: 03.12. corrected from 8.4 to 9.0, 04.12. closed with 9.9
+    later = closed_days(_power([2.0, 9.9, 9.0, *DAYS[2:7]], ts="2026-12-05T10:00:00Z"))
+    rows = cumulative(later, base_sum(stored[-8:], later[0][0]))
+    by_day = {d: (v, s) for d, v, s in rows}
+    assert by_day[date(2026, 12, 3)][0] == 9.0
+    assert by_day[date(2026, 12, 4)][1] == round(sum(DAYS[1:]) - 8.4 + 9.0 + 9.9, 3)
+    # 27.11. left the window; its stored sum is the base of 28.11.
+    assert by_day[date(2026, 11, 28)][1] == round(first[0][2] + 18.6, 3)
+
+
+def test_hour_start_and_row_day_round_trip() -> None:
+    old = dt_util.get_default_time_zone()
+    try:
+        for tz in ("Europe/Berlin", "Asia/Kolkata", "America/St_Johns", "UTC"):
+            dt_util.set_default_time_zone(zoneinfo.ZoneInfo(tz))
+            for day in (date(2026, 3, 29), date(2026, 10, 25), date(2026, 12, 4)):
+                start = hour_start(day)
+                assert start.tzinfo is not None and start.minute == 0
+                assert row_day(start) == day, (tz, day)
+    finally:
+        dt_util.set_default_time_zone(old)
+
+
+def test_fetch_date_handles_naive_and_aware() -> None:
+    assert fetch_date(None) is None
+    aware = datetime(2026, 12, 4, 11, 0, tzinfo=UTC)
+    assert fetch_date(aware) == dt_util.as_local(aware).date()
+    naive = datetime(2026, 12, 4, 12, 0)
+    assert fetch_date(naive) == dt_util.as_local(naive.astimezone()).date()
+    assert fetch_date(datetime(2026, 12, 4, 12, 0, tzinfo=timezone(timedelta(hours=1)))) is not None
