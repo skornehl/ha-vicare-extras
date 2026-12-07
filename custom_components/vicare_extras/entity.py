@@ -14,7 +14,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_CALORIFIC_VALUE, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry, ViCareExtrasCoordinator
-from .descriptions import Spec, build_specs
+from .descriptions import Spec, build_specs, has_enabled
 
 
 def device_info(device: ExtrasDevice) -> DeviceInfo:
@@ -118,7 +118,14 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
         return super().available and self._feature is not None
 
     def _inputs(self) -> list[dict[str, Any]] | None:
-        """The main feature and spec.inputs, or None while one is missing."""
+        """The main feature and spec.inputs, or None while one is missing.
+
+        Also None while a feature named by spec.excluded_by is enabled.
+        """
+        if self.spec.excluded_by is not None:
+            dev = (self.coordinator.data or {}).get(self._identifier)
+            if dev is not None and has_enabled(dev.features, self.spec.excluded_by):
+                return None
         features = [self._feature, *(self.feature(name) for name in self.spec.inputs)]
         return None if any(f is None for f in features) else features  # type: ignore[return-value]
 
