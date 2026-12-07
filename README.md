@@ -232,8 +232,10 @@ Index 0 of the arrays is the period of the feature's own timestamp (checked
 against a Vitocal 250-A: the arrays move on at local midnight, weeks start on
 Monday). `...ValueReadAt` lags behind and is only passed through as
 `value_read_at`. The dates use Home Assistant's time zone, so it has to be
-the one of the installation. `period` and `history` are left out while the
-feature's timestamp is not from today (the array may already have moved on).
+the one of the installation. While the feature's timestamp is not in the
+running period (for the previous day: not from today), the array may already
+have moved on, or not yet; the sensor is then unknown and leaves out `period`
+and `history`. With a regular poll this only lasts until the next update.
 
 #### Daily electricity in the long-term statistics (opt-in)
 
