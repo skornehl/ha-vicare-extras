@@ -150,6 +150,8 @@ async def test_cop_unknown_while_summaries_straddle_a_month_change() -> None:
     power = _summary("heating.power.consumption.summary.heating", 300.0, 2000, ts="2026-11-30T21:00:00Z")
     specs = _specs(heat, power)
     assert specs["cop_heating_last_month"].value_fn(heat, power) is None
+    # Review on PR #29: no mixed-period inputs in the attributes either.
+    assert specs["cop_heating_last_month"].attrs_fn(heat, power) == {}
     # same year: the yearly COP is fine
     assert specs["cop_heating_last_year"].value_fn(heat, power) == 4.5
     no_ts = dict(power)

@@ -226,7 +226,14 @@ def _cop(period: str) -> Callable[[Feature, Feature], Any]:
 
 
 def _cop_attrs(period: str) -> Callable[[Feature, Feature], dict[str, Any]]:
-    return lambda heat, power: {"heat_kwh": prop(heat, period), "electricity_kwh": prop(power, period)}
+    """The inputs of the COP, only while both cover the same period."""
+
+    def attrs(heat: Feature, power: Feature) -> dict[str, Any]:
+        if not _same_period(period, heat, power):
+            return {}
+        return {"heat_kwh": prop(heat, period), "electricity_kwh": prop(power, period)}
+
+    return attrs
 
 
 def _count_entries(f: Feature) -> int | None:
