@@ -236,6 +236,8 @@ the one of the installation. While the feature's timestamp is not in the
 running period (for the previous day: not from today), the array may already
 have moved on, or not yet; the sensor is then unknown and leaves out `period`
 and `history`. With a regular poll this only lasts until the next update.
+The state is not reset at midnight itself, so an automation running right at
+a period change should check `period` before using the value.
 
 ## Values that moved into the core integration
 
