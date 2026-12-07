@@ -158,8 +158,19 @@ def _period_label(period: str, anchor, index: int) -> str:
     return str(anchor.year - index)
 
 
+def _current(period: str, anchor) -> bool:
+    """Whether index 0 is the running period, so index 1 is the one before.
+
+    An older timestamp may name a period the array has already moved past
+    (or not yet left), so neither the value nor its labels are certain then.
+    """
+    return anchor is not None and _period_label(period, anchor, 0) == _period_label(period, _today(), 0)
+
+
 def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
     def value(f: Feature) -> Any:
+        if not _current(period, period_anchor(f)):
+            return None
         values = prop(f, period)
         if not isinstance(values, list) or len(values) <= index:
             return None
@@ -179,9 +190,8 @@ def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]
         # Closed periods only (index >= 1): the running one changes with every
         # poll, and any attribute change makes the recorder write a new row.
         out: dict[str, Any] = {}
-        # Dates only while the timestamp is from today: an older one may name
-        # the day before an array that has already moved on.
-        if anchor is not None and anchor == _today():
+        # Dates only while the timestamp is in the running period (see _current).
+        if _current(period, anchor):
             out["period"] = _period_label(period, anchor, 1)
             if isinstance(values, list):
                 out["history"] = {

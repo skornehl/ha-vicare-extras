@@ -56,7 +56,8 @@ async def test_previous_periods_from_arrays() -> None:
     feat = _power()
     specs = _specs(feat)
     day = specs["power_consumption_heating_previous_day"]
-    assert day.value_fn(feat) == 8.4
+    with _on("2026-12-04"):
+        assert day.value_fn(feat) == 8.4
     assert day.unit == "kWh" and day.device_class == "energy" and day.state_class is None
     assert day.translation_key == "power_consumption_heating_previous_day"
     with _on("2026-12-04"):
@@ -67,7 +68,8 @@ async def test_previous_periods_from_arrays() -> None:
     assert "2026-12-04" not in attrs["history"]
     assert attrs["value_read_at"] == READ_AT
     month = specs["power_consumption_heating_previous_month"]
-    assert month.value_fn(feat) == 332.3
+    with _on("2026-12-04"):
+        assert month.value_fn(feat) == 332.3
     with _on("2026-12-04"):
         assert specs["power_consumption_heating_previous_week"].attrs_fn(feat)["period"] == "2026-W48"
         assert month.attrs_fn(feat)["period"] == "2026-11"
@@ -137,11 +139,11 @@ async def test_no_arrays_no_entities() -> None:
     assert not any(k.startswith("power_consumption_") for k in _specs(feat))
 
 
-async def test_missing_timestamp_keeps_value_without_dates() -> None:
+async def test_missing_timestamp_withholds_value_and_dates() -> None:
     feat = _power()
     del feat["timestamp"]
     spec = _specs(feat)["power_consumption_heating_previous_day"]
-    assert spec.value_fn(feat) == 8.4
+    assert spec.value_fn(feat) is None
     assert spec.attrs_fn(feat) == {"value_read_at": READ_AT}
 
 
@@ -197,10 +199,18 @@ async def test_history_skips_non_numeric_entries() -> None:
     assert spec.value_fn(bad) is None
 
 
-async def test_dates_withheld_while_the_timestamp_is_not_from_today() -> None:
-    """The array may already have moved on while the timestamp names yesterday."""
+async def test_value_and_dates_withheld_while_the_timestamp_is_not_from_today() -> None:
+    """The array may already have moved on while the timestamp names yesterday.
+
+    Review on PR #29: not only the dates, the value is just as uncertain then.
+    """
     feat = _power()  # timestamp 2026-12-04
-    spec = _specs(feat)["power_consumption_heating_previous_day"]
+    specs = _specs(feat)
+    spec = specs["power_consumption_heating_previous_day"]
     with _on("2026-12-05"):
         assert spec.attrs_fn(feat) == {"value_read_at": READ_AT}
-    assert spec.value_fn(feat) == 8.4
+        assert spec.value_fn(feat) is None
+        # same month: the previous month is still certain
+        assert specs["power_consumption_heating_previous_month"].value_fn(feat) == 332.3
+    with _on("2027-01-01"):
+        assert specs["power_consumption_heating_previous_month"].value_fn(feat) is None
