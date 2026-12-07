@@ -159,11 +159,15 @@ class ElectricityStatistics:
         self.hass = hass
         self._written: dict[str, tuple[tuple[tuple[date, float], ...], float]] = {}
         self._busy = False
+        self._pending: dict[str, ExtrasDevice] | None = None
         self._failing = False
         self._warned = False
 
     async def async_update(self, devices: dict[str, ExtrasDevice]) -> None:
         if self._busy:
+            # Keep the newest snapshot for one more pass after the running one,
+            # so no update is lost and there is never a second writer.
+            self._pending = devices
             return
         if "recorder" not in self.hass.config.components:
             if not self._warned:
@@ -171,6 +175,16 @@ class ElectricityStatistics:
                 self._warned = True
             return
         self._busy = True
+        try:
+            next_devices: dict[str, ExtrasDevice] | None = devices
+            while next_devices is not None:
+                self._pending = None
+                await self._async_pass(next_devices)
+                next_devices = self._pending
+        finally:
+            self._busy = False
+
+    async def _async_pass(self, devices: dict[str, ExtrasDevice]) -> None:
         try:
             if not await get_instance(self.hass).async_db_ready:
                 return
@@ -189,8 +203,6 @@ class ElectricityStatistics:
             self._failing = True
         else:
             self._failing = False
-        finally:
-            self._busy = False
 
     async def _async_write(
         self, identifier: str, device: ExtrasDevice, circuit: str, label: str, feature: dict[str, Any]

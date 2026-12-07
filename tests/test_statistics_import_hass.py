@@ -109,6 +109,29 @@ async def test_busy_run_is_skipped(recorder_mock, hass) -> None:
     stats._busy = True
     await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
     assert await _rows(hass, statistic_id("gw_dev", "heating")) == []
+    assert stats._pending is not None  # kept for the pass after the running one
+
+
+async def test_update_during_a_pass_runs_once_afterwards(recorder_mock, hass, monkeypatch) -> None:
+    # Review on PR #30: a snapshot arriving while a pass waits for the
+    # recorder must not be lost, and must not start a second writer.
+    stats = ElectricityStatistics(hass)
+    first = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
+    second = _device(_power("heating", DAYS, "2026-12-05T11:10:21Z"))
+    third = _device(_power("heating", DAYS, "2026-12-06T11:10:21Z"))
+    seen: list[dict] = []
+
+    async def fake_pass(devices):
+        seen.append(devices)
+        if len(seen) == 1:
+            await stats.async_update(second)  # skipped, kept
+            await stats.async_update(third)  # replaces the kept one
+            assert stats._busy
+
+    monkeypatch.setattr(stats, "_async_pass", fake_pass)
+    await stats.async_update(first)
+    assert seen == [first, third]
+    assert not stats._busy and stats._pending is None
 
 
 async def test_errors_are_logged_once_per_streak(recorder_mock, hass, caplog, monkeypatch) -> None:
