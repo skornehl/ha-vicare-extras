@@ -10,12 +10,13 @@ while the arrays were still current.
 
 Two checks per array:
 
-- Consistent (no state): on closed periods total = heating + dhw
-  (+ cooling). Every healthy diagnostics file we have adds up to the
-  rounding; the frozen arrays of 8 Dec are 2.6 kWh apart for 7 Dec. The sum
-  cannot tell which array is wrong, so all three are distrusted, unless one
-  of them is already known to be frozen: then it says nothing about the
-  others.
+- Consistent: on closed periods total = heating + dhw (+ cooling). Dirk's
+  current arrays add up to the rounding; the frozen ones of 8 Dec are
+  2.6 kWh apart for 7 Dec. Some devices never add up (PyViCare's dumps of a
+  Vitocal 222-S and a two-circuit Vitocal 250-A), so the check only applies
+  to a device and period that added up before (remembered). The sum cannot
+  tell which array is wrong, so all three are distrusted, unless one of
+  them is already known to be frozen: then it says nothing about the others.
 - Moving (state, kept across restarts): when the period of index 0 changes,
   a live array shifts by one. An array that stays exactly the same although
   a shift would have changed it is frozen until it changes again. A shift
@@ -48,7 +49,7 @@ OK = "ok"
 UNVERIFIED = "unverified"
 # The period moved on, the array did not.
 FROZEN = "frozen"
-# total != heating + dhw on a closed period.
+# total != heating + dhw on a closed period, where it added up before.
 INCONSISTENT = "inconsistent"
 UNTRUSTED = frozenset({FROZEN, INCONSISTENT})
 
@@ -117,14 +118,14 @@ def _cools(features: dict[str, dict[str, Any]]) -> bool:
     )
 
 
-def inconsistent(features: dict[str, dict[str, Any]], period: str) -> bool:
-    """Whether total differs from heating + dhw (+ cooling) on a closed period.
+def adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | None:
+    """Whether total = heating + dhw (+ cooling) on the closed periods.
 
-    False when it cannot be checked: a part is missing, or the features do
-    not agree on the running period (one has not moved on after midnight yet).
-    Without a cooling array, but with cooling electricity in the summary,
-    total may legitimately be higher than the sum; then only a total below
-    the sum counts.
+    None when it cannot be checked: a part is missing, the features do not
+    agree on the running period (one has not moved on after midnight yet),
+    or there is nothing to compare but zeros. Without a cooling array, but
+    with cooling electricity in the summary, total may legitimately be
+    higher than the sum; then only a total below the sum counts against it.
     """
     arrays: dict[str, list[Any]] = {}
     labels = set()
@@ -135,14 +136,15 @@ def inconsistent(features: dict[str, dict[str, Any]], period: str) -> bool:
         if values is None or anchor is None:
             if circuit == "cooling":
                 continue
-            return False
+            return None
         labels.add(period_label(period, anchor, 0))
         arrays[circuit] = values
     if len(labels) > 1:
-        return False
+        return None
     one_sided = "cooling" not in arrays and _cools(features)
     total = arrays.pop("total")
     parts = list(arrays.values())
+    compared = False
     for i in range(1, min(len(v) for v in (total, *parts))):
         column = [total[i], *(v[i] for v in parts)]
         if not all(_number(v) for v in column):
@@ -150,8 +152,9 @@ def inconsistent(features: dict[str, dict[str, Any]], period: str) -> bool:
         diff = total[i] - sum(v[i] for v in parts)
         tolerance = max(TOLERANCE_KWH, abs(total[i]) * TOLERANCE_SHARE)
         if diff < -tolerance or (diff > tolerance and not one_sided):
-            return True
-    return False
+            return False
+        compared = compared or abs(total[i]) > TOLERANCE_KWH
+    return True if compared else None
 
 
 @dataclass
@@ -168,12 +171,19 @@ class ArrayCheck:
 
     def __init__(self) -> None:
         self._seen: dict[str, _Seen] = {}
+        # "<device>|<period>" whose arrays added up at least once.
+        self._adds_up: set[str] = set()
         # Set when the state to persist changed; the coordinator saves it.
         self.dirty = False
 
     def load(self, data: Any) -> None:
         """Restore the state saved by dump(); ignores anything malformed."""
-        arrays = data.get("arrays") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return
+        adds_up = data.get("adds_up")
+        if isinstance(adds_up, list):
+            self._adds_up.update(str(key) for key in adds_up)
+        arrays = data.get("arrays")
         if not isinstance(arrays, dict):
             return
         for key, item in arrays.items():
@@ -200,7 +210,8 @@ class ArrayCheck:
                     "frozen": s.frozen,
                 }
                 for key, s in self._seen.items()
-            }
+            },
+            "adds_up": sorted(self._adds_up),
         }
 
     def update(self, identifier: str, features: dict[str, dict[str, Any]]) -> dict[tuple[str, str], str]:
@@ -219,11 +230,17 @@ class ArrayCheck:
                     status[(name, period)] = self._track(key, period_label(period, anchor, 0), values)
         for period in PERIODS:
             names = [(POWER_PREFIX + c, period) for c in CIRCUITS]
-            if any(status.get(n) == FROZEN for n in names) or not inconsistent(features, period):
+            if any(status.get(n) == FROZEN for n in names):
                 continue
-            for n in names:
-                if n in status:
-                    status[n] = INCONSISTENT
+            key = f"{identifier}|{period}"
+            result = adds_up(features, period)
+            if result and key not in self._adds_up:
+                self._adds_up.add(key)
+                self.dirty = True
+            elif result is False and key in self._adds_up:
+                for n in names:
+                    if n in status:
+                        status[n] = INCONSISTENT
         return status
 
     def _track(self, key: str, label: str, values: list[Any]) -> str:

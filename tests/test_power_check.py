@@ -15,7 +15,7 @@ from custom_components.vicare_extras.power_check import (
     OK,
     UNVERIFIED,
     ArrayCheck,
-    inconsistent,
+    adds_up,
 )
 
 from .common import feature, num
@@ -116,16 +116,95 @@ def test_current_arrays_add_up() -> None:
     """Closed periods: total = heating + dhw, also on 3 Dec at 13:49 and 4 Dec."""
     for data in (DEC_3, DEC_4):
         features = _features(data, COOLING_ZERO)
-        assert not any(inconsistent(features, period) for period in ("day", "week", "month", "year"))
+        assert [adds_up(features, p) for p in ("day", "week", "month")] == [True, True, True]
+        assert adds_up(features, "year") is None  # only zeros to compare (no 2025 yet)
 
 
 def test_frozen_arrays_of_8_dec_do_not_add_up() -> None:
     """7 Dec: total 11.1, heating 8.4, hot water 5.3; 11.1 != 13.7."""
     features = _features(DEC_8, COOLING_ZERO)
-    assert inconsistent(features, "day")
-    # Without history the sum cannot tell which array is wrong: all three.
+    assert adds_up(features, "day") is False
+    # Without history the sum proves nothing: some devices never add up.
     status = ArrayCheck().update("dev", features)
+    assert {status[_day(c)] for c in ("heating", "dhw", "total")} == {UNVERIFIED}
+
+
+def test_sum_counts_once_it_added_up_before() -> None:
+    """3 Dec added up; on 8 Dec (Home Assistant off in between) it does not.
+
+    The sum cannot tell which array is wrong: all three are distrusted.
+    """
+    check = ArrayCheck()
+    check.update("dev", _features(DEC_3))
+    status = check.update("dev", _features(DEC_8))
     assert {status[_day(c)] for c in ("heating", "dhw", "total")} == {INCONSISTENT}
+    # Seen through 4 Dec, the frozen arrays are found and hot water stays.
+    check = ArrayCheck()
+    for data in (DEC_3, DEC_4, DEC_8):
+        status = check.update("dev", _features(data))
+    assert status[_day("heating")] == FROZEN and status[_day("total")] == FROZEN
+    assert status[_day("dhw")] == OK
+
+
+def test_devices_that_never_add_up_are_not_blocked() -> None:
+    """PyViCare's test dumps of a Vitocal 222-S and a two-circuit Vitocal 250-A."""
+    vitocal_222s = {
+        "heating": (
+            "2025-10-05T16:25:22Z",
+            {
+                "day": [0, 2.1, 0.8, 1.5, 1.9, 2.4, 1.6, 1.4],
+                "month": [12.6, 4.4, 0, 3.9, 48.1, 88.8, 197.6, 316.3, 343.8, 266.9, 206.4, 72.4, 17.1],
+            },
+        ),
+        "dhw": (
+            "2025-10-05T16:25:22Z",
+            {
+                "day": [0, 0, 2.6, 2.9, 2.7, 1.6, 2.6, 1.5],
+                "month": [5.5, 52.9, 45.7, 39.5, 52.9, 59.5, 57.8, 76.2, 74.1, 74.6, 70.5, 114.4, 64.3],
+            },
+        ),
+        "total": (
+            "2025-10-05T16:25:22Z",
+            {
+                "day": [0, 4.7, 2.3, 3, 3.4, 4.4, 3.9, 1.4],
+                "month": [61.2, 50.1, 39.5, 56.8, 107.6, 146.6, 273.8, 390.4, 418.4, 337.4, 320.8, 136.7, 80.8],
+            },
+        ),
+    }
+    two_circuits = {
+        "heating": (
+            "2026-09-29T02:10:33Z",
+            {"day": [0, 0.4, 1, 1.4, 1.2, 2.6, 1.2, 1.4], "week": [0.4, 9.6, 1.8, 0.7, 0, 0, 0, 0, 0]},
+        ),
+        "dhw": (
+            "2026-09-29T02:10:33Z",
+            {"day": [0, 2.9, 3, 4.8, 2.6, 2.6, 3.9, 2.5], "week": [13.3, 20.3, 12.4, 0, 0, 0, 0, 0]},
+        ),
+        "total": (
+            "2026-09-29T02:10:33Z",
+            {"day": [0, 5.5, 4.2, 6.2, 3.4, 3.2, 4.7, 2.9], "week": [19.3, 22.1, 13.1, 0, 0, 0, 0, 0]},
+        ),
+    }
+    for data, periods in ((vitocal_222s, ("day", "month")), (two_circuits, ("day", "week"))):
+        features = _features(data)
+        assert [adds_up(features, p) for p in periods] == [False, False]
+        check = ArrayCheck()
+        for _ in range(2):
+            assert INCONSISTENT not in check.update("dev", features).values()
+
+
+def test_zeros_alone_do_not_count_as_adding_up() -> None:
+    """A new device: closed periods all zero, then values that never add up."""
+    check = ArrayCheck()
+    new = {c: ("2026-09-01T10:00:00Z", {"day": [0.5, 0, 0, 0, 0, 0, 0, 0]}) for c in ("heating", "dhw")}
+    new["total"] = ("2026-09-01T10:00:00Z", {"day": [1.0, 0, 0, 0, 0, 0, 0, 0]})
+    assert adds_up(_features(new), "day") is None
+    check.update("dev", _features(new))
+    later = {**new, "total": ("2026-09-02T10:00:00Z", {"day": [0.2, 3.0, 0, 0, 0, 0, 0, 0]})}
+    later["heating"] = ("2026-09-02T10:00:00Z", {"day": [0.1, 0.5, 0, 0, 0, 0, 0, 0]})
+    later["dhw"] = ("2026-09-02T10:00:00Z", {"day": [0.1, 0.5, 0, 0, 0, 0, 0, 0]})
+    assert adds_up(_features(later), "day") is False
+    assert INCONSISTENT not in check.update("dev", _features(later)).values()
 
 
 def test_array_that_does_not_move_on_is_frozen() -> None:
@@ -244,25 +323,38 @@ def test_unchanged_year_with_more_than_last_year_is_frozen() -> None:
 
 def test_devices_are_tracked_separately() -> None:
     check = ArrayCheck()
-    check.update("a", _features(DEC_4))
-    assert check.update("b", _features(DEC_8))[_day("dhw")] == INCONSISTENT
+    check.update("a", _features(DEC_3))
+    assert check.update("b", _features(DEC_8))[_day("dhw")] == UNVERIFIED
+    assert check.update("a", _features(DEC_8))[_day("dhw")] == INCONSISTENT
 
 
 def test_state_survives_a_restart() -> None:
     check = ArrayCheck()
     check.update("dev", _features(DEC_4))
     assert check.dirty
+    assert check.dump()["adds_up"] == ["dev|day", "dev|month", "dev|week"]
     restored = ArrayCheck()
     restored.load(check.dump())
     status = restored.update("dev", _features(DEC_8))
     assert status[_day("total")] == FROZEN and status[_day("dhw")] == OK
+    # Only the sum remembered (arrays of another day): still distrusted.
+    restored = ArrayCheck()
+    restored.load({"adds_up": ["dev|day"]})
+    assert restored.update("dev", _features(DEC_8))[_day("dhw")] == INCONSISTENT
 
 
 def test_malformed_state_is_ignored() -> None:
     check = ArrayCheck()
-    for data in (None, [], {"arrays": []}, {"arrays": {"x": {"label": "2026-12-04"}}}, {"arrays": {"y": 3}}):
+    for data in (
+        None,
+        [],
+        {"arrays": []},
+        {"arrays": {"x": {"label": "2026-12-04"}}},
+        {"arrays": {"y": 3}},
+        {"adds_up": "dev|day"},
+    ):
         check.load(data)
-    assert check.dump() == {"arrays": {}}
+    assert check.dump() == {"arrays": {}, "adds_up": []}
 
 
 def test_disabled_or_missing_features_are_skipped() -> None:
@@ -271,13 +363,13 @@ def test_disabled_or_missing_features_are_skipped() -> None:
     del features["heating.power.consumption.heating"]["timestamp"]
     status = ArrayCheck().update("dev", features)
     assert set(status) == {("heating.power.consumption.total", p) for p in ("day", "week", "month", "year")}
-    assert not inconsistent(features, "day")
+    assert adds_up(features, "day") is None
 
 
 def test_parts_from_different_days_are_not_compared() -> None:
     """Right after midnight one feature may still show yesterday."""
     mixed = {**DEC_8, "heating": DEC_3["heating"]}
-    assert not inconsistent(_features(mixed), "day")
+    assert adds_up(_features(mixed), "day") is None
 
 
 def test_cooling_array_is_part_of_the_total() -> None:
@@ -288,14 +380,14 @@ def test_cooling_array_is_part_of_the_total() -> None:
         "total": ("2023-08-25T19:12:31Z", {"day": [0.8, 0, 2.1, 0, 0, 0.8, 0, 0]}),
     }
     cooling = {"cooling": ("2023-08-25T19:12:31Z", {"day": [0, 0, 2.1, 0, 0, 0, 0, 0]})}
-    assert not inconsistent(_features({**data, **cooling}), "day")
-    assert inconsistent(_features(data), "day")
+    assert adds_up(_features({**data, **cooling}), "day") is True
+    assert adds_up(_features(data), "day") is False
     # Cooling in the summary but no cooling array: a higher total is fine,
     # a lower one is still wrong.
     cooled = feature("heating.power.consumption.summary.cooling", {"lastSevenDays": num(2.1, "kilowattHour")})
-    assert not inconsistent(_features(data, cooled), "day")
+    assert adds_up(_features(data, cooled), "day") is True
     lower = {**data, "total": ("2023-08-25T19:12:31Z", {"day": [0.8, 0, 0, 0, 0, 0.1, 0, 0]})}
-    assert inconsistent(_features(lower, cooled), "day")
+    assert adds_up(_features(lower, cooled), "day") is False
 
 
 def test_rounding_and_gaps_are_tolerated() -> None:
@@ -305,4 +397,4 @@ def test_rounding_and_gaps_are_tolerated() -> None:
         "total": ("2026-12-04T11:00:00Z", {"day": [0.4, 11.2, 99.0, 12.0, 30.0]}),
     }
     # 11.2 vs 11.1 is rounding; 99.0 has no heating value; index 3 is not in every array
-    assert not inconsistent(_features(data), "day")
+    assert adds_up(_features(data), "day") is True

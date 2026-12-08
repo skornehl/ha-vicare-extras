@@ -250,8 +250,10 @@ Viessmann sometimes stops moving an array while its timestamp stays current
   same value every day (all zeros in summer) can stay the same when they
   shift and are never called frozen.
 - `inconsistent`: for a closed period, total is not heating + hot water
-  (+ cooling). It cannot tell which array is wrong, so all three are unknown,
-  unless one of them is already known to be frozen.
+  (+ cooling), although it added up on this device before (remembered; some
+  devices never add up, they are not affected). It cannot tell which array
+  is wrong, so all three are unknown, unless one of them is already known
+  to be frozen.
 
 The diagnostics list the status of every array under `electricity_arrays`.
 
