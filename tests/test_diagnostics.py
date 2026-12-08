@@ -32,6 +32,7 @@ def _entry():
         "heating.boiler.temperature": feature("heating.boiler.temperature", {"value": num(50, "celsius")}),
     }
     dev = ExtrasDevice("7633107000000000_zigbee_0123456789abcdef", "E3 Vitodens 200", features, datetime(2026, 1, 1))
+    dev.array_status = {("heating.power.consumption.total", "day"): "frozen"}
     coordinator = SimpleNamespace(
         data={dev.identifier: dev},
         core_devices={},
@@ -52,3 +53,5 @@ async def test_diagnostics_redacts_private_data() -> None:
     # Ordinary values stay readable.
     assert device["features"]["heating.boiler.temperature"]["properties"]["value"]["value"] == 50
     assert result["options"] == {"calorific_value": 11.5}
+    # Why an electricity sensor is unknown (issue #28).
+    assert device["electricity_arrays"] == {"heating.power.consumption.total.day": "frozen"}

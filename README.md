@@ -239,6 +239,22 @@ and `history`. With a regular poll this only lasts until the next update.
 The state is not reset at midnight itself, so an automation running right at
 a period change should check `period` before using the value.
 
+Viessmann sometimes stops moving an array while its timestamp stays current
+(a Vitocal 250-A in December 2026: on 8 Dec the previous day still showed
+3 Dec). ViCare Extras checks every array and makes the sensor unknown, without
+`period` and `history`; the attribute `array_check` says why:
+
+- `frozen`: the period changed (midnight, Monday, the 1st, New Year) but the
+  array stayed exactly the same, which a shift would not have done. It
+  counts again as soon as it changes. Kept across restarts. Arrays with the
+  same value every day (all zeros in summer) can stay the same when they
+  shift and are never called frozen.
+- `inconsistent`: for a closed period, total is not heating + hot water
+  (+ cooling). It cannot tell which array is wrong, so all three are unknown,
+  unless one of them is already known to be frozen.
+
+The diagnostics list the status of every array under `electricity_arrays`.
+
 #### Daily electricity in the long-term statistics (opt-in)
 
 Enable **Import daily electricity into long-term statistics** in the
@@ -248,6 +264,14 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
 
 - Days missed while Home Assistant was offline are filled in after the
   restart, as long as Viessmann still has them (7 closed days).
+- Only arrays seen moving on into the running day are written, never a
+  frozen or inconsistent one (see above). Right after installing or
+  updating, the first import can therefore take until the next midnight.
+- **1.4.0 could import wrong days:** from a frozen array it wrote the old
+  values under new dates. If you enabled the import in 1.4.0, check the
+  days since then under *Developer tools → Statistics*. Days still in
+  Viessmann's 7-day window are rewritten correctly once the array moves
+  again; fix older ones there with *Adjust sum*.
 - The whole window is written again when it changes, so a day Viessmann
   corrects afterwards is updated; a day is never counted twice.
 - Add either `_total` **or** `_heating` and `_dhw` to the Energy dashboard,

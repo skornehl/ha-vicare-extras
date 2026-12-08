@@ -230,3 +230,30 @@ async def test_value_and_dates_withheld_while_the_timestamp_is_not_from_today() 
         assert specs["power_consumption_heating_previous_month"].value_fn(feat) == 332.3
     with _on("2027-01-01"):
         assert specs["power_consumption_heating_previous_month"].value_fn(feat) is None
+
+
+async def test_frozen_or_inconsistent_array_is_unknown() -> None:
+    """Issue #28: the coordinator's array check hides the value and its dates."""
+    feat = _power("total", ts="2026-12-08T09:00:00Z")
+    dev = device([feat])
+    spec = {s.key: s for s in build_specs(dev)}["power_consumption_total_previous_day"]
+    assert spec.array == "day"
+    coordinator = MagicMock(data={dev.identifier: dev})
+    entity = ViCareExtrasEntity(coordinator, dev, spec)
+    with _on("2026-12-08"):
+        assert entity._raw_value() == 8.4
+        assert "history" in entity.extra_state_attributes
+        for status in ("frozen", "inconsistent"):
+            dev.array_status = {("heating.power.consumption.total", "day"): status}
+            assert entity._raw_value() is None
+            assert entity.extra_state_attributes == {
+                "feature": "heating.power.consumption.total",
+                "array_check": status,
+            }
+        # Not yet seen moving is no reason to hide it; other arrays do not matter.
+        dev.array_status = {
+            ("heating.power.consumption.total", "day"): "unverified",
+            ("heating.power.consumption.total", "month"): "frozen",
+        }
+        assert entity._raw_value() == 8.4
+        assert "array_check" not in entity.extra_state_attributes

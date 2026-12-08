@@ -30,7 +30,7 @@
         "data_description": {
           "calorific_value": "From your gas bill (Brennwert). Leave empty to remove the gas energy sensors.",
           "allow_raw_commands": "Lets administrators send any command of any feature with the action vicare_extras.execute_command. Commands are still checked against the API's limits, and factory reset stays blocked. Leave off unless you need it.",
-          "import_electricity_statistics": "Heat pumps: writes each closed day from Viessmann's electricity arrays (heating, hot water, total) as a statistic for the Energy dashboard. Days missed while Home Assistant was offline are filled in, as long as Viessmann still has them (7 days)."
+          "import_electricity_statistics": "Heat pumps: writes each closed day from Viessmann's electricity arrays (heating, hot water, total) as a statistic for the Energy dashboard. Days missed while Home Assistant was offline are filled in, as long as Viessmann still has them (7 days). Only arrays seen moving on at midnight are written, so the first import can take until the next day."
         }
       }
     }

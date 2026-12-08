@@ -30,7 +30,7 @@
         "data_description": {
           "calorific_value": "Laut Gasrechnung. Leer lassen, um die Gasenergie-Sensoren zu entfernen.",
           "allow_raw_commands": "Erlaubt Administratoren, mit der Aktion vicare_extras.execute_command jeden Befehl jedes Features zu senden. Die Befehle werden weiter gegen die Grenzen der API geprüft, das Zurücksetzen auf Werkseinstellungen bleibt gesperrt. Nur einschalten, wenn nötig.",
-          "import_electricity_statistics": "Wärmepumpen: schreibt jeden abgeschlossenen Tag aus Viessmanns Stromlisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard. Tage, an denen Home Assistant aus war, werden nachgetragen, solange Viessmann sie noch hat (7 Tage)."
+          "import_electricity_statistics": "Wärmepumpen: schreibt jeden abgeschlossenen Tag aus Viessmanns Stromlisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard. Tage, an denen Home Assistant aus war, werden nachgetragen, solange Viessmann sie noch hat (7 Tage). Geschrieben werden nur Listen, die um Mitternacht sichtbar weitergerückt sind; der erste Import kann deshalb bis zum nächsten Tag dauern."
         }
       }
     }

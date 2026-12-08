@@ -27,6 +27,7 @@ from .coordinator import (
     ViCareExtrasConfigEntry,
     ViCareExtrasCoordinator,
     all_vicare_entries_loaded,
+    arrays_store,
 )
 from .core_overlap import (
     ISSUE_CORE_TAKEOVER,
@@ -178,6 +179,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Clean up the repair issues when the integration is removed."""
+    """Clean up the repair issues and stored state when the integration is removed."""
     ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
+    await arrays_store(hass, entry.entry_id).async_remove()

@@ -67,6 +67,11 @@ async def async_get_config_entry_diagnostics(
                 "core_last_update_success": getattr(core, "last_update_success", None),
                 "skipped_for_core": sorted(skip),
                 "features_covered_by_core": sorted(core_features),
+                # Status of the electricity arrays (power_check.py)
+                "electricity_arrays": {
+                    f"{name}.{period}": status
+                    for (name, period), status in sorted(device.array_status.items())
+                },
                 "feature_count": len(device.features),
                 "features": {
                     name: _redact_feature(name, feature)

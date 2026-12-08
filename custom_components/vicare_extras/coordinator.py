@@ -27,6 +27,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import (
@@ -38,10 +39,20 @@ from .const import (
     VICARE_DOMAIN,
 )
 from .core_overlap import NO_OVERLAP, CoreKeys, Overlap, device_overlap
+from .power_check import ArrayCheck
 
 _LOGGER = logging.getLogger(__name__)
 
 ISSUE_INTERNALS = "core_internals_changed"
+
+# State of the electricity array check (power_check.py); saved at most this
+# often, and when Home Assistant stops.
+ARRAYS_STORE_VERSION = 1
+ARRAYS_SAVE_DELAY = 300
+
+
+def arrays_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    return Store(hass, ARRAYS_STORE_VERSION, f"{DOMAIN}.{entry_id}.arrays")
 
 
 @dataclass
@@ -56,6 +67,8 @@ class ExtrasDevice:
     model: str
     features: dict[str, dict[str, Any]] = field(default_factory=dict)
     cache_time: datetime | None = None
+    # (feature, period) -> status of an electricity array, see power_check.py
+    array_status: dict[tuple[str, str], str] = field(default_factory=dict)
 
 
 class CoreInternalsChanged(Exception):
@@ -223,6 +236,13 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self._hold_until = 0.0
         self._core_listeners: dict[int, tuple[Any, Callable[[], None]]] = {}
         self._stale_logged: set[str] = set()
+        self.arrays = ArrayCheck()
+        self._arrays_store = arrays_store(hass, entry.entry_id)
+        self._arrays_unsaved = False
+
+    async def _async_setup(self) -> None:
+        """Restore the array check, so a restart does not forget a frozen array."""
+        self.arrays.load(await self._arrays_store.async_load())
 
     # ------------------------------------------------------------ overlap
     def overlap(self, identifier: str) -> Overlap:
@@ -275,8 +295,13 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self._core_listeners.clear()
 
     async def async_shutdown(self) -> None:
-        """Stop listening to the core integration."""
+        """Stop listening to the core integration and save the array check."""
         self.async_unsubscribe_core()
+        if self._arrays_unsaved:
+            # Also cancels the delayed save, which would otherwise overwrite
+            # what the next instance (after a reload) saves.
+            self._arrays_unsaved = False
+            await self._arrays_store.async_save(self.arrays.dump())
         await super().async_shutdown()
 
     # ------------------------------------------------------------ update
@@ -352,6 +377,13 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             )
             raise UpdateFailed(f"Core vicare internals changed: {err}") from err
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_INTERNALS)
+        for snap in data.values():
+            if snap.features:
+                snap.array_status = self.arrays.update(snap.identifier, snap.features)
+        if self.arrays.dirty:
+            self.arrays.dirty = False
+            self._arrays_unsaved = True
+            self._arrays_store.async_delay_save(self.arrays.dump, ARRAYS_SAVE_DELAY)
         self.core_devices = core
         self._sync_core_listeners([getattr(dev, "coordinator", None) for dev in core.values()])
         self.shape = shape_of(data)
