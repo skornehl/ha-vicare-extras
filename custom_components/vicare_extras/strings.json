@@ -24,11 +24,13 @@
         "description": "The gas energy sensors are running totals (total_increasing). A new calorific value rescales the whole total, so the long-term statistics and the Energy dashboard show a jump. For the Energy dashboard prefer the gas sensor in m³ of the ViCare integration with a price per m³.",
         "data": {
           "calorific_value": "Calorific value (kWh/m³)",
-          "allow_raw_commands": "Allow raw API commands (execute_command)"
+          "allow_raw_commands": "Allow raw API commands (execute_command)",
+          "import_electricity_statistics": "Import daily electricity into long-term statistics"
         },
         "data_description": {
           "calorific_value": "From your gas bill (Brennwert). Leave empty to remove the gas energy sensors.",
-          "allow_raw_commands": "Lets administrators send any command of any feature with the action vicare_extras.execute_command. Commands are still checked against the API's limits, and factory reset stays blocked. Leave off unless you need it."
+          "allow_raw_commands": "Lets administrators send any command of any feature with the action vicare_extras.execute_command. Commands are still checked against the API's limits, and factory reset stays blocked. Leave off unless you need it.",
+          "import_electricity_statistics": "Heat pumps: writes each closed day from Viessmann's electricity arrays (heating, hot water, total) as a statistic for the Energy dashboard. Days missed while Home Assistant was offline are filled in, as long as Viessmann still has them (7 days)."
         }
       }
     }

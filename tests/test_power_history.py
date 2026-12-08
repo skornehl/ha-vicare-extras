@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import date
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from custom_components.vicare_extras.descriptions import build_specs
+from custom_components.vicare_extras.entity import ViCareExtrasEntity
 
 from .common import device, feature, num
 
@@ -176,6 +177,21 @@ async def test_disabled_gas_feature_does_not_hide_cop() -> None:
     heat = _summary("heating.heat.production.summary.heating", 1563.8)
     power = _summary("heating.power.consumption.summary.heating", 332.3)
     assert "cop_heating_last_month" in _specs(gas, heat, power)
+
+
+async def test_cop_unknown_once_gas_data_appears_after_setup() -> None:
+    # Review on PR #30: specs are built once, so a COP entity created before
+    # gas consumption showed up must not divide heat by auxiliary power.
+    heat = _summary("heating.heat.production.summary.heating", 620.4)
+    power = _summary("heating.power.consumption.summary.heating", 8.8)
+    dev = device([heat, power])
+    spec = {s.key: s for s in build_specs(dev)}["cop_heating_last_month"]
+    coordinator = MagicMock(data={dev.identifier: dev})
+    entity = ViCareExtrasEntity(coordinator, dev, spec)
+    assert entity._raw_value() == 70.5
+    gas = feature("heating.gas.consumption.summary.heating", {"lastMonth": num(60, "cubicMeter")})
+    coordinator.data = {dev.identifier: device([heat, power, gas])}
+    assert entity._raw_value() is None
 
 
 async def test_week_label_across_the_year_boundary() -> None:

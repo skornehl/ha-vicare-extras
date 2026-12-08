@@ -21,7 +21,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
+from .const import CONF_ALLOW_RAW_COMMANDS, CONF_IMPORT_ELECTRICITY, DOMAIN, VICARE_DOMAIN
 from .coordinator import (
     ISSUE_INTERNALS,
     ViCareExtrasConfigEntry,
@@ -91,7 +91,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     _async_cleanup_registries(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    if entry.options.get(CONF_IMPORT_ELECTRICITY):
+        _async_start_statistics_import(hass, entry, coordinator)
     return True
+
+
+def _async_start_statistics_import(
+    hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator
+) -> None:
+    """Write closed days of the electricity arrays after every update."""
+    # Imported here: the recorder is only needed with the option enabled.
+    from .statistics_import import ElectricityStatistics
+
+    statistics = ElectricityStatistics(hass)
+
+    def _run() -> None:
+        entry.async_create_background_task(
+            hass, statistics.async_update(coordinator.data), "vicare_extras_statistics"
+        )
+
+    entry.async_on_unload(coordinator.async_add_listener(_run))
+    _run()
 
 
 def expected_unique_ids(coordinator: ViCareExtrasCoordinator, identifier: str) -> set[str]:

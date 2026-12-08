@@ -80,6 +80,14 @@ class Spec:
     # Further features value_fn and attrs_fn get after the main one; the
     # value is unknown while one of them is missing.
     inputs: tuple[str, ...] = ()
+    # The value is unknown while the device has an enabled feature whose name
+    # starts with this prefix (checked on every poll, not only at setup).
+    excluded_by: str | None = None
+
+
+def has_enabled(features: dict[str, Feature], prefix: str) -> bool:
+    """Whether any enabled feature's name starts with `prefix`."""
+    return any(name.startswith(prefix) and f.get("isEnabled", True) for name, f in features.items())
 
 
 def _value(name: str) -> Callable[[Feature], Any]:
@@ -347,6 +355,9 @@ ENERGY_SAVING_PROGRAMS = {
 }
 
 
+GAS_CONSUMPTION = "heating.gas.consumption"
+
+
 def _curated(dev: ExtrasDevice) -> list[Spec]:
     feats = dev.features
     specs: list[Spec] = []
@@ -357,7 +368,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
     # --- heat produced (kWh). On gas boilers Viessmann derives this as gas
     # m³ x 10 kWh/m³, an estimate, not a measurement (see _gas_energy); heat
     # pumps report their own value, so the note is only added with gas data.
-    gas = any(name.startswith("heating.gas.consumption") and has(name) for name in feats)
+    gas = has_enabled(feats, GAS_CONSUMPTION)
     for circuit, label in (("heating", "heating"), ("dhw", "hot water")):
         fname = f"heating.heat.production.summary.{circuit}"
         if not has(fname):
@@ -433,6 +444,9 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     attrs_fn=_cop_attrs(period),
                     state_class="measurement",
                     inputs=(power,),
+                    # Gas data can appear after setup; the entity then stays
+                    # but shows unknown instead of a boiler "COP".
+                    excluded_by=GAS_CONSUMPTION,
                 )
             )
 

@@ -1,6 +1,7 @@
 {
   "domain": "vicare_extras",
   "name": "ViCare Extras",
+  "after_dependencies": ["recorder"],
   "codeowners": ["@skornehl"],
   "config_flow": true,
   "dependencies": ["vicare"],

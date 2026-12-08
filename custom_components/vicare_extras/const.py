@@ -15,6 +15,9 @@ CONF_CALORIFIC_VALUE = "calorific_value"
 # Off for new installations; entries created before 1.0.0 are migrated with
 # it switched on so existing automations keep working.
 CONF_ALLOW_RAW_COMMANDS = "allow_raw_commands"
+# Write the closed days of the heat pump electricity arrays as external
+# long-term statistics (statistics_import.py). Off by default.
+CONF_IMPORT_ELECTRICITY = "import_electricity_statistics"
 
 # How often the already-fetched PyViCare cache is re-read. This never
 # touches the network - the core integration owns all API traffic.

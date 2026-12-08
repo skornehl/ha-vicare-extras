@@ -24,11 +24,13 @@
         "description": "De gasenergiesensoren zijn doorlopende totalen (total_increasing). Een nieuwe calorische waarde rekent het hele totaal om, waardoor de langetermijnstatistieken en het energiedashboard een sprong tonen. Gebruik voor het energiedashboard bij voorkeur de gassensor in m³ van de ViCare-integratie met een prijs per m³.",
         "data": {
           "calorific_value": "Calorische waarde (kWh/m³)",
-          "allow_raw_commands": "Willekeurige API-opdrachten toestaan (execute_command)"
+          "allow_raw_commands": "Willekeurige API-opdrachten toestaan (execute_command)",
+          "import_electricity_statistics": "Dagelijks stroomverbruik in langetermijnstatistieken opnemen"
         },
         "data_description": {
           "calorific_value": "Volgens je gasrekening. Laat leeg om de gasenergiesensoren te verwijderen.",
-          "allow_raw_commands": "Staat beheerders toe om met de actie vicare_extras.execute_command elke opdracht van elke functie te verzenden. Opdrachten worden nog steeds gecontroleerd tegen de grenzen van de API, terugzetten naar fabrieksinstellingen blijft geblokkeerd. Laat uit tenzij je het nodig hebt."
+          "allow_raw_commands": "Staat beheerders toe om met de actie vicare_extras.execute_command elke opdracht van elke functie te verzenden. Opdrachten worden nog steeds gecontroleerd tegen de grenzen van de API, terugzetten naar fabrieksinstellingen blijft geblokkeerd. Laat uit tenzij je het nodig hebt.",
+          "import_electricity_statistics": "Warmtepompen: schrijft elke afgesloten dag uit de stroomlijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard. Dagen waarop Home Assistant uit stond worden aangevuld, zolang Viessmann ze nog heeft (7 dagen)."
         }
       }
     }
