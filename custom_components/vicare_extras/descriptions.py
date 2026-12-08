@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import timedelta
 import json
 import re
 from typing import Any
@@ -121,6 +122,128 @@ def _entries_attrs(f: Feature) -> dict[str, Any]:
 
 def _estimate_note(f: Feature) -> dict[str, Any]:
     return {"note": "Viessmann estimate: gas m³ × 10 kWh/m³, not measured"}
+
+
+# --- electricity history (heat pumps): heating.power.consumption.{heating,
+# dhw,total} carry `day` (8), `week` (5), `month` (13) and `year` (2) arrays,
+# newest first. Index 0 is the period of the feature's own `timestamp`
+# (checked against two diagnostics of a Vitocal 250-A: the arrays shift at
+# local midnight, weeks start on Monday). The `...ValueReadAt` properties lag
+# behind and are only passed through as attributes.
+POWER_PERIODS = (
+    # array, key suffix, English label, max history entries
+    ("day", "previous_day", "previous day", 8),
+    ("week", "previous_week", "previous week", 5),
+    ("month", "previous_month", "previous month", 13),
+    ("year", "previous_year", "previous year", 2),
+)
+
+
+def period_anchor(f: Feature):
+    """Local date of index 0: the date of the feature's timestamp."""
+    ts = dt_util.parse_datetime(f.get("timestamp") or "")
+    return dt_util.as_local(ts).date() if ts else None
+
+
+def _period_label(period: str, anchor, index: int) -> str:
+    if period == "day":
+        return (anchor - timedelta(days=index)).isoformat()
+    if period == "week":
+        monday = anchor - timedelta(days=anchor.weekday()) - timedelta(weeks=index)
+        year, week, _ = monday.isocalendar()
+        return f"{year}-W{week:02d}"
+    if period == "month":
+        months = anchor.year * 12 + anchor.month - 1 - index
+        return f"{months // 12}-{months % 12 + 1:02d}"
+    return str(anchor.year - index)
+
+
+def _current(period: str, anchor) -> bool:
+    """Whether index 0 is the running period, so index 1 is the one before.
+
+    An older timestamp may name a period the array has already moved past
+    (or not yet left), so neither the value nor its labels are certain then.
+    """
+    return anchor is not None and _period_label(period, anchor, 0) == _period_label(period, _today(), 0)
+
+
+def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
+    def value(f: Feature) -> Any:
+        if not _current(period, period_anchor(f)):
+            return None
+        values = prop(f, period)
+        if not isinstance(values, list) or len(values) <= index:
+            return None
+        return round(values[index], 2) if isinstance(values[index], (int, float)) else None
+
+    return value
+
+
+def _today():
+    return dt_util.now().date()
+
+
+def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]:
+    def attrs(f: Feature) -> dict[str, Any]:
+        anchor = period_anchor(f)
+        values = prop(f, period)
+        # Closed periods only (index >= 1): the running one changes with every
+        # poll, and any attribute change makes the recorder write a new row.
+        out: dict[str, Any] = {}
+        # Dates only while the timestamp is in the running period (see _current).
+        if _current(period, anchor):
+            out["period"] = _period_label(period, anchor, 1)
+            if isinstance(values, list):
+                out["history"] = {
+                    _period_label(period, anchor, i): round(v, 2)
+                    for i, v in enumerate(values[:limit])
+                    if i >= 1 and isinstance(v, (int, float))
+                }
+        read_at = prop(f, f"{period}ValueReadAt")
+        if read_at:
+            out["value_read_at"] = read_at
+        return out
+
+    return attrs
+
+
+def _same_period(period: str, heat: Feature, power: Feature) -> bool:
+    """Both summaries already moved on to the same month/year.
+
+    They update separately (minutes to hours apart); right after a month or
+    year change one may still report the period before.
+    """
+    a, b = period_anchor(heat), period_anchor(power)
+    if a is None or b is None:
+        return False
+    if period == "lastMonth":
+        return (a.year, a.month) == (b.year, b.month)
+    return a.year == b.year
+
+
+def _cop(period: str) -> Callable[[Feature, Feature], Any]:
+    """Heat produced / electricity used over one closed summary period."""
+
+    def value(heat: Feature, power: Feature) -> Any:
+        if not _same_period(period, heat, power):
+            return None
+        produced, used = prop(heat, period), prop(power, period)
+        if not isinstance(produced, (int, float)) or not isinstance(used, (int, float)) or used <= 0:
+            return None
+        return round(produced / used, 2)
+
+    return value
+
+
+def _cop_attrs(period: str) -> Callable[[Feature, Feature], dict[str, Any]]:
+    """The inputs of the COP, only while both cover the same period."""
+
+    def attrs(heat: Feature, power: Feature) -> dict[str, Any]:
+        if not _same_period(period, heat, power):
+            return {}
+        return {"heat_kwh": prop(heat, period), "electricity_kwh": prop(power, period)}
+
+    return attrs
 
 
 def _count_entries(f: Feature) -> int | None:
@@ -231,8 +354,10 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
     def has(name: str) -> bool:
         return name in feats and feats[name].get("isEnabled", True)
 
-    # --- heat produced (kWh). Viessmann derives this as gas m³ x 10 kWh/m³,
-    # it is an estimate, not a measurement (see _gas_energy).
+    # --- heat produced (kWh). On gas boilers Viessmann derives this as gas
+    # m³ x 10 kWh/m³, an estimate, not a measurement (see _gas_energy); heat
+    # pumps report their own value, so the note is only added with gas data.
+    gas = any(name.startswith("heating.gas.consumption") and has(name) for name in feats)
     for circuit, label in (("heating", "heating"), ("dhw", "hot water")):
         fname = f"heating.heat.production.summary.{circuit}"
         if not has(fname):
@@ -256,7 +381,58 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     device_class="energy" if total else None,
                     state_class="total_increasing" if total else None,
                     enabled_default=on,
-                    attrs_fn=_estimate_note,
+                    attrs_fn=_estimate_note if gas else None,
+                )
+            )
+
+    # --- electricity used in the previous day/week/month/year (heat pumps),
+    # with the whole array as dated history
+    for circuit, label in (("heating", "heating"), ("dhw", "hot water"), ("total", "total")):
+        fname = f"heating.power.consumption.{circuit}"
+        if not has(fname):
+            continue
+        for period, suffix, plabel, limit in POWER_PERIODS:
+            # The property, not its value: an array that is still empty
+            # on the first poll must not keep the sensor away for good.
+            if period not in (feats[fname].get("properties") or {}):
+                continue
+            specs.append(
+                Spec(
+                    key=f"power_consumption_{circuit}_{suffix}",
+                    platform="sensor",
+                    name=f"Electricity {label} {plabel}",
+                    feature=fname,
+                    value_fn=_power_value(period, 1),
+                    attrs_fn=_power_attrs(period, limit),
+                    unit="kWh",
+                    device_class="energy",
+                    enabled_default=period in ("day", "month"),
+                )
+            )
+
+    # --- seasonal performance (COP) over closed periods: heat produced /
+    # electricity used, both from Viessmann's summaries. Heat pumps only: gas
+    # boilers report both features too, but their electricity is just the
+    # auxiliary power (a Vitodens 200 would show a "COP" of ~70).
+    for circuit, label in (("heating", "heating"), ("dhw", "hot water")):
+        heat = f"heating.heat.production.summary.{circuit}"
+        power = f"heating.power.consumption.summary.{circuit}"
+        if gas or not (has(heat) and has(power)):
+            continue
+        for period, suffix, plabel in (
+            ("lastMonth", "last_month", "last month"),
+            ("lastYear", "last_year", "last year"),
+        ):
+            specs.append(
+                Spec(
+                    key=f"cop_{circuit}_{suffix}",
+                    platform="sensor",
+                    name=f"COP {label} {plabel}",
+                    feature=heat,
+                    value_fn=_cop(period),
+                    attrs_fn=_cop_attrs(period),
+                    state_class="measurement",
+                    inputs=(power,),
                 )
             )
 

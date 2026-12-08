@@ -30,7 +30,7 @@ Enabled by default (tested on a Vitodens 200 / E3):
 
 | Entity | Feature |
 |---|---|
-| Heat produced, heating and DHW (today / month / year) - **an estimate**: Viessmann derives it as gas m³ × 10 kWh/m³, it is not measured | `heating.heat.production.summary.*` |
+| Heat produced, heating and DHW (today / month / year) - on gas boilers **an estimate**: Viessmann derives it as gas m³ × 10 kWh/m³, it is not measured (heat pumps report their own value) | `heating.heat.production.summary.*` |
 | Hydraulic separator temperature | `heating.sensors.temperature.hydraulicSeparator` (the core entity stays empty on gas boilers) |
 | Target supply temperature per heating circuit | `heating.circuits.{x}.temperature` (core only reads it device-wide, so it never shows up) |
 | Internal boiler pump (running) and its set output in % | `heating.boiler.pumps.internal`, `heating.boiler.pumps.internal.target` |
@@ -204,6 +204,40 @@ heating and DHW) = gas m³ × calorific value - the real energy input.
 Why not an efficiency sensor: Viessmann's "heat production" is exactly
 gas m³ × 10 kWh/m³ (checked against two years of data), so heat/gas would
 always be the same constant.
+
+### Electricity history and heat pump COP (since v1.4)
+
+Heat pumps (and gas boilers, for their auxiliary power) report electricity
+use per day, week, month and year
+(`heating.power.consumption.heating/.dhw/.total`). The core integration shows
+the running periods; ViCare Extras adds the **closed** ones, read from the
+same cached data (no extra API calls):
+
+- **Electricity heating / hot water / total, previous day / week / month /
+  year** (kWh; day and month enabled by default). Attributes: `period`
+  (e.g. `2026-12-03`, `2026-W48`, `2026-11`, `2025`) and `history` with
+  all closed periods Viessmann still keeps (7 days, 4 weeks, 12 months,
+  1 year), each with its date - also after Home Assistant was offline.
+- **COP heating / hot water, last month / last year** = heat produced ÷
+  electricity used from Viessmann's summaries, with both values as
+  attributes. Heat pumps only: on gas boilers the electricity is just the
+  auxiliary power. There is no COP for single past days: the API reports
+  heat only as summaries (today, last 7 days, month, year), not per closed
+  day, and today's heat and electricity are updated at different times.
+  While the two summaries report different months (or years), the COP is
+  unknown; as long as both still report the period before, it shows that
+  period's COP.
+
+Index 0 of the arrays is the period of the feature's own timestamp (checked
+against a Vitocal 250-A: the arrays move on at local midnight, weeks start on
+Monday). `...ValueReadAt` lags behind and is only passed through as
+`value_read_at`. The dates use Home Assistant's time zone, so it has to be
+the one of the installation. While the feature's timestamp is not in the
+running period (for the previous day: not from today), the array may already
+have moved on, or not yet; the sensor is then unknown and leaves out `period`
+and `history`. With a regular poll this only lasts until the next update.
+The state is not reset at midnight itself, so an automation running right at
+a period change should check `period` before using the value.
 
 ## Values that moved into the core integration
 

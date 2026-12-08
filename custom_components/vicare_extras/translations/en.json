@@ -804,6 +804,54 @@
       },
       "water_pressure_peaks": {
         "name": "Water pressure peaks"
+      },
+      "power_consumption_heating_previous_day": {
+        "name": "Electricity heating previous day"
+      },
+      "power_consumption_heating_previous_week": {
+        "name": "Electricity heating previous week"
+      },
+      "power_consumption_heating_previous_month": {
+        "name": "Electricity heating previous month"
+      },
+      "power_consumption_heating_previous_year": {
+        "name": "Electricity heating previous year"
+      },
+      "power_consumption_dhw_previous_day": {
+        "name": "Electricity hot water previous day"
+      },
+      "power_consumption_dhw_previous_week": {
+        "name": "Electricity hot water previous week"
+      },
+      "power_consumption_dhw_previous_month": {
+        "name": "Electricity hot water previous month"
+      },
+      "power_consumption_dhw_previous_year": {
+        "name": "Electricity hot water previous year"
+      },
+      "power_consumption_total_previous_day": {
+        "name": "Electricity total previous day"
+      },
+      "power_consumption_total_previous_week": {
+        "name": "Electricity total previous week"
+      },
+      "power_consumption_total_previous_month": {
+        "name": "Electricity total previous month"
+      },
+      "power_consumption_total_previous_year": {
+        "name": "Electricity total previous year"
+      },
+      "cop_heating_last_month": {
+        "name": "COP heating last month"
+      },
+      "cop_heating_last_year": {
+        "name": "COP heating last year"
+      },
+      "cop_dhw_last_month": {
+        "name": "COP hot water last month"
+      },
+      "cop_dhw_last_year": {
+        "name": "COP hot water last year"
       }
     },
     "binary_sensor": {

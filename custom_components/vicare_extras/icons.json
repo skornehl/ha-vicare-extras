@@ -455,6 +455,54 @@
       },
       "water_pressure_peaks": {
         "default": "mdi:gauge-full"
+      },
+      "power_consumption_heating_previous_day": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_heating_previous_week": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_heating_previous_month": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_heating_previous_year": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_dhw_previous_day": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_dhw_previous_week": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_dhw_previous_month": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_dhw_previous_year": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_total_previous_day": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_total_previous_week": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_total_previous_month": {
+        "default": "mdi:lightning-bolt"
+      },
+      "power_consumption_total_previous_year": {
+        "default": "mdi:lightning-bolt"
+      },
+      "cop_heating_last_month": {
+        "default": "mdi:heat-pump-outline"
+      },
+      "cop_heating_last_year": {
+        "default": "mdi:heat-pump-outline"
+      },
+      "cop_dhw_last_month": {
+        "default": "mdi:heat-pump-outline"
+      },
+      "cop_dhw_last_year": {
+        "default": "mdi:heat-pump-outline"
       }
     },
     "switch": {

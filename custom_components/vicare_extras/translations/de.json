@@ -804,6 +804,54 @@
       },
       "water_pressure_peaks": {
         "name": "Wasserdruckspitzen"
+      },
+      "power_consumption_heating_previous_day": {
+        "name": "Strom Heizung Vortag"
+      },
+      "power_consumption_heating_previous_week": {
+        "name": "Strom Heizung Vorwoche"
+      },
+      "power_consumption_heating_previous_month": {
+        "name": "Strom Heizung Vormonat"
+      },
+      "power_consumption_heating_previous_year": {
+        "name": "Strom Heizung Vorjahr"
+      },
+      "power_consumption_dhw_previous_day": {
+        "name": "Strom Warmwasser Vortag"
+      },
+      "power_consumption_dhw_previous_week": {
+        "name": "Strom Warmwasser Vorwoche"
+      },
+      "power_consumption_dhw_previous_month": {
+        "name": "Strom Warmwasser Vormonat"
+      },
+      "power_consumption_dhw_previous_year": {
+        "name": "Strom Warmwasser Vorjahr"
+      },
+      "power_consumption_total_previous_day": {
+        "name": "Strom gesamt Vortag"
+      },
+      "power_consumption_total_previous_week": {
+        "name": "Strom gesamt Vorwoche"
+      },
+      "power_consumption_total_previous_month": {
+        "name": "Strom gesamt Vormonat"
+      },
+      "power_consumption_total_previous_year": {
+        "name": "Strom gesamt Vorjahr"
+      },
+      "cop_heating_last_month": {
+        "name": "JAZ Heizung letzter Monat"
+      },
+      "cop_heating_last_year": {
+        "name": "JAZ Heizung letztes Jahr"
+      },
+      "cop_dhw_last_month": {
+        "name": "JAZ Warmwasser letzter Monat"
+      },
+      "cop_dhw_last_year": {
+        "name": "JAZ Warmwasser letztes Jahr"
       }
     },
     "binary_sensor": {
