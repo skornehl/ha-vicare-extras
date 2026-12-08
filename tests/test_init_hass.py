@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -228,20 +228,34 @@ async def test_hold_schedule_program_switch_is_created_and_kept(extras_hass) -> 
     assert f"{IDENT}-extras-circuit_0_hold_schedule_program" in expected_unique_ids(entry.runtime_data, IDENT)
 
 
-async def _setup_with_power(hass, import_on: bool):
+async def _setup_with_power(hass, import_on: bool, moved: bool = True):
+    """Set up with yesterday's total array, then let midnight pass.
+
+    A live array moves on by one day; a frozen one (issue #28) only gets a
+    new timestamp.
+    """
     from homeassistant.util import dt as dt_util
 
     power = feature(
         "heating.power.consumption.total",
-        {"day": {"type": "array", "value": [0.4, 11.1, 15.2], "unit": "kilowattHour"}},
-        timestamp=dt_util.utcnow().isoformat(),
+        {"day": {"type": "array", "value": [5.0, 15.2, 17.2], "unit": "kilowattHour"}},
+        timestamp=(dt_util.utcnow() - timedelta(days=1)).isoformat(),
     )
-    entry, _, _, _ = await _setup(
+    entry, _, _, registry = await _setup(
         hass, {CONF_ALLOW_RAW_COMMANDS: False, CONF_IMPORT_ELECTRICITY: import_on}, features=[*_features(), power]
     )
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-    return entry
+    power["properties"]["day"]["value"] = [0.4, 11.1, 15.2] if moved else [5.0, 15.2, 17.2]
+    power["timestamp"] = dt_util.utcnow().isoformat()
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    return entry, registry
+
+
+def _previous_day(hass, registry):
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{IDENT}-extras-power_consumption_total_previous_day")
+    return hass.states.get(entity_id)
 
 
 async def _statistic_ids(hass) -> list[str]:
@@ -262,8 +276,9 @@ async def test_option_imports_electricity_statistics(recorder_mock, extras_hass)
     from custom_components.vicare_extras.statistics_import import statistic_id
 
     hass = extras_hass
-    entry = await _setup_with_power(hass, True)
+    entry, registry = await _setup_with_power(hass, True)
     assert await _statistic_ids(hass) == [statistic_id(IDENT, "total")]
+    assert _previous_day(hass, registry).state == "11.1"
     # unload removes the listener; a later refresh writes nothing and raises nothing
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -273,3 +288,27 @@ async def test_option_off_imports_nothing(recorder_mock, extras_hass) -> None:
     hass = extras_hass
     await _setup_with_power(hass, False)
     assert await _statistic_ids(hass) == []
+
+
+async def test_frozen_array_is_unknown_and_not_imported(recorder_mock, extras_hass, hass_storage) -> None:
+    """Issue #28: the array did not move at midnight, its timestamp did."""
+    hass = extras_hass
+    entry, registry = await _setup_with_power(hass, True, moved=False)
+    assert await _statistic_ids(hass) == []
+    state = _previous_day(hass, registry)
+    assert state.state == "unknown"
+    assert state.attributes["array_check"] == "frozen"
+    assert "history" not in state.attributes
+
+    # A reload (or restart) remembers it: saved on unload, read on setup.
+    key = f"{DOMAIN}.{entry.entry_id}.arrays"
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert any(item["frozen"] for item in hass_storage[key]["data"]["arrays"].values())
+    assert _previous_day(hass, registry).attributes["array_check"] == "frozen"
+    assert await _statistic_ids(hass) == []
+
+    # Removing the integration removes the saved state.
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage

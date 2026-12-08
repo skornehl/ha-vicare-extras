@@ -13,6 +13,10 @@ and yearly views are right, the hourly view shows the day as one bar.
 The whole window is written again when it changes; external statistics are
 upserted by start hour, so a day is never counted twice and a day Viessmann
 corrects afterwards is updated (while it is still in the array).
+
+Only arrays power_check.py has seen move into the running day are written:
+Viessmann sometimes stops moving an array while its timestamp stays current,
+and its old values would land on new dates (issue #28, 1.4.0 did that).
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .coordinator import ExtrasDevice
 from .descriptions import period_anchor, prop
+from .power_check import OK
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -207,6 +212,12 @@ class ElectricityStatistics:
     async def _async_write(
         self, identifier: str, device: ExtrasDevice, circuit: str, label: str, feature: dict[str, Any]
     ) -> None:
+        status = device.array_status.get((f"heating.power.consumption.{circuit}", "day"))
+        if status != OK:
+            # Frozen, inconsistent, or not yet seen moving into this day.
+            if status is not None:
+                _LOGGER.debug("Not importing %s %s: day array %s", identifier, circuit, status)
+            return
         days = closed_days(feature)
         if not days:
             return

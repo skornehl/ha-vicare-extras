@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import timedelta
 import json
 import re
 from typing import Any
@@ -32,6 +31,7 @@ from .const import (
 )
 from .coordinator import ExtrasDevice
 from .core_overlap import NO_OVERLAP, Overlap
+from .power_check import period_anchor, period_label
 from .schedules import format_day
 
 # Features represented by writable entities (switch/number/select/time).
@@ -80,6 +80,9 @@ class Spec:
     # Further features value_fn and attrs_fn get after the main one; the
     # value is unknown while one of them is missing.
     inputs: tuple[str, ...] = ()
+    # Electricity array (day/week/month/year) of `feature` the value comes
+    # from; unknown while power_check.py flags it as frozen or inconsistent.
+    array: str | None = None
     # The value is unknown while the device has an enabled feature whose name
     # starts with this prefix (checked on every poll, not only at setup).
     excluded_by: str | None = None
@@ -137,7 +140,9 @@ def _estimate_note(f: Feature) -> dict[str, Any]:
 # newest first. Index 0 is the period of the feature's own `timestamp`
 # (checked against two diagnostics of a Vitocal 250-A: the arrays shift at
 # local midnight, weeks start on Monday). The `...ValueReadAt` properties lag
-# behind and are only passed through as attributes.
+# behind and are only passed through as attributes. Viessmann sometimes stops
+# moving an array while its timestamp stays current; power_check.py finds
+# those (and arrays that do not add up), the entity is then unknown.
 POWER_PERIODS = (
     # array, key suffix, English label, max history entries
     ("day", "previous_day", "previous day", 8),
@@ -147,32 +152,13 @@ POWER_PERIODS = (
 )
 
 
-def period_anchor(f: Feature):
-    """Local date of index 0: the date of the feature's timestamp."""
-    ts = dt_util.parse_datetime(f.get("timestamp") or "")
-    return dt_util.as_local(ts).date() if ts else None
-
-
-def _period_label(period: str, anchor, index: int) -> str:
-    if period == "day":
-        return (anchor - timedelta(days=index)).isoformat()
-    if period == "week":
-        monday = anchor - timedelta(days=anchor.weekday()) - timedelta(weeks=index)
-        year, week, _ = monday.isocalendar()
-        return f"{year}-W{week:02d}"
-    if period == "month":
-        months = anchor.year * 12 + anchor.month - 1 - index
-        return f"{months // 12}-{months % 12 + 1:02d}"
-    return str(anchor.year - index)
-
-
 def _current(period: str, anchor) -> bool:
     """Whether index 0 is the running period, so index 1 is the one before.
 
     An older timestamp may name a period the array has already moved past
     (or not yet left), so neither the value nor its labels are certain then.
     """
-    return anchor is not None and _period_label(period, anchor, 0) == _period_label(period, _today(), 0)
+    return anchor is not None and period_label(period, anchor, 0) == period_label(period, _today(), 0)
 
 
 def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
@@ -200,10 +186,10 @@ def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]
         out: dict[str, Any] = {}
         # Dates only while the timestamp is in the running period (see _current).
         if _current(period, anchor):
-            out["period"] = _period_label(period, anchor, 1)
+            out["period"] = period_label(period, anchor, 1)
             if isinstance(values, list):
                 out["history"] = {
-                    _period_label(period, anchor, i): round(v, 2)
+                    period_label(period, anchor, i): round(v, 2)
                     for i, v in enumerate(values[:limit])
                     if i >= 1 and isinstance(v, (int, float))
                 }
@@ -415,6 +401,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     feature=fname,
                     value_fn=_power_value(period, 1),
                     attrs_fn=_power_attrs(period, limit),
+                    array=period,
                     unit="kWh",
                     device_class="energy",
                     enabled_default=period in ("day", "month"),

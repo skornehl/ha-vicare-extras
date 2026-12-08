@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import CONF_CALORIFIC_VALUE, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry, ViCareExtrasCoordinator
 from .descriptions import Spec, build_specs, has_enabled
+from .power_check import UNTRUSTED
 
 
 def device_info(device: ExtrasDevice) -> DeviceInfo:
@@ -117,11 +118,22 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
     def available(self) -> bool:
         return super().available and self._feature is not None
 
+    def _untrusted(self) -> str | None:
+        """Why the electricity array behind the value is not trusted, if so."""
+        if self.spec.array is None:
+            return None
+        dev = (self.coordinator.data or {}).get(self._identifier)
+        status = dev.array_status.get((self.spec.feature, self.spec.array)) if dev else None
+        return status if status in UNTRUSTED else None
+
     def _inputs(self) -> list[dict[str, Any]] | None:
         """The main feature and spec.inputs, or None while one is missing.
 
-        Also None while a feature named by spec.excluded_by is enabled.
+        Also None while a feature named by spec.excluded_by is enabled, and
+        while the electricity array in spec.array is frozen or inconsistent.
         """
+        if self._untrusted() is not None:
+            return None
         if self.spec.excluded_by is not None:
             dev = (self.coordinator.data or {}).get(self._identifier)
             if dev is not None and has_enabled(dev.features, self.spec.excluded_by):
@@ -135,6 +147,8 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
         attrs: dict[str, Any] = {"feature": self.spec.feature}
         if features is not None and self.spec.attrs_fn is not None:
             attrs.update(self.spec.attrs_fn(*features))
+        if (untrusted := self._untrusted()) is not None:
+            attrs["array_check"] = untrusted
         # No per-poll timestamp here: any attribute change fires state_changed
         # and makes the recorder write a new row for every entity on every
         # poll. The cache time has its own sensor (ViCareExtrasApiDataSensor).

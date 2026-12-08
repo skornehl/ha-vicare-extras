@@ -19,6 +19,7 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.coordinator import ExtrasDevice
+from custom_components.vicare_extras.power_check import FROZEN, INCONSISTENT, OK, UNVERIFIED
 from custom_components.vicare_extras.statistics_import import ElectricityStatistics, statistic_id
 
 from .common import feature
@@ -35,10 +36,13 @@ def _power(circuit: str, values: list[float], ts: str, **extra) -> dict:
     )
 
 
-def _device(*features: dict) -> dict[str, ExtrasDevice]:
+def _device(*features: dict, status: str = OK) -> dict[str, ExtrasDevice]:
+    """One device; the coordinator's array check gave every day array `status`."""
     ts = dt_util.parse_datetime(features[0]["timestamp"])
     fetched = dt_util.as_local(ts) + timedelta(minutes=5)
-    return {"gw_dev": ExtrasDevice("gw_dev", "E3 Vitocal 17", {f["feature"]: f for f in features}, fetched)}
+    dev = ExtrasDevice("gw_dev", "E3 Vitocal 17", {f["feature"]: f for f in features}, fetched)
+    dev.array_status = {(f["feature"], "day"): status for f in features}
+    return {"gw_dev": dev}
 
 
 async def _rows(hass, sid: str) -> list[dict]:
@@ -203,3 +207,29 @@ async def test_missing_newest_day_is_rewritten_with_a_correction(recorder_mock, 
     assert rows[-1]["state"] == 8.4
     assert rows[-1]["sum"] == round(sum(DAYS[1:]) + 1.0, 3)
     assert rows[-1]["sum"] - rows[-2]["sum"] == pytest.approx(8.4)
+
+
+@pytest.mark.parametrize("status", [FROZEN, INCONSISTENT, UNVERIFIED, None])
+async def test_untrusted_arrays_are_not_written(recorder_mock, hass, status) -> None:
+    """Issue #28: a frozen array would put 3 Dec's 11.1 kWh on 7 Dec."""
+    devices = _device(_power("total", [0.4, 11.1, 15.2, 17.2, 16, 16.1, 23, 26], "2026-12-08T09:00:00Z"))
+    if status is None:
+        devices["gw_dev"].array_status = {}
+    else:
+        devices["gw_dev"].array_status = {("heating.power.consumption.total", "day"): status}
+    await _run(hass, ElectricityStatistics(hass), devices)
+    assert await _rows(hass, statistic_id("gw_dev", "total")) == []
+
+
+async def test_stored_days_stay_while_the_array_is_frozen(recorder_mock, hass) -> None:
+    """Days written from a current array are not overwritten by the frozen one."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    sid = statistic_id("gw_dev", "total")
+    stats = ElectricityStatistics(hass)
+    days = [0.4, 11.1, 15.2, 17.2, 16, 16.1, 23, 26]
+    await _run(hass, stats, _device(_power("total", days, "2026-12-04T11:10:21Z")))
+    before = await _rows(hass, sid)
+    assert before[-1]["state"] == 11.1  # 3 Dec
+    # 8 Dec, same array, timestamp current: the coordinator calls it frozen
+    await _run(hass, stats, _device(_power("total", days, "2026-12-08T09:00:00Z"), status=FROZEN))
+    assert await _rows(hass, sid) == before
