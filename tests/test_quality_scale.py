@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+import pytest
 import yaml
 
 FILE = Path(__file__).parent.parent / "custom_components" / "vicare_extras" / "quality_scale.yaml"
@@ -40,8 +41,25 @@ PULL_REQUEST = re.compile(
 )
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """safe_load keeps the last of two equal keys; refuse them instead."""
+
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(key, deep=deep) for key, _ in node.value]
+        if duplicates := sorted({key for key in keys if keys.count(key) > 1}):
+            raise yaml.constructor.ConstructorError(
+                None, None, f"duplicate keys {duplicates}", node.start_mark
+            )
+        return super().construct_mapping(node, deep)
+
+
 def _rules() -> dict[str, str | dict[str, str]]:
-    return yaml.safe_load(FILE.read_text())["rules"]
+    return yaml.load(FILE.read_text(), Loader=_UniqueKeyLoader)["rules"]
+
+
+async def test_duplicate_rules_are_refused() -> None:
+    with pytest.raises(yaml.constructor.ConstructorError):
+        yaml.load("rules:\n  strict-typing: done\n  strict-typing: todo\n", Loader=_UniqueKeyLoader)
 
 
 async def test_every_rule_is_listed_once() -> None:
