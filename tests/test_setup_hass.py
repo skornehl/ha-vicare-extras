@@ -1,0 +1,147 @@
+"""Setup retries, migration, reload and device removal (needs the test harness)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+import logging
+from types import SimpleNamespace
+
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.helpers import device_registry as dr, issue_registry as ir
+
+from custom_components.vicare_extras import async_remove_config_entry_device
+from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
+from custom_components.vicare_extras.coordinator import ISSUE_INTERNALS
+
+from .common import feature, num
+from .test_init_hass import IDENT, _features, _setup, _uid
+
+
+async def test_retry_while_vicare_is_not_loaded(extras_hass) -> None:
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {})
+    hass.config_entries.async_entries(VICARE_DOMAIN)[0].mock_state(hass, ConfigEntryState.SETUP_RETRY)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.reason == "The ViCare integration is not loaded"
+
+
+async def test_retry_until_vicare_has_data(extras_hass) -> None:
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {}, features=[])
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.reason == "The ViCare integration has not fetched any data yet"
+
+
+async def test_changed_core_internals_raise_a_repair(extras_hass) -> None:
+    hass = extras_hass
+    entry, dev, _, _ = await _setup(hass, {})
+    vicare = hass.config_entries.async_entries(VICARE_DOMAIN)[0]
+    vicare.runtime_data = SimpleNamespace()
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_RETRY
+    assert entry.reason.startswith("ViCare Extras cannot read the ViCare integration")
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_INTERNALS)
+
+    # A fixed core: the next attempt loads and drops the repair.
+    vicare.runtime_data = SimpleNamespace(devices=[dev])
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    assert entry.state is ConfigEntryState.LOADED
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_INTERNALS) is None
+
+
+async def test_back_is_logged_only_after_a_refresh_that_succeeded(extras_hass, caplog) -> None:
+    hass = extras_hass
+    entry, dev, _, _ = await _setup(hass, {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+    vicare = hass.config_entries.async_entries(VICARE_DOMAIN)[0]
+    back = "ViCare data for 7633_dev_1 is current again"
+    with caplog.at_level(logging.INFO, logger="custom_components.vicare_extras.coordinator"):
+        dev.api.service._cacheTime = datetime.now() - timedelta(hours=1)
+        await coordinator.async_refresh()
+        assert "No current ViCare data for 7633_dev_1" in caplog.text
+
+        # Current again, but a second device breaks the refresh: nothing is back yet.
+        dev.api.service._cacheTime = datetime.now()
+        vicare.runtime_data = SimpleNamespace(devices=[dev, SimpleNamespace()])
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+        assert back not in caplog.text
+
+        vicare.runtime_data = SimpleNamespace(devices=[dev])
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert caplog.text.count(back) == 1
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_migration_keeps_raw_commands_of_old_installations(extras_hass) -> None:
+    hass = extras_hass
+    await _setup(hass, {})
+    old = MockConfigEntry(domain=DOMAIN, options={}, minor_version=1)
+    old.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(old.entry_id)
+    assert old.minor_version == 2
+    assert old.options[CONF_ALLOW_RAW_COMMANDS] is True
+
+
+async def test_newer_entries_are_not_migrated(extras_hass) -> None:
+    hass = extras_hass
+    hass.config.components.add("vicare")
+    newer = MockConfigEntry(domain=DOMAIN, version=2)
+    newer.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(newer.entry_id)
+    assert newer.state is ConfigEntryState.MIGRATION_ERROR
+
+
+async def test_changed_options_reload(extras_hass) -> None:
+    hass = extras_hass
+    entry, _, _, registry = await _setup(hass, {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    first = entry.runtime_data
+    assert _uid(registry, "sensor", "gas_energy_heating_currentDay") is None
+    hass.config_entries.async_update_entry(entry, options={"calorific_value": 11.5})
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data is not first
+    assert _uid(registry, "sensor", "gas_energy_heating_currentDay")
+
+
+async def test_core_update_is_pushed(extras_hass) -> None:
+    hass = extras_hass
+    entry, dev, core, registry = await _setup(hass, {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    dev.api.service._cache["data"].append(
+        feature("heating.sensors.temperature.hydraulicSeparator", {"value": num(40, "celsius")})
+    )
+    for listener in core.listeners:
+        listener()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _uid(registry, "sensor", "hydraulic_separator_temperature")
+
+
+async def test_a_device_the_core_no_longer_reports(extras_hass) -> None:
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {}, features=_features())
+    registry = dr.async_get(hass)
+    gone = registry.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(VICARE_DOMAIN, "7633_dev_2")}, name="Old boiler"
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # Every core entry is loaded, so the device is detached at startup ...
+    gone = registry.async_get(gone.id)
+    assert gone is None or entry.entry_id not in gone.config_entries
+
+    # ... and the user may delete a device that is gone, not one that is there.
+    [current] = dr.async_entries_for_config_entry(registry, entry.entry_id)
+    assert (VICARE_DOMAIN, IDENT) in current.identifiers
+    assert not await async_remove_config_entry_device(hass, entry, current)
+    old = SimpleNamespace(identifiers={(VICARE_DOMAIN, "7633_dev_2")})
+    assert await async_remove_config_entry_device(hass, entry, old)

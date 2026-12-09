@@ -50,6 +50,16 @@ async def test_user_flow_creates_entry_with_raw_commands_off(extras_hass) -> Non
     assert result["options"] == {CONF_CALORIFIC_VALUE: 11.479, CONF_ALLOW_RAW_COMMANDS: False}
 
 
+async def test_only_one_entry(extras_hass) -> None:
+    hass = extras_hass
+    hass.config.components.add("vicare")
+    MockConfigEntry(domain="vicare").add_to_hass(hass)
+    MockConfigEntry(domain=DOMAIN, minor_version=2).add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "single_instance_allowed"
+
+
 async def test_options_flow_suggests_and_clears_calorific_value(extras_hass) -> None:
     hass = extras_hass
     hass.config.components.add("vicare")

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 
+from custom_components.vicare_extras.coordinator import ISSUE_INTERNALS
 from custom_components.vicare_extras.descriptions import bounded, build_specs
 
 from .common import device, feature, num
@@ -128,9 +129,14 @@ async def test_every_raised_exception_is_translated() -> None:
     strings = json.loads((COMPONENT / "strings.json").read_text())["exceptions"]
     used = set()
     for path in COMPONENT.glob("*.py"):
-        used |= set(re.findall(r'(?:validation_error|command_error)\(\s*"([a-z0-9_]+)"', path.read_text()))
-    assert used
+        code = path.read_text()
+        used |= set(re.findall(r'(?:validation_error|command_error)\(\s*"([a-z0-9_]+)"', code))
+        used |= set(re.findall(r'translation_domain=DOMAIN,\s*translation_key="([a-z0-9_]+)"', code))
+        # Home Assistant errors carry a translation key, never a message of their own.
+        assert not re.search(r'raise \w+(?:Error|NotReady|Failed)\(\s*f?"', code), path.name
+    assert {"no_data_yet", "vicare_not_loaded"} <= used
     assert used <= set(strings), used - set(strings)
+    assert ISSUE_INTERNALS in strings
 
 
 async def test_deprecated_values_are_disabled_by_default() -> None:

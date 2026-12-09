@@ -1,0 +1,24 @@
+# Tool settings only; the integration is installed through HACS, not pip.
+
+[tool.mypy]
+# The strict settings Home Assistant uses for integrations in .strict-typing.
+python_version = "3.14"
+files = ["custom_components/vicare_extras"]
+strict = true
+warn_unreachable = true
+local_partial_types = true
+extra_checks = true
+enable_error_code = ["deprecated", "ignore-without-code", "redundant-self", "truthy-iterable"]
+
+# Home Assistant's own integrations import names such as get_instance and
+# BinarySensorDeviceClass from the package that re-exports them.
+[[tool.mypy.overrides]]
+module = ["homeassistant.*"]
+implicit_reexport = true
+
+[tool.coverage.run]
+source = ["custom_components.vicare_extras"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = ["if TYPE_CHECKING:"]

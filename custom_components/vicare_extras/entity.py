@@ -139,7 +139,8 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
             if dev is not None and has_enabled(dev.features, self.spec.excluded_by):
                 return None
         features = [self._feature, *(self.feature(name) for name in self.spec.inputs)]
-        return None if any(f is None for f in features) else features  # type: ignore[return-value]
+        present = [f for f in features if f is not None]
+        return present if len(present) == len(features) else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import date
 import json
 import re
 from typing import Any
@@ -152,7 +153,7 @@ POWER_PERIODS = (
 )
 
 
-def _current(period: str, anchor) -> bool:
+def _current(period: str, anchor: date | None) -> bool:
     """Whether index 0 is the running period, so index 1 is the one before.
 
     An older timestamp may name a period the array has already moved past
@@ -173,7 +174,7 @@ def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
     return value
 
 
-def _today():
+def _today() -> date:
     return dt_util.now().date()
 
 
@@ -185,7 +186,7 @@ def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]
         # poll, and any attribute change makes the recorder write a new row.
         out: dict[str, Any] = {}
         # Dates only while the timestamp is in the running period (see _current).
-        if _current(period, anchor):
+        if anchor is not None and _current(period, anchor):
             out["period"] = period_label(period, anchor, 1)
             if isinstance(values, list):
                 out["history"] = {
@@ -669,16 +670,16 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
             )
     for fname in sorted(feats):
         m = re.fullmatch(r"heating\.circuits\.(\d+)\.heating\.schedule", fname)
-        label = f"circuit {m[1]}" if m else {
+        schedule = f"circuit {m[1]}" if m else {
             "heating.dhw.schedule": "hot water",
             "heating.dhw.pumps.circulation.schedule": "circulation",
         }.get(fname)
-        if label and has(fname):
+        if schedule and has(fname):
             specs.append(
                 Spec(
                     key=f"{_slug(fname)}_today",
                     platform="sensor",
-                    name=f"Schedule {label} today",
+                    name=f"Schedule {schedule} today",
                     feature=fname,
                     value_fn=_schedule_today,
                 )
@@ -798,7 +799,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
          "Allengra return temperature", {"attrs_fn": lambda f: {"status": prop(f, "status")}}),
     ):
         if has(fname):
-            specs.append(_temperature(key, name, fname, state_class="measurement", **extra))
+            specs.append(_temperature(key, name, fname, "value", state_class="measurement", **extra))
 
     fname = "heating.configuration.temperature.outside.DampingFactor"
     if has(fname):
@@ -1294,7 +1295,8 @@ def _gas_kwh(feature: Feature, name: str, calorific: float) -> float | None:
     value = prop(feature, name)
     if value is None or prop_unit(feature, name) != GAS_UNIT:
         return None
-    return round(value * calorific, 2)
+    energy: float = round(value * calorific, 2)
+    return energy
 
 
 def _gas_energy(dev: ExtrasDevice, calorific: float | None) -> list[Spec]:

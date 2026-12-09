@@ -17,4 +17,19 @@ jobs:
       - name: Install test requirements
         run: pip install -r requirements_test.txt
       - name: Run tests
-        run: pytest -q tests
+        # Coverage per module in the log; the run fails below 95 % in total.
+        run: pytest -q tests --cov --cov-report=term-missing --cov-fail-under=95
+
+  mypy:
+    name: mypy (strict)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Install requirements
+        run: pip install -r requirements_test.txt mypy
+      - name: Run mypy
+        # Settings in pyproject.toml
+        run: mypy

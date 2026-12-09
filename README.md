@@ -22,6 +22,50 @@ It is an **add-on to the core integration, not a replacement**:
   polling would hit the rate limit
 - entities are attached to the existing ViCare devices
 
+## Use cases
+
+- **Know when the boiler needs you.** *Malfunction* and the status messages
+  show when the boiler locks out or reports an error, *System pressure
+  outside normal range* when the water needs topping up. A notification
+  tells you before the house gets cold.
+- **Legionella protection from Home Assistant.** Switch it on, set the
+  temperature, the day and the start time, or start a run right away, for
+  example after a holiday.
+- **Holidays from your calendar.** An automation schedules the holiday
+  program when the calendar says you are away, and moves its end when you
+  come back early.
+- **How efficient is the heat pump?** The COP per month and year, and the
+  daily electricity in the Energy dashboard, come from Viessmann's own
+  meters.
+- **Gas energy that matches your bill.** With the calorific value from your
+  gas bill, gas use is shown in kWh instead of Viessmann's 10 kWh/m³
+  estimate.
+- **Schedules without the app.** Set, copy or reset days of the heating, hot
+  water and circulation schedules from scripts, for example a different hot
+  water plan for the weekend.
+
+## Supported devices
+
+ViCare Extras works with the devices the core
+[ViCare integration](https://www.home-assistant.io/integrations/vicare/) sets
+up: Viessmann gas boilers, heat pumps and the other devices connected to the
+ViCare cloud. An entity is only created when the device reports the feature
+behind it, so what you get depends on the model.
+
+Known to work:
+
+- Vitodens 200 (E3), gas condensing boiler: the device ViCare Extras is
+  developed on
+- Vitocal 250-A, heat pump: electricity history and COP
+
+Not supported:
+
+- devices the core ViCare integration does not set up, for example Viessmann
+  devices that are not connected to the ViCare cloud
+- values the API does not report for a device; gas energy only for devices
+  that report gas in m³, and COP only for devices without gas consumption
+  (heat pumps)
+
 ## What you get
 
 ### Read (since v0.1)
@@ -165,7 +209,8 @@ integration cannot validate, or a format rule (regEx) it cannot evaluate, is
 refused instead of sent.
 
 When several devices support an action, `device_id` is required (before 1.0.0
-the first device was used silently).
+the first device was used silently). The fields of every action are listed
+under [Actions](#actions).
 
 ### Schedules (since v0.3)
 
@@ -183,7 +228,8 @@ the current week, change the requested days and send it back.
 | `vicare_extras.get_schedule` | return the week, allowed modes and limits as service response |
 
 Plus a sensor *Schedule … today* per schedule showing today's slots. A slot
-may end at `24:00` but not start there.
+may end at `24:00` but not start there. The fields are listed under
+[Schedule actions](#schedule-actions).
 
 ### Gas energy (since v0.4)
 
@@ -293,6 +339,204 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
   otherwise it happens with the next new day or after an hour.
 - Switching the option off stops the import; the statistics stay (delete
   them under *Developer tools → Statistics*).
+
+## Actions
+
+All actions have the optional field `device_id`: the ViCare device to use.
+It is required when several devices support the action; with one device
+leave it out. Dates are `YYYY-MM-DD`, days are `mon`, `tue`, `wed`, `thu`,
+`fri`, `sat` and `sun`.
+
+### `vicare_extras.set_holiday`
+
+Schedules the holiday program for a date range.
+
+| Field | Required | Description |
+|---|---|---|
+| `program` | yes | `holiday` (away) or `holiday_at_home` |
+| `start` | yes | first day |
+| `end` | yes | last day, not before `start` |
+
+### `vicare_extras.change_holiday_end`
+
+Moves the end of a holiday program. While the program runs, its end date is
+changed. A program that has not started yet is scheduled again with its
+start and the new end.
+
+| Field | Required | Description |
+|---|---|---|
+| `program` | yes | `holiday` or `holiday_at_home` |
+| `end` | yes | new last day, not before the start |
+
+### `vicare_extras.cancel_holiday`
+
+Ends a running holiday program or cancels a scheduled one.
+
+| Field | Required | Description |
+|---|---|---|
+| `program` | yes | `holiday` or `holiday_at_home` |
+
+### `vicare_extras.execute_command`
+
+Sends one command of any feature. Admin only, and it has to be allowed in
+the options (see [Write](#write-since-v02)). The parameters are checked
+against the API's own definition of the command first. The diagnostics list
+every feature with its commands and parameters.
+
+| Field | Required | Description |
+|---|---|---|
+| `feature` | yes | feature name, e.g. `heating.dhw.temperature.hygiene` |
+| `command` | yes | command name, e.g. `setTemperature` |
+| `params` | no | parameters as an object, e.g. `{"targetTemperature": 65}`; default `{}` |
+
+### Schedule actions
+
+Every schedule action has the required field `schedule`:
+
+| `schedule` | Schedule |
+|---|---|
+| `heating` | the lowest heating circuit with an enabled schedule |
+| `heating_circuit_N` | heating circuit N, e.g. `heating_circuit_1` |
+| `dhw` | hot water |
+| `circulation` | hot water circulation pump |
+
+The limits (slots per day, time steps, allowed modes, overlaps) come from the
+device; `get_schedule` shows them.
+
+#### `vicare_extras.set_schedule_day`
+
+Replaces the time slots of one or more days.
+
+| Field | Required | Description |
+|---|---|---|
+| `schedule` | yes | see above |
+| `days` | yes | list of days |
+| `entries` | yes | list of slots, each with `start` and `end` (`HH:MM`; `end` may be `24:00`, `start` may not) and an optional `mode`. Without a mode the schedule's only mode or `normal` is used; a schedule with several modes and no `normal` needs one. |
+
+#### `vicare_extras.copy_schedule_day`
+
+Copies the slots of one day to other days.
+
+| Field | Required | Description |
+|---|---|---|
+| `schedule` | yes | see above |
+| `source_day` | yes | the day to copy |
+| `target_days` | yes | list of days to overwrite |
+
+#### `vicare_extras.reset_schedule_day`
+
+Resets one day to the device's default.
+
+| Field | Required | Description |
+|---|---|---|
+| `schedule` | yes | see above |
+| `day` | yes | the day |
+
+#### `vicare_extras.reset_schedule`
+
+Resets the whole week to the device's default. Save it with `get_schedule`
+first.
+
+| Field | Required | Description |
+|---|---|---|
+| `schedule` | yes | see above |
+
+#### `vicare_extras.get_schedule`
+
+Returns the schedule as the action's response.
+
+| Field | Required | Description |
+|---|---|---|
+| `schedule` | yes | see above |
+
+The response:
+
+| Key | Content |
+|---|---|
+| `feature` | the API feature, e.g. `heating.dhw.schedule` |
+| `active` | whether the schedule is active |
+| `entries` | the slots per day, each with `start`, `end`, `mode` and `position` |
+| `summary` | each day as text, e.g. `05:30–06:30, 17:00–22:00 (comfort)`, `–` without slots |
+| `modes` | the allowed modes |
+| `default_mode` | the mode outside the slots |
+| `max_entries_per_day` | the most slots a day may have |
+| `resolution_minutes` | times must be in steps of this many minutes |
+
+## Examples
+
+The entity IDs depend on your device's name; replace them with yours.
+
+### Notification on a malfunction or low pressure
+
+```yaml
+automation:
+  - alias: "Heating needs attention"
+    triggers:
+      - trigger: state
+        entity_id:
+          - binary_sensor.vitodens_200_malfunction
+          - binary_sensor.vitodens_200_system_pressure_outside_normal_range
+        to: "on"
+        for: "00:10:00"
+    actions:
+      - action: notify.notify
+        data:
+          title: "Heating"
+          message: "{{ trigger.to_state.name }}: please check the boiler."
+```
+
+### Holiday program from an all-day calendar event
+
+Schedules the program the day before an all-day event with "holiday" in its
+title starts. The calendar's end is exclusive, so the last day is one day
+earlier.
+
+```yaml
+automation:
+  - alias: "Holiday program from the calendar"
+    triggers:
+      - trigger: calendar
+        event: start
+        offset: "-12:00:00"
+        entity_id: calendar.family
+    conditions:
+      - condition: template
+        value_template: "{{ 'holiday' in trigger.calendar_event.summary | lower }}"
+    actions:
+      - action: vicare_extras.set_holiday
+        data:
+          program: holiday
+          start: "{{ trigger.calendar_event.start[:10] }}"
+          end: >-
+            {{ (strptime(trigger.calendar_event.end[:10], '%Y-%m-%d')
+                - timedelta(days=1)).strftime('%Y-%m-%d') }}
+```
+
+### Weekend hot water plan, with the old one saved
+
+```yaml
+script:
+  hot_water_weekend:
+    alias: "Hot water: weekend plan"
+    sequence:
+      - action: vicare_extras.get_schedule
+        data:
+          schedule: dhw
+        response_variable: saved
+      - action: persistent_notification.create
+        data:
+          title: "Hot water schedule before the change"
+          message: "{{ saved.summary.items() | map('join', ': ') | join(', ') }}"
+      - action: vicare_extras.set_schedule_day
+        data:
+          schedule: dhw
+          days: [sat, sun]
+          entries:
+            - start: "07:00"
+              end: "10:00"
+            - start: "18:00"
+              end: "21:00"
+```
 
 ## Values that moved into the core integration
 
@@ -414,8 +658,21 @@ custom repository instead:
    `https://github.com/skornehl/ha-vicare-extras`, type Integration
 2. Install **ViCare Extras**, restart Home Assistant
 3. Settings -> Devices & services -> Add integration -> **ViCare Extras**
+4. Optionally enter the calorific value of your gas (*Brennwert*, kWh/m³,
+   from your gas bill) to get gas energy in kWh. You can add it later in the
+   options; read [Gas energy](#gas-energy-since-v04) before changing it.
 
 Requires the core ViCare integration to be set up.
+
+### Options
+
+Settings -> Devices & services -> ViCare Extras -> Configure:
+
+| Option | Default | What it does |
+|---|---|---|
+| Calorific value | empty | gas energy sensors in kWh, see [Gas energy](#gas-energy-since-v04) |
+| Allow raw API commands | off (on for installations from before 1.0.0) | allows `execute_command`, see [Write](#write-since-v02) |
+| Import daily electricity into long-term statistics | off | see [Daily electricity in the long-term statistics](#daily-electricity-in-the-long-term-statistics-opt-in) |
 
 ## Removal
 

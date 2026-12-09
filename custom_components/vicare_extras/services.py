@@ -10,10 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
-from types import SimpleNamespace
 from typing import Any
-
-import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import config_validation as cv, device_registry as dr
@@ -21,7 +18,9 @@ from homeassistant.helpers.service import async_register_admin_service
 
 from .commands import async_execute, validation_error
 from .const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
-from .schedules import async_register_schedule_services
+from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
+from .schedules import Features, ServiceHelpers, async_register_schedule_services
+from .schema import vol
 
 HOLIDAY_PROGRAMS = {
     "holiday": "heating.operating.programs.holiday",
@@ -57,9 +56,9 @@ SCHEMA_EXECUTE = vol.Schema(
 )
 
 
-def coordinator(hass: HomeAssistant) -> Any:
+def coordinator(hass: HomeAssistant) -> ViCareExtrasCoordinator:
     """Return the coordinator of the loaded ViCare Extras entry."""
-    entries = [
+    entries: list[ViCareExtrasConfigEntry] = [
         e for e in hass.config_entries.async_loaded_entries(DOMAIN) if hasattr(e, "runtime_data")
     ]
     if not entries:
@@ -69,8 +68,8 @@ def coordinator(hass: HomeAssistant) -> Any:
 
 def resolve_device(
     hass: HomeAssistant,
-    coord: Any,
-    supports: Callable[[dict[str, dict[str, Any]]], bool],
+    coord: ViCareExtrasCoordinator,
+    supports: Callable[[Features], bool],
     label: str,
     device_id: str | None,
 ) -> str:
@@ -99,7 +98,7 @@ def resolve_device(
     return matches[0]
 
 
-def _feature_resolver(feature: str) -> Callable[[dict[str, dict[str, Any]]], bool]:
+def _feature_resolver(feature: str) -> Callable[[Features], bool]:
     return lambda features: feature in features
 
 
@@ -108,8 +107,8 @@ async def _run(
     call: ServiceCall,
     feature: str,
     command: str,
-    params: dict,
-    optimistic: dict | None = None,
+    params: dict[str, Any],
+    optimistic: dict[str, Any] | None = None,
 ) -> None:
     coord = coordinator(hass)
     ident = resolve_device(hass, coord, _feature_resolver(feature), feature, call.data.get("device_id"))
@@ -183,5 +182,5 @@ def async_register_services(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "cancel_holiday", cancel_holiday, SCHEMA_CANCEL)
     async_register_admin_service(hass, DOMAIN, "execute_command", execute_command, SCHEMA_EXECUTE)
     async_register_schedule_services(
-        hass, SimpleNamespace(coordinator=coordinator, resolve_device=resolve_device)
+        hass, ServiceHelpers(coordinator=coordinator, resolve_device=resolve_device)
     )
