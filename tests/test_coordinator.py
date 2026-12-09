@@ -27,6 +27,8 @@ def _coordinator() -> ViCareExtrasCoordinator:
     """Only the state _settle and the listener sync use - no hass needed."""
     coordinator = ViCareExtrasCoordinator.__new__(ViCareExtrasCoordinator)
     coordinator._stale_logged = set()
+    coordinator._read_stale = {}
+    coordinator._read_current = set()
     coordinator._core_listeners = {}
     return coordinator
 
@@ -146,10 +148,9 @@ async def test_unavailable_and_back_are_logged_once_at_info(caplog) -> None:
     coordinator = _coordinator()
     core = FakeCoreCoordinator()
     with caplog.at_level(logging.INFO, logger="custom_components.vicare_extras.coordinator"):
-        for _ in range(2):
-            coordinator._settle(_snap(timedelta(hours=1)), core, None, False)
-        for _ in range(2):
-            coordinator._settle(_snap(timedelta(seconds=10)), core, None, False)
+        for age in (timedelta(hours=1), timedelta(hours=1), timedelta(seconds=10), timedelta(seconds=10)):
+            coordinator._settle(_snap(age), core, None, False)
+            coordinator._log_availability()
     messages = [(r.levelno, r.getMessage()) for r in caplog.records]
     assert [level for level, _ in messages] == [logging.INFO, logging.INFO]
     assert "No current ViCare data for gw_dev" in messages[0][1]

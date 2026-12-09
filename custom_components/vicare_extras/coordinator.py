@@ -244,6 +244,11 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self._hold_until = 0.0
         self._core_listeners: dict[int, tuple[CoreCoordinator, Callable[[], None]]] = {}
         self._stale_logged: set[str] = set()
+        # What the running refresh read: devices without current data (with
+        # their last fetch) and devices with current data. Logged only once
+        # the refresh succeeded, see _log_availability.
+        self._read_stale: dict[str, datetime | None] = {}
+        self._read_current: set[str] = set()
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
         self._arrays_unsaved = False
@@ -327,9 +332,9 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         limit = max_age(core)
         if snap.features:
             if is_stale(snap.cache_time, limit):
-                self._log_stale(snap.identifier, snap.cache_time)
+                self._read_stale[snap.identifier] = snap.cache_time
                 return ExtrasDevice(snap.identifier, snap.model, {}, snap.cache_time)
-            self._log_current(snap.identifier)
+            self._read_current.add(snap.identifier)
             return snap
         if previous is None:
             return snap
@@ -345,31 +350,37 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             return previous
         # Core fetch failed or nothing arrived for too long: unavailable, but
         # keep the last fetch time for the "API data from" sensor.
-        self._log_stale(snap.identifier, previous.cache_time)
+        self._read_stale[snap.identifier] = previous.cache_time
         return ExtrasDevice(snap.identifier, snap.model, {}, previous.cache_time)
 
-    def _log_stale(self, identifier: str, cache_time: datetime | None) -> None:
-        """Log once that a device's entities went unavailable."""
-        if identifier not in self._stale_logged:
-            self._stale_logged.add(identifier)
-            _LOGGER.info(
-                "No current ViCare data for %s (last fetch %s), entities are unavailable "
-                "until the core ViCare integration fetches again",
-                identifier,
-                cache_time,
-            )
+    def _log_availability(self) -> None:
+        """Log once when a device's entities go unavailable and once when they are back.
 
-    def _log_current(self, identifier: str) -> None:
-        """Log once that a device's data is current again."""
-        if identifier in self._stale_logged:
+        Called after a successful refresh only, so the log matches what the
+        entities show.
+        """
+        for identifier, cache_time in self._read_stale.items():
+            if identifier not in self._stale_logged:
+                self._stale_logged.add(identifier)
+                _LOGGER.info(
+                    "No current ViCare data for %s (last fetch %s), entities are unavailable "
+                    "until the core ViCare integration fetches again",
+                    identifier,
+                    cache_time,
+                )
+        for identifier in sorted(self._read_current & self._stale_logged):
             self._stale_logged.discard(identifier)
             _LOGGER.info("ViCare data for %s is current again, entities are available", identifier)
+        self._read_stale.clear()
+        self._read_current.clear()
 
     async def _async_update_data(self) -> dict[str, ExtrasDevice]:
         entries = vicare_entries(self.hass)
         if not entries:
             raise UpdateFailed(translation_domain=DOMAIN, translation_key="vicare_not_loaded")
         holding = time.monotonic() < self._hold_until
+        self._read_stale.clear()
+        self._read_current.clear()
         old = self.data or {}
         data: dict[str, ExtrasDevice] = {}
         core: dict[str, CoreDevice] = {}
@@ -400,6 +411,7 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
                 translation_placeholders={"error": str(err)},
             ) from err
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_INTERNALS)
+        self._log_availability()
         for snap in data.values():
             if snap.features:
                 snap.array_status = self.arrays.update(snap.identifier, snap.features)

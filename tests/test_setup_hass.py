@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+import logging
 from types import SimpleNamespace
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -49,6 +51,32 @@ async def test_changed_core_internals_raise_a_repair(extras_hass) -> None:
     assert await hass.config_entries.async_reload(entry.entry_id)
     assert entry.state is ConfigEntryState.LOADED
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_INTERNALS) is None
+
+
+async def test_back_is_logged_only_after_a_refresh_that_succeeded(extras_hass, caplog) -> None:
+    hass = extras_hass
+    entry, dev, _, _ = await _setup(hass, {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+    vicare = hass.config_entries.async_entries(VICARE_DOMAIN)[0]
+    back = "ViCare data for 7633_dev_1 is current again"
+    with caplog.at_level(logging.INFO, logger="custom_components.vicare_extras.coordinator"):
+        dev.api.service._cacheTime = datetime.now() - timedelta(hours=1)
+        await coordinator.async_refresh()
+        assert "No current ViCare data for 7633_dev_1" in caplog.text
+
+        # Current again, but a second device breaks the refresh: nothing is back yet.
+        dev.api.service._cacheTime = datetime.now()
+        vicare.runtime_data = SimpleNamespace(devices=[dev, SimpleNamespace()])
+        await coordinator.async_refresh()
+        assert not coordinator.last_update_success
+        assert back not in caplog.text
+
+        vicare.runtime_data = SimpleNamespace(devices=[dev])
+        await coordinator.async_refresh()
+        assert coordinator.last_update_success
+        assert caplog.text.count(back) == 1
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_migration_keeps_raw_commands_of_old_installations(extras_hass) -> None:
