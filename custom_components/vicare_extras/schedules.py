@@ -9,17 +9,22 @@ commands.py before anything is sent.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import copy
+from dataclasses import dataclass
 import re
 from typing import Any
-
-import voluptuous as vol
 
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.helpers import config_validation as cv
 
 from .commands import DAYS, async_execute, validation_error
 from .const import DOMAIN
+from .coordinator import ViCareExtrasCoordinator
+from .schema import vol
+
+# Feature name -> feature payload of one device.
+type Features = dict[str, dict[str, Any]]
 
 # A slot may end at 24:00 but never start there.
 _START = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -27,7 +32,7 @@ _END = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$|^24:00$")
 _CIRCUIT_SCHEDULE = re.compile(r"heating\.circuits\.(\d+)\.heating\.schedule")
 
 
-def heating_schedules(features: dict[str, dict[str, Any]]) -> list[tuple[int, str]]:
+def heating_schedules(features: Features) -> list[tuple[int, str]]:
     """Return (circuit, feature) of all enabled heating schedules, lowest first."""
     found = []
     for name, feat in features.items():
@@ -37,7 +42,7 @@ def heating_schedules(features: dict[str, dict[str, Any]]) -> list[tuple[int, st
     return sorted(found)
 
 
-def schedule_feature(key: str, features: dict[str, dict[str, Any]] | None = None) -> str | None:
+def schedule_feature(key: str, features: Features | None = None) -> str | None:
     """Map a service-level schedule key to its feature name.
 
     `heating` without a circuit means the lowest circuit with an enabled
@@ -138,14 +143,26 @@ def format_day(entries: list[dict[str, Any]]) -> str:
     return ", ".join(parts)
 
 
-def async_register_schedule_services(hass: HomeAssistant, helpers: Any) -> None:
-    """Register schedule services. `helpers` provides coordinator/resolve_device."""
+@dataclass(frozen=True)
+class ServiceHelpers:
+    """The device lookup of services.py, which imports this module."""
 
-    def _resolve(call: ServiceCall) -> tuple[Any, str, str, dict[str, Any]]:
+    coordinator: Callable[[HomeAssistant], ViCareExtrasCoordinator]
+    resolve_device: Callable[
+        [HomeAssistant, ViCareExtrasCoordinator, Callable[[Features], bool], str, str | None], str
+    ]
+
+
+def async_register_schedule_services(hass: HomeAssistant, helpers: ServiceHelpers) -> None:
+    """Register the schedule services."""
+
+    def _resolve(
+        call: ServiceCall,
+    ) -> tuple[ViCareExtrasCoordinator, str, str, dict[str, Any]]:
         key = call.data["schedule"]
         coordinator = helpers.coordinator(hass)
 
-        def supports(features: dict[str, dict[str, Any]]) -> bool:
+        def supports(features: Features) -> bool:
             feature = schedule_feature(key, features)
             return feature is not None and feature in features
 
@@ -158,7 +175,12 @@ def async_register_schedule_services(hass: HomeAssistant, helpers: Any) -> None:
             raise validation_error("no_schedule", schedule=key)
         return coordinator, ident, feature, fdata
 
-    async def _send_week(coordinator, ident, feature, week) -> None:
+    async def _send_week(
+        coordinator: ViCareExtrasCoordinator,
+        ident: str,
+        feature: str,
+        week: dict[str, list[dict[str, Any]]],
+    ) -> None:
         await async_execute(
             hass, coordinator, ident, feature, "setSchedule", {"newSchedule": week}, {"entries": week}
         )
@@ -192,7 +214,7 @@ def async_register_schedule_services(hass: HomeAssistant, helpers: Any) -> None:
         _, _, feature, fdata = _resolve(call)
         c = _constraints(fdata)
         week = _current_week(fdata)
-        return {
+        response: dict[str, Any] = {
             "feature": feature,
             "active": ((fdata.get("properties") or {}).get("active") or {}).get("value"),
             "modes": c.get("modes"),
@@ -202,6 +224,7 @@ def async_register_schedule_services(hass: HomeAssistant, helpers: Any) -> None:
             "entries": week,
             "summary": {d: format_day(week[d]) for d in DAYS},
         }
+        return response
 
     # Normal user actions, like the entities; only execute_command is admin-only.
     hass.services.async_register(DOMAIN, "set_schedule_day", set_schedule_day, SCHEMA_SET_DAY)

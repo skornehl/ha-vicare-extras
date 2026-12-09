@@ -22,6 +22,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
 from .const import DOMAIN, is_excluded
+from .coordinator import CoreDevice, ViCareExtrasCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -184,7 +185,7 @@ HOLD_AFTER_WRITE = CONFIRM_DELAY + 60
 
 async def async_execute(
     hass: HomeAssistant,
-    coordinator: Any,
+    coordinator: ViCareExtrasCoordinator,
     identifier: str,
     feature_name: str,
     command: str,
@@ -230,12 +231,16 @@ async def async_execute(
 
 
 def schedule_confirmation(
-    hass: HomeAssistant, coordinator: Any, core: Any, identifier: str, feature_name: str
+    hass: HomeAssistant,
+    coordinator: ViCareExtrasCoordinator,
+    core: CoreDevice,
+    identifier: str,
+    feature_name: str,
 ) -> None:
     """One delayed refresh per core coordinator (gateway), however many writes."""
     core_coordinator = getattr(core, "coordinator", None)
     key = id(core_coordinator) if core_coordinator is not None else identifier
-    tasks: dict[Any, asyncio.Task[None]] = coordinator.confirm_tasks
+    tasks = coordinator.confirm_tasks
     pending = tasks.get(key)
     if pending is not None and not pending.done():
         pending.cancel()  # several writes in a row -> one confirmation

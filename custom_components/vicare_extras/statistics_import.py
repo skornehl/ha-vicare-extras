@@ -43,8 +43,8 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import ExtrasDevice
-from .descriptions import period_anchor, prop
-from .power_check import OK
+from .descriptions import prop
+from .power_check import OK, period_anchor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -224,7 +224,8 @@ class ElectricityStatistics:
         # Only data of the fetch day: right after midnight, or when the
         # feature has not been updated for a while, the array may already
         # have moved on while its timestamp still names the day before.
-        if period_anchor(feature) != fetch_date(device.cache_time):
+        anchor = period_anchor(feature)
+        if anchor is None or anchor != fetch_date(device.cache_time):
             return
         sid = statistic_id(identifier, circuit)
         window = tuple(days)
@@ -232,7 +233,7 @@ class ElectricityStatistics:
         if written and written[0] == window and time_monotonic() - written[1] < RETRY_SECONDS:
             return  # nothing changed, no database query
         stored = await self._async_stored(sid)
-        days = fill_gaps(days, stored, period_anchor(feature) - timedelta(days=1))
+        days = fill_gaps(days, stored, anchor - timedelta(days=1))
         base = base_sum(stored, days[0][0])
         metadata = StatisticMetaData(
             mean_type=StatisticMeanType.NONE,

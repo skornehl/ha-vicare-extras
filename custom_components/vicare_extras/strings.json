@@ -183,6 +183,15 @@
     },
     "hygiene_multiple_weekdays": {
       "message": "The legionella protection runs on several weekdays ({weekdays}). Changing only the time would make it daily, so please choose daily or one weekday first, or change it in the ViCare app."
+    },
+    "no_data_yet": {
+      "message": "The ViCare integration has not fetched any data yet."
+    },
+    "vicare_not_loaded": {
+      "message": "The ViCare integration is not loaded."
+    },
+    "core_internals_changed": {
+      "message": "ViCare Extras cannot read the ViCare integration, its internal structure changed: {error}"
     }
   },
   "services": {

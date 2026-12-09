@@ -75,6 +75,14 @@ class CoreInternalsChanged(Exception):
     """The core vicare integration no longer looks like we expect."""
 
 
+# Objects of the core vicare integration (its ViCareDevice and coordinator)
+# and of PyViCare. Their shape changes between versions, so they are read
+# defensively (getattr, hasattr, AttributeError -> CoreInternalsChanged)
+# and not typed further.
+type CoreDevice = Any
+type CoreCoordinator = Any
+
+
 def vicare_entries(hass: HomeAssistant) -> list[ConfigEntry]:
     """Return all loaded core ViCare config entries."""
     return [
@@ -93,16 +101,16 @@ def all_vicare_entries_loaded(hass: HomeAssistant) -> bool:
     )
 
 
-def _core_devices(entry: ConfigEntry) -> list[Any]:
+def _core_devices(entry: ConfigEntry) -> list[CoreDevice]:
     try:
         return list(entry.runtime_data.devices)
     except (AttributeError, TypeError) as err:
         raise CoreInternalsChanged(f"runtime_data.devices: {err}") from err
 
 
-def _device_identifier(dev: Any) -> str:
+def _device_identifier(dev: CoreDevice) -> str:
     """Mirror the core integration's device identifier (vicare/entity.py)."""
-    gateway_serial = dev.config.getConfig().serial
+    gateway_serial: str = dev.config.getConfig().serial
     if not hasattr(dev, "serial"):
         # ViCare up to HA 2024.6 (still used by old manually installed copies,
         # issue #1) had no per-device serial and identified the device by the
@@ -113,7 +121,7 @@ def _device_identifier(dev: Any) -> str:
     return f"{gateway_serial}_{dev.config.getId()}"
 
 
-def _read_device(dev: Any) -> ExtrasDevice:
+def _read_device(dev: CoreDevice) -> ExtrasDevice:
     try:
         api = dev.api
         service = api.service
@@ -164,7 +172,7 @@ def _read_device(dev: Any) -> ExtrasDevice:
     return snapshot
 
 
-def max_age(core_coordinator: Any) -> timedelta:
+def max_age(core_coordinator: CoreCoordinator | None) -> timedelta:
     """How old the core's data may get before it counts as stale."""
     interval = getattr(core_coordinator, "update_interval", None)
     if not isinstance(interval, timedelta):
@@ -215,9 +223,9 @@ def shape_of(data: dict[str, ExtrasDevice]) -> int:
 class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
     """Reads the in-memory PyViCare cache of the core integration."""
 
-    config_entry: ConfigEntry
+    config_entry: ViCareExtrasConfigEntry
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+    def __init__(self, hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> None:
         super().__init__(
             hass,
             _LOGGER,
@@ -226,15 +234,15 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             update_interval=SCAN_INTERVAL,
         )
         # identifier -> core ViCareDevice (has .api for writes, .coordinator)
-        self.core_devices: dict[str, Any] = {}
+        self.core_devices: dict[str, CoreDevice] = {}
         # (platform, description key) of the loaded vicare, see core_overlap.py
         self.core_keys: CoreKeys = frozenset()
         self.shape: int | None = None
         # pending confirmation refresh per core coordinator, see commands.py
-        self.confirm_tasks: dict[Any, asyncio.Task[None]] = {}
+        self.confirm_tasks: dict[int | str, asyncio.Task[None]] = {}
         self._overlap: dict[str, Overlap] = {}
         self._hold_until = 0.0
-        self._core_listeners: dict[int, tuple[Any, Callable[[], None]]] = {}
+        self._core_listeners: dict[int, tuple[CoreCoordinator, Callable[[], None]]] = {}
         self._stale_logged: set[str] = set()
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
@@ -275,7 +283,7 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         )
 
     @callback
-    def _sync_core_listeners(self, core_coordinators: list[Any]) -> None:
+    def _sync_core_listeners(self, core_coordinators: list[CoreCoordinator | None]) -> None:
         current = {
             id(c): c
             for c in core_coordinators
@@ -306,7 +314,11 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
 
     # ------------------------------------------------------------ update
     def _settle(
-        self, snap: ExtrasDevice, core: Any, previous: ExtrasDevice | None, holding: bool
+        self,
+        snap: ExtrasDevice,
+        core: CoreCoordinator | None,
+        previous: ExtrasDevice | None,
+        holding: bool,
     ) -> ExtrasDevice:
         """Decide what to show for a freshly read snapshot.
 
@@ -317,7 +329,7 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             if is_stale(snap.cache_time, limit):
                 self._log_stale(snap.identifier, snap.cache_time)
                 return ExtrasDevice(snap.identifier, snap.model, {}, snap.cache_time)
-            self._stale_logged.discard(snap.identifier)
+            self._log_current(snap.identifier)
             return snap
         if previous is None:
             return snap
@@ -337,23 +349,30 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         return ExtrasDevice(snap.identifier, snap.model, {}, previous.cache_time)
 
     def _log_stale(self, identifier: str, cache_time: datetime | None) -> None:
+        """Log once that a device's entities went unavailable."""
         if identifier not in self._stale_logged:
             self._stale_logged.add(identifier)
-            _LOGGER.warning(
+            _LOGGER.info(
                 "No current ViCare data for %s (last fetch %s), entities are unavailable "
                 "until the core ViCare integration fetches again",
                 identifier,
                 cache_time,
             )
 
+    def _log_current(self, identifier: str) -> None:
+        """Log once that a device's data is current again."""
+        if identifier in self._stale_logged:
+            self._stale_logged.discard(identifier)
+            _LOGGER.info("ViCare data for %s is current again, entities are available", identifier)
+
     async def _async_update_data(self) -> dict[str, ExtrasDevice]:
         entries = vicare_entries(self.hass)
         if not entries:
-            raise UpdateFailed("ViCare integration is not loaded")
+            raise UpdateFailed(translation_domain=DOMAIN, translation_key="vicare_not_loaded")
         holding = time.monotonic() < self._hold_until
         old = self.data or {}
         data: dict[str, ExtrasDevice] = {}
-        core: dict[str, Any] = {}
+        core: dict[str, CoreDevice] = {}
         try:
             for vicare in entries:
                 for dev in _core_devices(vicare):
@@ -375,7 +394,11 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
                 translation_key=ISSUE_INTERNALS,
                 translation_placeholders={"error": str(err)},
             )
-            raise UpdateFailed(f"Core vicare internals changed: {err}") from err
+            raise UpdateFailed(
+                translation_domain=DOMAIN,
+                translation_key=ISSUE_INTERNALS,
+                translation_placeholders={"error": str(err)},
+            ) from err
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_INTERNALS)
         for snap in data.values():
             if snap.features:

@@ -73,7 +73,7 @@ def is_daily(weekdays: list[str]) -> bool:
 class HygieneEntity(ViCareExtrasBaseEntity):
     """Base for writable hygiene entities."""
 
-    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_category: EntityCategory | None = EntityCategory.CONFIG
     _feature_name: str
     _key: str
 
@@ -176,17 +176,21 @@ class HygieneTemperature(HygieneEntity, NumberEntity):
         cmd = (f.get("commands") or {}).get("setTemperature") or {}
         return ((cmd.get("params") or {}).get("targetTemperature") or {}).get("constraints") or {}
 
+    def _constraint(self, name: str, default: float) -> float:
+        value: float = self._constraints().get(name, default)
+        return value
+
     @property
     def native_min_value(self) -> float:
-        return self._constraints().get("min", 10)
+        return self._constraint("min", 10)
 
     @property
     def native_max_value(self) -> float:
-        return self._constraints().get("max", 85)
+        return self._constraint("max", 85)
 
     @property
     def native_step(self) -> float:
-        return self._constraints().get("stepping", 1)
+        return self._constraint("stepping", 1)
 
     @property
     def native_value(self) -> float | None:

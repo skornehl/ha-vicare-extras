@@ -15,8 +15,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
-
 from homeassistant.components.automation import automations_with_entity
 from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
 from homeassistant.components.script import scripts_with_entity
@@ -30,6 +28,7 @@ from .core_overlap import (
     format_moves,
     issue_moves,
 )
+from .schema import vol
 
 NONE = "-"
 
@@ -65,17 +64,17 @@ def async_apply_moves(
         if current == old:
             moved.append(old)
             continue
-        if current is None or registry.async_is_registered(old) or hass.states.get(old):
+        core = None if current is None else registry.async_get(current)
+        if core is None or registry.async_is_registered(old) or hass.states.get(old):
             skipped.append(move)
             continue
-        core = registry.async_get(current)
         changes: dict[str, Any] = {"new_entity_id": old}
         for setting in ("name", "icon", "area_id"):
             if move.get(setting) and getattr(core, setting) is None:
                 changes[setting] = move[setting]
         if move.get("labels"):
             changes["labels"] = set(core.labels) | set(move["labels"])
-        registry.async_update_entity(current, **changes)
+        registry.async_update_entity(core.entity_id, **changes)
         moved.append(old)
     return moved, skipped
 

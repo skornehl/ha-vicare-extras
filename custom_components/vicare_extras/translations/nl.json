@@ -183,6 +183,15 @@
     },
     "hygiene_multiple_weekdays": {
       "message": "De legionellabescherming loopt op meerdere weekdagen ({weekdays}). Alleen de tijd wijzigen zou hem dagelijks maken. Kies eerst dagelijks of één weekdag, of wijzig het in de ViCare-app."
+    },
+    "no_data_yet": {
+      "message": "De ViCare-integratie heeft nog geen gegevens opgehaald."
+    },
+    "vicare_not_loaded": {
+      "message": "De ViCare-integratie is niet geladen."
+    },
+    "core_internals_changed": {
+      "message": "ViCare Extras kan de ViCare-integratie niet lezen, de interne opbouw is gewijzigd: {error}"
     }
   },
   "services": {

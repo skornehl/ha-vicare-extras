@@ -183,6 +183,15 @@
     },
     "hygiene_multiple_weekdays": {
       "message": "Der Legionellenschutz läuft an mehreren Wochentagen ({weekdays}). Nur die Uhrzeit zu ändern würde ihn auf täglich umstellen. Bitte zuerst täglich oder einen Wochentag wählen oder in der ViCare-App ändern."
+    },
+    "no_data_yet": {
+      "message": "Die ViCare-Integration hat noch keine Daten abgerufen."
+    },
+    "vicare_not_loaded": {
+      "message": "Die ViCare-Integration ist nicht geladen."
+    },
+    "core_internals_changed": {
+      "message": "ViCare Extras kann die ViCare-Integration nicht lesen, ihr interner Aufbau hat sich geändert: {error}"
     }
   },
   "services": {

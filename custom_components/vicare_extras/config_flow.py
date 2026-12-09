@@ -4,10 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
-
 from homeassistant.config_entries import (
-    ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -27,6 +24,8 @@ from .const import (
     DOMAIN,
     VICARE_DOMAIN,
 )
+from .coordinator import ViCareExtrasConfigEntry
+from .schema import vol
 
 CALORIFIC_SELECTOR = NumberSelector(
     NumberSelectorConfig(
@@ -74,7 +73,7 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
 
     @staticmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+    def async_get_options_flow(config_entry: ViCareExtrasConfigEntry) -> OptionsFlow:
         return ViCareExtrasOptionsFlow()
 
 

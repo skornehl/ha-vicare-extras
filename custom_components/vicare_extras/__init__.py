@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -63,7 +62,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_migrate_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> bool:
     """Migrate older config entries."""
     if entry.version > 1:
         return False
@@ -85,7 +84,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     if not any(dev.features for dev in coordinator.data.values()):
         # Core integration loaded but has not fetched yet - entities are
         # created from the payload, so wait for it.
-        raise ConfigEntryNotReady("ViCare has not fetched any data yet")
+        raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="no_data_yet")
     entry.runtime_data = coordinator
     # Weiche: values the core already provides for a device are skipped.
     coordinator.core_keys = await async_core_keys(hass)
@@ -178,7 +177,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     return unloaded
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> None:
     """Clean up the repair issues and stored state when the integration is removed."""
     ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
