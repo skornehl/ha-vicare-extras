@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import logging
 import time
 from types import SimpleNamespace
 
+import pytest
+
 from custom_components.vicare_extras.coordinator import (
+    CoreInternalsChanged,
     ExtrasDevice,
     ViCareExtrasCoordinator,
+    _core_devices,
     _read_device,
     is_stale,
     max_age,
@@ -135,3 +140,80 @@ async def test_read_device_filters_gateway_payload() -> None:
     assert snap.model == "E3 Vitodens 200"
     assert list(snap.features) == ["a"]
     assert snap.cache_time == now
+
+
+async def test_unavailable_and_back_are_logged_once_at_info(caplog) -> None:
+    coordinator = _coordinator()
+    core = FakeCoreCoordinator()
+    with caplog.at_level(logging.INFO, logger="custom_components.vicare_extras.coordinator"):
+        for _ in range(2):
+            coordinator._settle(_snap(timedelta(hours=1)), core, None, False)
+        for _ in range(2):
+            coordinator._settle(_snap(timedelta(seconds=10)), core, None, False)
+    messages = [(r.levelno, r.getMessage()) for r in caplog.records]
+    assert [level for level, _ in messages] == [logging.INFO, logging.INFO]
+    assert "No current ViCare data for gw_dev" in messages[0][1]
+    assert messages[1][1] == "ViCare data for gw_dev is current again, entities are available"
+
+
+async def test_empty_first_snapshot_is_kept() -> None:
+    snap = _snap(None, False)
+    assert _coordinator()._settle(snap, FakeCoreCoordinator(), None, False) is snap
+
+
+async def test_read_device_of_old_cores_and_pyvicare() -> None:
+    """Up to HA 2024.6 no device serial; up to PyViCare 2.60 a name-mangled cache per device."""
+    service = SimpleNamespace(
+        _ViCareCachedService__cache={"data": [{**feature("a"), "deviceId": "0"}, {**feature("b"), "deviceId": "1"}]},
+        _ViCareCachedService__cacheTime=datetime(2026, 12, 9, 8, 0),
+    )
+    config = SimpleNamespace(
+        getConfig=lambda: SimpleNamespace(serial="7633"),
+        getModel=lambda: "Vitodens",
+        getId=lambda: "0",
+    )
+    snap = _read_device(SimpleNamespace(api=SimpleNamespace(service=service), config=config))
+    assert snap.identifier == "7633"
+    assert list(snap.features) == ["a"]
+    assert snap.cache_time == datetime(2026, 12, 9, 8, 0)
+
+
+async def test_read_device_without_device_serial_uses_the_device_id() -> None:
+    dev = _core_dev([feature("a")], None)
+    dev.serial = None
+    assert _read_device(dev).identifier == "7633_0"
+
+
+async def test_read_device_falls_back_when_extracting_fails() -> None:
+    dev = _core_dev([{**feature("a"), "deviceId": "0"}, {**feature("b"), "deviceId": "1"}], None)
+
+    def broken(data, accessor):
+        raise KeyError("data")
+
+    dev.api.service._extract_entities = broken
+    assert list(_read_device(dev).features) == ["a"]
+
+
+async def test_read_device_without_device_id_keeps_everything() -> None:
+    dev = _core_dev([feature("a"), feature("b")], None)
+    dev.api.accessor = None
+    del dev.config.getId
+    dev.serial = "dev-1"
+    assert list(_read_device(dev).features) == ["a", "b"]
+
+
+async def test_read_device_with_empty_cache() -> None:
+    dev = _core_dev([], None)
+    dev.api.service._cache = {}
+    snap = _read_device(dev)
+    assert snap.features == {}
+    assert snap.identifier == "7633_dev_1"
+
+
+async def test_changed_core_internals_are_reported() -> None:
+    with pytest.raises(CoreInternalsChanged):
+        _core_devices(SimpleNamespace(runtime_data=SimpleNamespace()))
+    dev = _core_dev([], None)
+    del dev.api
+    with pytest.raises(CoreInternalsChanged):
+        _read_device(dev)
