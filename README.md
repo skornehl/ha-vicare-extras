@@ -411,7 +411,7 @@ Replaces the time slots of one or more days.
 |---|---|---|
 | `schedule` | yes | see above |
 | `days` | yes | list of days |
-| `entries` | yes | list of slots, each with `start` and `end` (`HH:MM`; `end` may be `24:00`, `start` may not) and an optional `mode`. Without a mode the schedule's only mode or `normal` is used; a schedule with several modes and no `normal` needs one. An empty list clears the days. |
+| `entries` | yes | list of slots, each with `start` and `end` (`HH:MM`; `end` may be `24:00`, `start` may not) and an optional `mode`. Without a mode the schedule's only mode or `normal` is used; a schedule with several modes and no `normal` needs one. |
 
 #### `vicare_extras.copy_schedule_day`
 
