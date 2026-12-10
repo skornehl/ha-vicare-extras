@@ -194,7 +194,7 @@ def rolls_up(f: dict[str, Any] | None, finer: str, coarser: str) -> bool | None:
     if big[0] == 0 and not any(part):
         return None
     tolerance = max(TOLERANCE_KWH, 0.05 * count, abs(big[0]) * TOLERANCE_SHARE)
-    return abs(big[0] - sum(part)) <= tolerance
+    return bool(abs(big[0] - sum(part)) <= tolerance)
 
 
 @dataclass
