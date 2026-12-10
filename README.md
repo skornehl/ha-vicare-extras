@@ -307,8 +307,9 @@ Viessmann sometimes stops moving an array while its timestamp stays current
 - `inconsistent` also: the days of the running week do not add up to the
   week, or the months of the running year to the year, although they did
   on this device before (remembered per circuit). This catches a stuck week
-  or month array long before its period changes. If only one of the two
-  arrays changed in the last 24 hours, that one is trusted.
+  or month array long before its period changes. An array seen moving on
+  into the running period is trusted over the other; otherwise, if only one
+  of the two changed in the last 24 hours, that one is trusted.
 
 The diagnostics list the status of every array under `electricity_arrays`.
 

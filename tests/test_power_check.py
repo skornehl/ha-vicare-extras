@@ -508,3 +508,16 @@ def test_roll_up_ignores_zeros_and_short_arrays() -> None:
         timestamp="2026-07-16T10:00:00Z",
     )
     assert rolls_up(short, "month", "year") is None
+
+
+def test_a_day_array_that_moved_on_is_not_blocked_by_a_wrong_week() -> None:
+    """The week keeps changing but stays wrong; the day shifted correctly."""
+    check = ArrayCheck()
+    with _at(T0):
+        check.update("dev", _features(DEC_3))
+    arrays = DEC_4["heating"][1]
+    wrong_week = {**DEC_4, "heating": (DEC_4["heating"][0], {**arrays, "week": [50.0, *arrays["week"][1:]]})}
+    with _at(T0 + timedelta(days=1)):
+        status = check.update("dev", _features(wrong_week))
+    assert status[_day("heating")] == OK
+    assert status[("heating.power.consumption.heating", "week")] == INCONSISTENT
