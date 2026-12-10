@@ -56,6 +56,9 @@ Known to work:
 
 - Vitodens 200 (E3), gas condensing boiler: the device ViCare Extras is
   developed on
+- Vitodens 111 on a Vitoconnect Heatbox2 (OpenTherm, API model
+  `OT_Heating_System_69`), gas condensing boiler: values and
+  `execute_command`
 - Vitocal 250-A, heat pump: electricity history and COP
 
 Not supported:
@@ -688,6 +691,14 @@ Settings -> Devices & services -> ViCare Extras -> Configure:
   polling disabled); ViCare Extras only shows what the core fetched.
 - **"ViCare Extras cannot read the ViCare integration" repair:** a Home
   Assistant update changed the core internals; update ViCare Extras.
+- **"Old ViCare copy detected" repair, or only a gateway (for example a
+  Heatbox2) without values:** an old ViCare integration copied into
+  `custom_components/vicare` (Home Assistant 2024.6 or older) gives its
+  devices no serial, so a gateway and its boiler look like one device, and
+  ViCare Extras shows the one with the most data. Make a backup, remove the
+  folder `custom_components/vicare` and restart Home Assistant; the built-in
+  ViCare integration takes over the existing entry. Old Extras entities that
+  stay unavailable afterwards can be deleted.
 - **An action says several devices support it:** pass `device_id`.
 - **`execute_command` is switched off:** allow raw API commands in the options.
 - **Diagnostics:** Settings -> Devices & services -> ViCare Extras -> three
