@@ -521,3 +521,23 @@ def test_a_day_array_that_moved_on_is_not_blocked_by_a_wrong_week() -> None:
         status = check.update("dev", _features(wrong_week))
     assert status[_day("heating")] == OK
     assert status[("heating.power.consumption.heating", "week")] == INCONSISTENT
+
+
+def _month_year(ts: str, month: list[float], year: float) -> dict:
+    return {"heating": (ts, {"month": [*month, *[0] * (13 - len(month))], "year": [year, 0]})}
+
+
+def test_a_month_that_shifted_and_stopped_is_not_trusted() -> None:
+    """CodeRabbit on #40: OK lasts the whole month, the month may stop later."""
+    check = ArrayCheck()
+    month, year = ("heating.power.consumption.heating", "month"), ("heating.power.consumption.heating", "year")
+    with _at(T0):
+        check.update("dev", _features(_month_year("2026-11-30T12:00:00Z", [30, 20], 50)))
+    with _at(T0 + timedelta(days=1)):
+        assert check.update("dev", _features(_month_year("2026-12-01T12:00:00Z", [1, 30, 20], 51)))[month] == OK
+    with _at(T0 + timedelta(days=2)):
+        check.update("dev", _features(_month_year("2026-12-02T12:00:00Z", [2, 30, 20], 52)))
+    with _at(T0 + timedelta(days=4)):
+        status = check.update("dev", _features(_month_year("2026-12-04T12:00:00Z", [2, 30, 20], 60)))
+    assert status[month] == INCONSISTENT
+    assert status[year] == UNVERIFIED
