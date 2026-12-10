@@ -40,6 +40,10 @@
       "title": "ViCare Extras cannot read the ViCare integration",
       "description": "The internal structure of the core ViCare integration changed (probably after a Home Assistant update), so ViCare Extras cannot read its data any more. The core integration itself is unaffected. Please update ViCare Extras. Error: {error}"
     },
+    "old_vicare_copy": {
+      "title": "Old ViCare copy detected (devices have no serial)",
+      "description": "Several devices of a ViCare gateway have no serial, so ViCare Extras cannot tell them apart. This happens with an old ViCare integration copied into `custom_components/vicare` (Home Assistant 2024.6 or older). ViCare Extras shows the device with the most data and leaves out: {hidden}. Remove the folder `custom_components/vicare` and restart Home Assistant to use the built-in ViCare integration."
+    },
     "core_takeover": {
       "title": "ViCare Extras values moved into the ViCare integration",
       "fix_flow": {

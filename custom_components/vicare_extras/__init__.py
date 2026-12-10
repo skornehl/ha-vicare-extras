@@ -23,6 +23,7 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CONF_ALLOW_RAW_COMMANDS, CONF_IMPORT_ELECTRICITY, DOMAIN, VICARE_DOMAIN
 from .coordinator import (
     ISSUE_INTERNALS,
+    ISSUE_OLD_VICARE,
     ViCareExtrasConfigEntry,
     ViCareExtrasCoordinator,
     all_vicare_entries_loaded,
@@ -174,11 +175,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> None:
     """Clean up the repair issues and stored state when the integration is removed."""
     ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
     await arrays_store(hass, entry.entry_id).async_remove()
