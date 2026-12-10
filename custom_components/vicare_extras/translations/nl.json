@@ -40,6 +40,10 @@
       "title": "ViCare Extras kan de ViCare-integratie niet lezen",
       "description": "De interne opbouw van de ViCare-integratie is gewijzigd (waarschijnlijk door een update van Home Assistant), daardoor kan ViCare Extras de gegevens niet meer lezen. De ViCare-integratie zelf werkt gewoon. Werk ViCare Extras bij. Fout: {error}"
     },
+    "old_vicare_copy": {
+      "title": "Oude ViCare-kopie gevonden (apparaten zonder serienummer)",
+      "description": "Meerdere apparaten van een ViCare-gateway hebben geen serienummer, daardoor kan ViCare Extras ze niet uit elkaar houden. Dit gebeurt met een oude ViCare-integratie die naar `custom_components/vicare` is gekopieerd (Home Assistant 2024.6 of ouder). ViCare Extras toont het apparaat met de meeste gegevens en laat weg: {hidden}. Verwijder de map `custom_components/vicare` en herstart Home Assistant om de ingebouwde ViCare-integratie te gebruiken."
+    },
     "core_takeover": {
       "title": "Waarden van ViCare Extras zitten nu in de ViCare-integratie",
       "fix_flow": {

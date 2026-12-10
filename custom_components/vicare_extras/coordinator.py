@@ -38,12 +38,15 @@ from .const import (
     STALE_MIN,
     VICARE_DOMAIN,
 )
-from .core_overlap import NO_OVERLAP, CoreKeys, Overlap, device_overlap
+from .core_overlap import DOCUMENTATION_URL, NO_OVERLAP, CoreKeys, Overlap, device_overlap
 from .power_check import ArrayCheck
 
 _LOGGER = logging.getLogger(__name__)
 
 ISSUE_INTERNALS = "core_internals_changed"
+# Several devices share one identifier: an old ViCare copy without device
+# serials (issue #36), see _replaces.
+ISSUE_OLD_VICARE = "old_vicare_copy"
 
 # State of the electricity array check (power_check.py); saved at most this
 # often, and when Home Assistant stops.
@@ -119,6 +122,20 @@ def _device_identifier(dev: CoreDevice) -> str:
     if dev.serial is not None:
         return f"{gateway_serial}_{dev.serial.replace('-', '_')}"
     return f"{gateway_serial}_{dev.config.getId()}"
+
+
+def _replaces(snap: ExtrasDevice, kept: ExtrasDevice, previous: ExtrasDevice | None) -> bool:
+    """Return True if `snap` should replace `kept`, read before with the same identifier.
+
+    Without device serials (ViCare up to HA 2024.6) every device of a gateway
+    gets the gateway serial as identifier, for example a Heatbox2 gateway
+    without features and its boiler. The device with more features wins; on a
+    tie (both caches empty right after a write) the one shown before, so
+    writes keep going to the same device.
+    """
+    if len(snap.features) != len(kept.features):
+        return len(snap.features) > len(kept.features)
+    return previous is not None and snap.model == previous.model != kept.model
 
 
 def _read_device(dev: CoreDevice) -> ExtrasDevice:
@@ -249,6 +266,8 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         # the refresh succeeded, see _log_availability.
         self._read_stale: dict[str, datetime | None] = {}
         self._read_current: set[str] = set()
+        # identifiers already reported as shared by several devices
+        self._shared_logged: set[str] = set()
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
         self._arrays_unsaved = False
@@ -374,6 +393,41 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self._read_stale.clear()
         self._read_current.clear()
 
+    def _report_shared(self, hidden: dict[str, list[str]], data: dict[str, ExtrasDevice]) -> None:
+        """Warn once and raise a repair issue when devices share an identifier.
+
+        `hidden` maps the identifier to the models of the devices left out.
+        """
+        if not hidden:
+            self._shared_logged.clear()
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_OLD_VICARE)
+            return
+        new = sorted(hidden.keys() - self._shared_logged)
+        if not new:
+            return
+        self._shared_logged.update(new)
+        for identifier in new:
+            _LOGGER.warning(
+                "Several ViCare devices have the identifier %s, because the ViCare integration "
+                "gives them no serial (an old copy in custom_components/vicare?). Showing %s, "
+                "hiding %s. Remove custom_components/vicare and use the built-in ViCare integration",
+                identifier,
+                data[identifier].model,
+                ", ".join(hidden[identifier]),
+            )
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            ISSUE_OLD_VICARE,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_OLD_VICARE,
+            translation_placeholders={
+                "hidden": ", ".join(model for models in hidden.values() for model in models)
+            },
+            learn_more_url=f"{DOCUMENTATION_URL}#troubleshooting",
+        )
+
     async def _async_update_data(self) -> dict[str, ExtrasDevice]:
         entries = vicare_entries(self.hass)
         if not entries:
@@ -382,19 +436,20 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self._read_stale.clear()
         self._read_current.clear()
         old = self.data or {}
-        data: dict[str, ExtrasDevice] = {}
-        core: dict[str, CoreDevice] = {}
+        read: dict[str, tuple[ExtrasDevice, CoreDevice]] = {}
+        # identifier -> models of the devices left out, see _replaces
+        hidden: dict[str, list[str]] = {}
         try:
             for vicare in entries:
                 for dev in _core_devices(vicare):
                     snap = _read_device(dev)
-                    data[snap.identifier] = self._settle(
-                        snap,
-                        getattr(dev, "coordinator", None),
-                        old.get(snap.identifier),
-                        holding,
-                    )
-                    core[snap.identifier] = dev
+                    if (kept := read.get(snap.identifier)) is not None:
+                        if _replaces(snap, kept[0], old.get(snap.identifier)):
+                            read[snap.identifier], snap = (snap, dev), kept[0]
+                        # `snap` is now the device left out.
+                        hidden.setdefault(snap.identifier, []).append(snap.model)
+                        continue
+                    read[snap.identifier] = (snap, dev)
         except CoreInternalsChanged as err:
             ir.async_create_issue(
                 self.hass,
@@ -411,6 +466,13 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
                 translation_placeholders={"error": str(err)},
             ) from err
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_INTERNALS)
+        data: dict[str, ExtrasDevice] = {}
+        core: dict[str, CoreDevice] = {}
+        for identifier, (snap, dev) in read.items():
+            core_coordinator = getattr(dev, "coordinator", None)
+            data[identifier] = self._settle(snap, core_coordinator, old.get(identifier), holding)
+            core[identifier] = dev
+        self._report_shared(hidden, data)
         self._log_availability()
         for snap in data.values():
             if snap.features:

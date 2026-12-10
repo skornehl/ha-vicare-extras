@@ -15,6 +15,7 @@ from custom_components.vicare_extras.coordinator import (
     ViCareExtrasCoordinator,
     _core_devices,
     _read_device,
+    _replaces,
     is_stale,
     max_age,
     shape_of,
@@ -218,3 +219,15 @@ async def test_changed_core_internals_are_reported() -> None:
     del dev.api
     with pytest.raises(CoreInternalsChanged):
         _read_device(dev)
+
+
+async def test_devices_sharing_an_identifier_keep_the_one_with_more_features() -> None:
+    boiler = ExtrasDevice("7633", "OT Heating System 69", {"f": feature("f")})
+    gateway = ExtrasDevice("7633", "Heatbox2")
+    assert _replaces(boiler, gateway, None)
+    assert not _replaces(gateway, boiler, None)
+    # A tie (both caches empty after a write) keeps the device shown before.
+    empty_boiler = ExtrasDevice("7633", "OT Heating System 69")
+    assert not _replaces(empty_boiler, gateway, None)
+    assert _replaces(empty_boiler, gateway, boiler)
+    assert not _replaces(gateway, empty_boiler, boiler)

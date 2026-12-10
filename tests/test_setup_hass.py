@@ -5,6 +5,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 import logging
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -13,10 +16,10 @@ from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
 from custom_components.vicare_extras import async_remove_config_entry_device
 from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
-from custom_components.vicare_extras.coordinator import ISSUE_INTERNALS
+from custom_components.vicare_extras.coordinator import ISSUE_INTERNALS, ISSUE_OLD_VICARE
 
-from .common import feature, num
-from .test_init_hass import IDENT, _features, _setup, _uid
+from .common import FakeCoreCoordinator, feature, num
+from .test_init_hass import IDENT, _core_device, _features, _setup, _uid
 
 
 async def test_retry_while_vicare_is_not_loaded(extras_hass) -> None:
@@ -145,3 +148,80 @@ async def test_a_device_the_core_no_longer_reports(extras_hass) -> None:
     assert not await async_remove_config_entry_device(hass, entry, current)
     old = SimpleNamespace(identifiers={(VICARE_DOMAIN, "7633_dev_2")})
     assert await async_remove_config_entry_device(hass, entry, old)
+
+COORDINATOR_LOGGER = "custom_components.vicare_extras.coordinator"
+
+
+def _device(model: str, features: list[dict], serial: str | None = None) -> SimpleNamespace:
+    """A core device; without `serial` like the old ViCare copies (HA <= 2024.6)."""
+    dev = _core_device(features, FakeCoreCoordinator())
+    dev.config.getModel = lambda: model
+    if serial is None:
+        del dev.serial
+    else:
+        dev.serial = serial
+    return dev
+
+
+@pytest.mark.parametrize("gateway_first", [False, True])
+async def test_devices_without_serial_keep_the_boiler(extras_hass, caplog, gateway_first) -> None:
+    """Issue #36: a Heatbox2 gateway and its boiler share the gateway serial."""
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {})
+    boiler = _device("OT_Heating_System_69", _features())
+    gateway = _device("Heatbox2", [])
+    vicare = hass.config_entries.async_entries(VICARE_DOMAIN)[0]
+    vicare.runtime_data = SimpleNamespace(devices=[gateway, boiler] if gateway_first else [boiler, gateway])
+    created = Mock(wraps=ir.async_create_issue)
+    with (
+        patch.object(ir, "async_create_issue", created),
+        caplog.at_level(logging.WARNING, logger=COORDINATOR_LOGGER),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        coordinator = entry.runtime_data
+        assert list(coordinator.data) == ["7633"]
+        assert coordinator.data["7633"].model == "OT Heating System 69"
+        assert coordinator.data["7633"].features
+        assert coordinator.core_devices["7633"] is boiler
+
+        # Right after a write both caches are empty: writes still go to the boiler.
+        boiler.api.service._cache = {}
+        await coordinator.async_refresh()
+        assert coordinator.core_devices["7633"] is boiler
+        assert coordinator.data["7633"].features
+
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_OLD_VICARE)
+    assert issue is not None
+    assert issue.translation_placeholders == {"hidden": "Heatbox2"}
+    assert [c.args[2] for c in created.call_args_list].count(ISSUE_OLD_VICARE) == 1
+    warnings = [r.getMessage() for r in caplog.records if r.name == COORDINATOR_LOGGER]
+    assert len(warnings) == 1
+    assert "Showing OT Heating System 69, hiding Heatbox2" in warnings[0]
+
+    # Built-in ViCare integration: each device has its own identifier, the repair goes.
+    vicare.runtime_data = SimpleNamespace(
+        devices=[_device("Heatbox2", [], "gw-1"), _device("OT_Heating_System_69", _features(), "dev-1")]
+    )
+    await coordinator.async_refresh()
+    assert sorted(coordinator.data) == ["7633_dev_1", "7633_gw_1"]
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_OLD_VICARE) is None
+
+
+async def test_devices_with_serials_are_kept_apart(extras_hass, caplog) -> None:
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {})
+    boiler = _device("OT_Heating_System_69", _features(), "dev-1")
+    gateway = _device("Heatbox2", [], "gw-1")
+    hass.config_entries.async_entries(VICARE_DOMAIN)[0].runtime_data = SimpleNamespace(
+        devices=[boiler, gateway]
+    )
+    with caplog.at_level(logging.WARNING, logger=COORDINATOR_LOGGER):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+    assert coordinator.core_devices == {"7633_dev_1": boiler, "7633_gw_1": gateway}
+    assert coordinator.data["7633_dev_1"].features
+    assert coordinator.data["7633_gw_1"].features == {}
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_OLD_VICARE) is None
+    assert not [r for r in caplog.records if r.name == COORDINATOR_LOGGER]
+
+    assert await hass.config_entries.async_unload(entry.entry_id)
