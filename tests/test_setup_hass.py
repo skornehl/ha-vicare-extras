@@ -207,6 +207,28 @@ async def test_devices_without_serial_keep_the_boiler(extras_hass, caplog, gatew
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_OLD_VICARE) is None
 
 
+async def test_repair_follows_the_device_left_out(extras_hass) -> None:
+    """Both empty at first (another gateway has data), then the boiler gets data."""
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {})
+    other = _device("E3_Vitodens_200", _features(), "dev-1")
+    gateway = _device("Heatbox2", [])
+    boiler = _device("OT_Heating_System_69", [])
+    vicare = hass.config_entries.async_entries(VICARE_DOMAIN)[0]
+    vicare.runtime_data = SimpleNamespace(devices=[other, gateway, boiler])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    coordinator = entry.runtime_data
+    assert coordinator.core_devices["7633"] is gateway
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_OLD_VICARE)
+    assert issue.translation_placeholders == {"hidden": "OT Heating System 69"}
+
+    boiler.api.service._cache = {"data": _features()}
+    await coordinator.async_refresh()
+    assert coordinator.core_devices["7633"] is boiler
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_OLD_VICARE)
+    assert issue.translation_placeholders == {"hidden": "Heatbox2"}
+
+
 async def test_devices_with_serials_are_kept_apart(extras_hass, caplog) -> None:
     hass = extras_hass
     entry, _, _, _ = await _setup(hass, {})

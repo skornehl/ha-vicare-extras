@@ -224,10 +224,9 @@ async def test_changed_core_internals_are_reported() -> None:
 async def test_devices_sharing_an_identifier_keep_the_one_with_more_features() -> None:
     boiler = ExtrasDevice("7633", "OT Heating System 69", {"f": feature("f")})
     gateway = ExtrasDevice("7633", "Heatbox2")
-    assert _replaces(boiler, gateway, None)
-    assert not _replaces(gateway, boiler, None)
-    # A tie (both caches empty after a write) keeps the device shown before.
+    assert _replaces(boiler, gateway, False)
+    assert not _replaces(gateway, boiler, True)
+    # A tie (both caches empty after a write) keeps the core device bound before.
     empty_boiler = ExtrasDevice("7633", "OT Heating System 69")
-    assert not _replaces(empty_boiler, gateway, None)
-    assert _replaces(empty_boiler, gateway, boiler)
-    assert not _replaces(gateway, empty_boiler, boiler)
+    assert not _replaces(empty_boiler, gateway, False)
+    assert _replaces(empty_boiler, gateway, True)

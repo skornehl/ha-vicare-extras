@@ -124,18 +124,18 @@ def _device_identifier(dev: CoreDevice) -> str:
     return f"{gateway_serial}_{dev.config.getId()}"
 
 
-def _replaces(snap: ExtrasDevice, kept: ExtrasDevice, previous: ExtrasDevice | None) -> bool:
+def _replaces(snap: ExtrasDevice, kept: ExtrasDevice, bound_before: bool) -> bool:
     """Return True if `snap` should replace `kept`, read before with the same identifier.
 
     Without device serials (ViCare up to HA 2024.6) every device of a gateway
     gets the gateway serial as identifier, for example a Heatbox2 gateway
     without features and its boiler. The device with more features wins; on a
-    tie (both caches empty right after a write) the one shown before, so
-    writes keep going to the same device.
+    tie (both caches empty right after a write) the core device that had the
+    identifier before (`bound_before`), so writes keep going to it.
     """
     if len(snap.features) != len(kept.features):
         return len(snap.features) > len(kept.features)
-    return previous is not None and snap.model == previous.model != kept.model
+    return bound_before
 
 
 def _read_device(dev: CoreDevice) -> ExtrasDevice:
@@ -266,8 +266,10 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         # the refresh succeeded, see _log_availability.
         self._read_stale: dict[str, datetime | None] = {}
         self._read_current: set[str] = set()
-        # identifiers already reported as shared by several devices
+        # identifiers already reported as shared by several devices, and the
+        # devices left out as the repair issue lists them
         self._shared_logged: set[str] = set()
+        self._shared_hidden = ""
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
         self._arrays_unsaved = False
@@ -400,11 +402,10 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         """
         if not hidden:
             self._shared_logged.clear()
+            self._shared_hidden = ""
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_OLD_VICARE)
             return
         new = sorted(hidden.keys() - self._shared_logged)
-        if not new:
-            return
         self._shared_logged.update(new)
         for identifier in new:
             _LOGGER.warning(
@@ -415,6 +416,11 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
                 data[identifier].model,
                 ", ".join(hidden[identifier]),
             )
+        # Another device can win later, for example once the boiler has data.
+        shown = ", ".join(model for models in hidden.values() for model in models)
+        if shown == self._shared_hidden:
+            return
+        self._shared_hidden = shown
         ir.async_create_issue(
             self.hass,
             DOMAIN,
@@ -422,9 +428,7 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_OLD_VICARE,
-            translation_placeholders={
-                "hidden": ", ".join(model for models in hidden.values() for model in models)
-            },
+            translation_placeholders={"hidden": shown},
             learn_more_url=f"{DOCUMENTATION_URL}#troubleshooting",
         )
 
@@ -444,7 +448,8 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
                 for dev in _core_devices(vicare):
                     snap = _read_device(dev)
                     if (kept := read.get(snap.identifier)) is not None:
-                        if _replaces(snap, kept[0], old.get(snap.identifier)):
+                        bound_before = dev is self.core_devices.get(snap.identifier)
+                        if _replaces(snap, kept[0], bound_before):
                             read[snap.identifier], snap = (snap, dev), kept[0]
                         # `snap` is now the device left out.
                         hidden.setdefault(snap.identifier, []).append(snap.model)
