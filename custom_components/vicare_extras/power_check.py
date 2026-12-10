@@ -24,6 +24,16 @@ Two checks per array:
   index 0 had not passed them yet (all zeros in summer, a gas boiler's
   0.1 kWh every day); such an array is never called frozen.
 
+- Rolls up (seen on Dirk's device from 4 Dec): the days of the running
+  week add up to week[0], the months of the running year to year[0]. His
+  heating and total month arrays stopped while the year arrays went on
+  (10 Dec: Nov + Dec 365.4 kWh, year 432.2), which the shift check only
+  sees at the next month change. It only applies to an array pair that
+  rolled up before on this device (remembered per circuit: in PyViCare's
+  two-circuit Vitocal 250-A dump heating rolls up, hot water does not). An array whose index 0 changed in the
+  last 24 h, while the other one did not, is trusted; otherwise both are
+  distrusted.
+
 The statistics import is stricter than the sensors: it only writes a day
 array it has seen move on into the running day - changed at the period
 change, changed after it, or its closed days changed (the shift, or a
@@ -34,7 +44,7 @@ or a restart.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.util import dt as dt_util
@@ -57,6 +67,16 @@ UNTRUSTED = frozenset({FROZEN, INCONSISTENT})
 # each value to 0.1 kWh; healthy data matches exactly.
 TOLERANCE_KWH = 0.2
 TOLERANCE_SHARE = 0.01
+
+# (finer, coarser): the finer periods inside the running coarser one add up
+# to index 0 of the coarser array.
+ROLL_UPS = (("day", "week"), ("month", "year"))
+# An array whose index 0 changed this recently counts as live.
+LIVE_FOR = timedelta(hours=24)
+
+
+def _now() -> datetime:
+    return dt_util.utcnow()
 
 
 def period_anchor(f: dict[str, Any]) -> date | None:
@@ -157,6 +177,26 @@ def adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | None:
     return True if compared else None
 
 
+def rolls_up(f: dict[str, Any] | None, finer: str, coarser: str) -> bool | None:
+    """Whether the finer periods of the running coarser one add up to it.
+
+    None when it cannot be checked (arrays missing or too short, or nothing
+    but zeros to compare).
+    """
+    small, big = _array(f, finer), _array(f, coarser)
+    anchor = period_anchor(f) if f else None
+    if small is None or big is None or anchor is None:
+        return None
+    count = anchor.weekday() + 1 if finer == "day" else anchor.month
+    part = small[:count]
+    if len(part) < count or not all(_number(v) for v in part) or not _number(big[0]):
+        return None
+    if big[0] == 0 and not any(part):
+        return None
+    tolerance = max(TOLERANCE_KWH, 0.05 * count, abs(big[0]) * TOLERANCE_SHARE)
+    return abs(big[0] - sum(part)) <= tolerance
+
+
 @dataclass
 class _Seen:
     label: str  # period of index 0 at the last poll
@@ -164,6 +204,7 @@ class _Seen:
     moved: str | None = None  # period it was last seen moving on into
     waiting: bool = False  # the period changed, the array has not since
     frozen: bool = False  # ... and that proves it did not shift
+    changed_at: str | None = None  # UTC ISO time index 0 last changed
 
 
 class ArrayCheck:
@@ -194,6 +235,7 @@ class ArrayCheck:
                     moved=item.get("moved"),
                     waiting=bool(item.get("waiting", False)),
                     frozen=bool(item.get("frozen", False)),
+                    changed_at=item.get("changed_at") if isinstance(item.get("changed_at"), str) else None,
                 )
             except (KeyError, TypeError, ValueError):
                 continue
@@ -208,6 +250,7 @@ class ArrayCheck:
                     "moved": s.moved,
                     "waiting": s.waiting,
                     "frozen": s.frozen,
+                    "changed_at": s.changed_at,
                 }
                 for key, s in self._seen.items()
             },
@@ -241,7 +284,36 @@ class ArrayCheck:
                 for n in names:
                     if n in status:
                         status[n] = INCONSISTENT
+        self._roll_ups(identifier, features, status)
         return status
+
+    def _roll_ups(
+        self, identifier: str, features: dict[str, dict[str, Any]], status: dict[tuple[str, str], str]
+    ) -> None:
+        for finer, coarser in ROLL_UPS:
+            for circuit in CIRCUITS:
+                name = POWER_PREFIX + circuit
+                if any(status.get((name, p)) == FROZEN for p in (finer, coarser)):
+                    continue  # explains a mismatch, says nothing about the other
+                key = f"{identifier}|{name}|{finer}>{coarser}"
+                result = rolls_up(features.get(name), finer, coarser)
+                if result and key not in self._adds_up:
+                    self._adds_up.add(key)
+                    self.dirty = True
+                if result is not False or key not in self._adds_up:
+                    continue
+                live = {p: self._live(f"{identifier}|{name}|{p}") for p in (finer, coarser)}
+                for period, other in ((finer, coarser), (coarser, finer)):
+                    if (live[period] and not live[other]) or (name, period) not in status:
+                        continue
+                    status[(name, period)] = INCONSISTENT
+
+    def _live(self, key: str) -> bool:
+        seen = self._seen.get(key)
+        if seen is None or seen.changed_at is None:
+            return False
+        changed = dt_util.parse_datetime(seen.changed_at)
+        return changed is not None and _now() - changed < LIVE_FOR
 
     def _track(self, key: str, label: str, values: list[Any]) -> str:
         seen = self._seen.get(key)
@@ -249,6 +321,8 @@ class ArrayCheck:
             self._seen[key] = _Seen(label, list(values))
             self.dirty = True
             return UNVERIFIED
+        if values[0] != seen.values[0]:
+            seen.changed_at = _now().isoformat()
         if values != seen.values:
             # Moved on: changed at the period change, after a period change
             # that left it unchanged, or its closed periods changed. A change
