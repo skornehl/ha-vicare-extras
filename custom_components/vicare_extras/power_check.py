@@ -32,9 +32,9 @@ Two checks per array:
   rolled up before on this device (remembered per circuit: in PyViCare's
   two-circuit Vitocal 250-A dump heating rolls up, hot water does not). An array whose index 0 changed in the
   last 24 h, while the other one did not, is trusted; otherwise both are
-  distrusted. An array seen moving on into the running period (`ok`) is
-  trusted over one that was not, so a wrong week cannot block the import
-  of a day array that shifted correctly.
+  distrusted. A day array seen moving on into today (`ok`) is trusted over
+  the week, so a wrong week cannot block its import. A month that moved on
+  into this month is not: it may have stopped since.
 
 The statistics import is stricter than the sensors: it only writes a day
 array it has seen move on into the running day - changed at the period
@@ -304,8 +304,10 @@ class ArrayCheck:
                     self.dirty = True
                 if result is not False or key not in self._adds_up:
                     continue
+                # A day that moved on into today is current evidence; a month
+                # that moved on into this month may have stopped since.
                 ok = {p: status.get((name, p)) == OK for p in (finer, coarser)}
-                if ok[finer] == ok[coarser]:
+                if finer != "day" or ok[finer] == ok[coarser]:
                     live = {p: self._live(f"{identifier}|{name}|{p}") for p in (finer, coarser)}
                     trusted = {p: live[p] and not live[o] for p, o in ((finer, coarser), (coarser, finer))}
                 else:
