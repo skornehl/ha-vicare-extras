@@ -5,6 +5,7 @@
 [![Home Assistant 2026.1+](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-vicare-extras/validate.yml?branch=main&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-vicare-extras/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/skornehl/ha-vicare-extras?style=for-the-badge&color=9333EA)](LICENSE)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-yellow?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/skornehl)
 
 Home Assistant custom integration that exposes the Viessmann ViCare API
 features the core [`vicare`](https://www.home-assistant.io/integrations/vicare/)
@@ -711,3 +712,7 @@ unavailable; the core integration keeps working.
 This is also why it is not in the HACS default list. The values that fit
 the core integration move there step by step instead (see
 [Values that moved into the core integration](#values-that-moved-into-the-core-integration)).
+
+## Support
+
+If this saves you time, you can [buy me a coffee](https://buymeacoffee.com/skornehl).
