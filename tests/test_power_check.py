@@ -9,6 +9,9 @@ still the ones of 4 Dec while hot water had moved on. The ViCare app had
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
 from custom_components.vicare_extras.power_check import (
     FROZEN,
     INCONSISTENT,
@@ -16,6 +19,7 @@ from custom_components.vicare_extras.power_check import (
     UNVERIFIED,
     ArrayCheck,
     adds_up,
+    rolls_up,
 )
 
 from .common import feature, num
@@ -222,13 +226,23 @@ def test_array_that_does_not_move_on_is_frozen() -> None:
 
 
 def test_healthy_shift_at_midnight() -> None:
-    """3 Dec -> 4 Dec: the day arrays moved on, week/month/year did not have to."""
+    """3 Dec -> 4 Dec: the day arrays moved on, the week did not have to.
+
+    The heating and total month arrays had already stopped on 4 Dec: Nov +
+    Dec no longer add up to the year (365.4 vs 369.1 kWh), while they did on
+    3 Dec. Both changed since the last poll, so neither is trusted.
+    """
     check = ArrayCheck()
     check.update("dev", _features(DEC_3))
     status = check.update("dev", _features(DEC_4))
     assert len(status) == 12  # 3 circuits x day/week/month/year
-    for (_, period), value in status.items():
-        assert value == (OK if period == "day" else UNVERIFIED)
+    for (name, period), value in status.items():
+        if period == "day":
+            assert value == OK
+        elif period in ("month", "year") and not name.endswith("dhw"):
+            assert value == INCONSISTENT
+        else:
+            assert value == UNVERIFIED
 
 
 def test_frozen_until_it_moves_again() -> None:
@@ -332,7 +346,16 @@ def test_state_survives_a_restart() -> None:
     check = ArrayCheck()
     check.update("dev", _features(DEC_4))
     assert check.dirty
-    assert check.dump()["adds_up"] == ["dev|day", "dev|month", "dev|week"]
+    assert check.dump()["adds_up"] == [
+        "dev|day",
+        # Heating and total months stopped adding up to the year on 4 Dec.
+        "dev|heating.power.consumption.dhw|day>week",
+        "dev|heating.power.consumption.dhw|month>year",
+        "dev|heating.power.consumption.heating|day>week",
+        "dev|heating.power.consumption.total|day>week",
+        "dev|month",
+        "dev|week",
+    ]
     restored = ArrayCheck()
     restored.load(check.dump())
     status = restored.update("dev", _features(DEC_8))
@@ -398,3 +421,103 @@ def test_rounding_and_gaps_are_tolerated() -> None:
     }
     # 11.2 vs 11.1 is rounding; 99.0 has no heating value; index 3 is not in every array
     assert adds_up(_features(data), "day") is True
+
+
+# 10 Dec (Dirk's comment): heating and total still show the day, week and
+# month arrays of 4 Dec, only their year arrays go on. Hot water is live.
+DEC_10 = {
+    "heating": ("2026-12-10T14:27:11.987Z", {**DEC_4["heating"][1], "year": [432.2, 0]}),
+    "dhw": (
+        "2026-12-10T14:16:16.497Z",
+        {
+            "day": [2.7, 3.1, 4.5, 5.3, 3.1, 3.2, 3.6, 2.7],
+            "week": [15.6, 26.2, 33.3, 22.8, 27.7, 19.4],
+            "month": [36.3, 108.7, *ZEROS],
+            "year": [145, 0],
+        },
+    ),
+    "total": ("2026-12-10T14:27:11.987Z", {**DEC_4["total"][1], "year": [577.2, 0]}),
+}
+T0 = datetime(2026, 12, 3, 14, tzinfo=timezone.utc)
+
+
+def _at(when: datetime):
+    return patch("custom_components.vicare_extras.power_check._now", return_value=when)
+
+
+def _with_year(data: dict, circuit: str, year: float, ts: str) -> dict:
+    arrays = data[circuit][1]
+    return {**data, circuit: (ts, {**arrays, "year": [year, *arrays["year"][1:]]})}
+
+
+def test_roll_up_of_dirks_arrays() -> None:
+    """Days of the running week add up to week[0], months of the year to year[0]."""
+    for data in (DEC_3, DEC_10):
+        features = _features(data)
+        assert rolls_up(features["heating.power.consumption.dhw"], "day", "week")
+        assert rolls_up(features["heating.power.consumption.dhw"], "month", "year")
+    features = _features(DEC_3)
+    for circuit in ("heating", "total"):
+        assert rolls_up(features[f"heating.power.consumption.{circuit}"], "day", "week")
+        assert rolls_up(features[f"heating.power.consumption.{circuit}"], "month", "year")
+    features = _features(DEC_10)
+    for circuit in ("heating", "total"):
+        assert rolls_up(features[f"heating.power.consumption.{circuit}"], "day", "week") is False
+        assert rolls_up(features[f"heating.power.consumption.{circuit}"], "month", "year") is False
+
+
+def test_live_year_is_trusted_stuck_month_is_not() -> None:
+    check = ArrayCheck()
+    with _at(T0):
+        check.update("dev", _features(DEC_3))
+    with _at(T0 + timedelta(days=7)):
+        status = check.update("dev", _features(DEC_10))
+    month, year = ("heating.power.consumption.heating", "month"), ("heating.power.consumption.heating", "year")
+    # Both changed since 3 Dec: either could be the wrong one.
+    assert status[month] == status[year] == INCONSISTENT
+    # A day later only the year has moved.
+    later = _with_year(DEC_10, "heating", 440.0, "2026-12-11T14:00:00Z")
+    later = {**later, "total": ("2026-12-11T14:00:00Z", later["total"][1])}
+    with _at(T0 + timedelta(days=8, hours=1)):
+        status = check.update("dev", _features(later))
+    assert status[month] == INCONSISTENT
+    assert status[year] == UNVERIFIED
+    assert status[("heating.power.consumption.dhw", "month")] == UNVERIFIED
+    assert status[("heating.power.consumption.dhw", "day")] != INCONSISTENT
+
+
+def test_roll_up_only_after_it_rolled_up_before() -> None:
+    """Without a remembered roll-up a mismatch says nothing (Dirk on 1.4.2)."""
+    check = ArrayCheck()
+    status = check.update("dev", _features(DEC_10))
+    assert INCONSISTENT not in status.values()
+    assert "dev|heating.power.consumption.dhw|month>year" in check.dump()["adds_up"]
+    assert "dev|heating.power.consumption.heating|month>year" not in check.dump()["adds_up"]
+
+
+def test_roll_up_ignores_zeros_and_short_arrays() -> None:
+    zero = feature(
+        "heating.power.consumption.heating",
+        {"day": _arr([0] * 8), "week": _arr([0] * 5), "month": _arr([0] * 13), "year": _arr([0, 0])},
+        timestamp="2026-07-16T10:00:00Z",
+    )
+    assert rolls_up(zero, "day", "week") is None and rolls_up(zero, "month", "year") is None
+    short = feature(
+        "heating.power.consumption.heating",
+        {"month": _arr([1.0, 2.0]), "year": _arr([3.0, 0])},
+        timestamp="2026-07-16T10:00:00Z",
+    )
+    assert rolls_up(short, "month", "year") is None
+
+
+def test_a_day_array_that_moved_on_is_not_blocked_by_a_wrong_week() -> None:
+    """The week keeps changing but stays wrong; the day shifted correctly."""
+    check = ArrayCheck()
+    with _at(T0):
+        check.update("dev", _features(DEC_3))
+    arrays = DEC_4["heating"][1]
+    wrong_week = {**DEC_4, "heating": (DEC_4["heating"][0], {**arrays, "week": [50.0, *arrays["week"][1:]]})}
+    with _at(T0 + timedelta(days=1)):
+        status = check.update("dev", _features(wrong_week))
+    assert status[_day("heating")] == OK
+    assert status[("heating.power.consumption.heating", "week")] == INCONSISTENT
