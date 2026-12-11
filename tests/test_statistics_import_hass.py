@@ -52,8 +52,12 @@ def _device(*features: dict, status: str = OK) -> dict[str, ExtrasDevice]:
     return {"gw_dev": dev}
 
 
+# Before every fixture date, so the rows stay in the query whenever the tests run.
+QUERY_START = datetime(2026, 1, 1, tzinfo=dt_util.UTC)
+
+
 async def _rows(hass, sid: str) -> list[dict]:
-    start = dt_util.utcnow() - timedelta(days=400)
+    start = QUERY_START
     result = await get_instance(hass).async_add_executor_job(
         statistics_during_period, hass, start, None, {sid}, "hour", None, {"state", "sum"}
     )
