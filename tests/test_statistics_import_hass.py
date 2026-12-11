@@ -19,7 +19,14 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.coordinator import ExtrasDevice
-from custom_components.vicare_extras.power_check import FROZEN, INCONSISTENT, OK, UNVERIFIED
+from custom_components.vicare_extras.power_check import (
+    FROZEN,
+    IMPLAUSIBLE,
+    INCONSISTENT,
+    OK,
+    UNVERIFIED,
+    ArrayCheck,
+)
 from custom_components.vicare_extras.statistics_import import ElectricityStatistics, statistic_id
 
 from .common import feature
@@ -233,3 +240,26 @@ async def test_stored_days_stay_while_the_array_is_frozen(recorder_mock, hass) -
     # 8 Dec, same array, timestamp current: the coordinator calls it frozen
     await _run(hass, stats, _device(_power("total", days, "2026-12-08T09:00:00Z"), status=FROZEN))
     assert await _rows(hass, sid) == before
+
+
+async def test_closed_days_are_imported_while_today_is_implausible(recorder_mock, hass) -> None:
+    """Today's total is below heating + hot water; the closed days are still written."""
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    check = ArrayCheck()
+    yesterday, today = "2026-03-09T20:00:00Z", "2026-03-10T11:00:00Z"
+    closed = {"heating": [8.0, 9.0, 7.5], "dhw": [2.0, 2.5, 1.5], "total": [10.0, 11.5, 9.0]}
+    oldest = {"heating": 6.0, "dhw": 2.0, "total": 8.0}
+    # Yesterday: today's closed days one place further on.
+    check.update(
+        "gw_dev",
+        {f["feature"]: f for f in (_power(c, [*v, oldest[c]], yesterday) for c, v in closed.items())},
+    )
+    today_values = {"heating": 1.0, "dhw": 1.5, "total": 1.0}  # total without hot water
+    features = [_power(c, [today_values[c], *v], today) for c, v in closed.items()]
+    devices = _device(*features)
+    devices["gw_dev"].array_status = check.update("gw_dev", {f["feature"]: f for f in features})
+    assert devices["gw_dev"].array_status[("heating.power.consumption.total", "day[0]")] == IMPLAUSIBLE
+    await _run(hass, ElectricityStatistics(hass), devices)
+    for circuit, values in closed.items():
+        rows = await _rows(hass, statistic_id("gw_dev", circuit))
+        assert [r["state"] for r in rows] == values[::-1]

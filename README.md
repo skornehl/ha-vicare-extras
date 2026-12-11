@@ -312,6 +312,14 @@ Viessmann sometimes stops moving an array while its timestamp stays current
   changed in the last 24 hours, that one is trusted.
 
 The diagnostics list the status of every array under `electricity_arrays`.
+They also list the running period (index 0) on its own, as `day[0]`,
+`week[0]`, `month[0]` and `year[0]`: `implausible` when total is below
+heating + hot water (only on devices where the closed periods add up), or
+when today's heat produced ÷ electricity of heating or hot water is above 10
+once at least 5 kWh of heat were made (not on gas boilers). It is `ok` again
+as soon as both fit. ViCare Extras has no sensor for the running period (the
+core integration shows it), and the closed periods and their import are not
+affected.
 
 #### Daily electricity in the long-term statistics (opt-in)
 

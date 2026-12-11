@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from custom_components.vicare_extras.power_check import (
     FROZEN,
+    IMPLAUSIBLE,
     INCONSISTENT,
     OK,
     UNVERIFIED,
@@ -235,8 +236,11 @@ def test_healthy_shift_at_midnight() -> None:
     check = ArrayCheck()
     check.update("dev", _features(DEC_3))
     status = check.update("dev", _features(DEC_4))
-    assert len(status) == 12  # 3 circuits x day/week/month/year
-    for (name, period), value in status.items():
+    closed = {key: value for key, value in status.items() if "[" not in key[1]}
+    assert len(closed) == 12  # 3 circuits x day/week/month/year
+    # Today already broke on 4 Dec: total 0.4 kWh, hot water alone 1.8.
+    assert status[("heating.power.consumption.total", "day[0]")] == IMPLAUSIBLE
+    for (name, period), value in closed.items():
         if period == "day":
             assert value == OK
         elif period in ("month", "year") and not name.endswith("dhw"):
@@ -385,7 +389,11 @@ def test_disabled_or_missing_features_are_skipped() -> None:
     features["heating.power.consumption.dhw"]["isEnabled"] = False
     del features["heating.power.consumption.heating"]["timestamp"]
     status = ArrayCheck().update("dev", features)
-    assert set(status) == {("heating.power.consumption.total", p) for p in ("day", "week", "month", "year")}
+    periods = ("day", "week", "month", "year")
+    assert set(status) == {
+        ("heating.power.consumption.total", p) for p in (*periods, *(f"{p}[0]" for p in periods))
+    }
+    assert status[("heating.power.consumption.total", "day[0]")] == UNVERIFIED
     assert adds_up(features, "day") is None
 
 
