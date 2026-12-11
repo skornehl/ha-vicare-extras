@@ -41,13 +41,22 @@ array it has seen move on into the running day - changed at the period
 change, changed after it, or its closed days changed (the shift, or a
 correction). A frozen array is never written, also not right after an update
 or a restart.
+
+The running period (index 0) gets its own status under "<period>[0]", for
+the diagnostics only: the sensors show closed periods, the import writes
+closed days. On a Vitocal 250-A on 11 Dec all closed periods added up again,
+but today's heating and total electricity stayed at 0.4 kWh while hot water
+alone had 1.8 kWh and the heat pump had made 23 kWh of heat. Index 0 is
+implausible when total is below heating + dhw (only where the closed periods
+added up before), or when today's heat / electricity of a circuit is above
+MAX_COP. It counts as ok again as soon as both fit.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, TypeGuard
 
 from homeassistant.util import dt as dt_util
 
@@ -64,6 +73,9 @@ FROZEN = "frozen"
 # total != heating + dhw on a closed period, where it added up before.
 INCONSISTENT = "inconsistent"
 UNTRUSTED = frozenset({FROZEN, INCONSISTENT})
+# Index 0 (the running period) cannot be right, see running_adds_up and
+# running_cop_plausible.
+IMPLAUSIBLE = "implausible"
 
 # Allowed difference between total and the sum of its parts: Viessmann rounds
 # each value to 0.1 kWh; healthy data matches exactly.
@@ -75,6 +87,13 @@ TOLERANCE_SHARE = 0.01
 ROLL_UPS = (("day", "week"), ("month", "year"))
 # An array whose index 0 changed this recently counts as live.
 LIVE_FOR = timedelta(hours=24)
+
+HEAT_PREFIX = "heating.heat.production.summary."
+GAS_PREFIX = "heating.gas.consumption"
+# Today's heat / electricity of one circuit above this cannot be real ...
+MAX_COP = 10
+# ... once this much heat was made; right after midnight both are too small.
+MIN_HEAT_KWH = 5.0
 
 
 def _now() -> datetime:
@@ -112,7 +131,7 @@ def _array(f: dict[str, Any] | None, period: str) -> list[Any] | None:
     return value if isinstance(value, list) and value else None
 
 
-def _number(value: Any) -> bool:
+def _number(value: Any) -> TypeGuard[int | float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
@@ -197,6 +216,67 @@ def rolls_up(f: dict[str, Any] | None, finer: str, coarser: str) -> bool | None:
         return None
     tolerance = max(TOLERANCE_KWH, 0.05 * count, abs(big[0]) * TOLERANCE_SHARE)
     return bool(abs(big[0] - sum(part)) <= tolerance)
+
+
+def _timestamp(f: dict[str, Any]) -> datetime | None:
+    return dt_util.parse_datetime(f.get("timestamp") or "")
+
+
+def running_adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | None:
+    """Whether index 0 of total is at least heating + dhw (+ cooling).
+
+    Index 0 only grows, so a total below its parts is wrong. None when it
+    cannot be checked: a part is missing, the features name different
+    periods, or a part is newer than total (total may not have caught up).
+    """
+    total_f = features.get(POWER_PREFIX + "total")
+    total = _array(total_f, period)
+    if total_f is None or total is None or not _number(total[0]):
+        return None
+    anchor, ts = period_anchor(total_f), _timestamp(total_f)
+    if anchor is None or ts is None:
+        return None
+    label = period_label(period, anchor, 0)
+    parts = 0.0
+    for circuit in ("heating", "dhw", "cooling"):
+        f = features.get(POWER_PREFIX + circuit)
+        values = _array(f, period)
+        if f is None or values is None:
+            if circuit == "cooling":
+                continue
+            return None
+        part_anchor, part_ts = period_anchor(f), _timestamp(f)
+        if part_anchor is None or period_label(period, part_anchor, 0) != label:
+            return None
+        if part_ts is None or part_ts > ts or not _number(values[0]):
+            return None
+        parts += values[0]
+    return bool(total[0] >= parts - max(TOLERANCE_KWH, parts * TOLERANCE_SHARE))
+
+
+def running_cop_plausible(features: dict[str, dict[str, Any]], circuit: str) -> bool | None:
+    """Whether today's heat / electricity of one circuit can be real.
+
+    Heat from the summary (there is no heat array), electricity from the day
+    array, whose index 0 this judges; the summaries can be stale on their
+    own (hot water: summary 0 kWh, array 1.8 kWh). None when it cannot be
+    checked: less than MIN_HEAT_KWH heat, different days, or electricity
+    older than the heat (not caught up yet).
+    """
+    power, heat = features.get(POWER_PREFIX + circuit), features.get(HEAT_PREFIX + circuit)
+    used = _array(power, "day")
+    if power is None or used is None or not heat or not heat.get("isEnabled", True):
+        return None
+    current = (heat.get("properties") or {}).get("currentDay")
+    produced = current.get("value") if isinstance(current, dict) else None
+    if not _number(produced) or produced < MIN_HEAT_KWH or not _number(used[0]):
+        return None
+    power_ts, heat_ts = _timestamp(power), _timestamp(heat)
+    if power_ts is None or heat_ts is None or power_ts < heat_ts:
+        return None
+    if period_anchor(power) != period_anchor(heat):
+        return None
+    return bool(used[0] * MAX_COP >= produced)
 
 
 @dataclass
@@ -287,7 +367,38 @@ class ArrayCheck:
                     if n in status:
                         status[n] = INCONSISTENT
         self._roll_ups(identifier, features, status)
+        self._running(identifier, features, status)
         return status
+
+    def _running(
+        self, identifier: str, features: dict[str, dict[str, Any]], status: dict[tuple[str, str], str]
+    ) -> None:
+        """Status of index 0 under (feature, "<period>[0]"), see module doc."""
+        # Gas boilers report only the auxiliary power: no COP.
+        gas = any(name.startswith(GAS_PREFIX) and f.get("isEnabled", True) for name, f in features.items())
+        for period in PERIODS:
+            checked: set[str] = set()
+            wrong: set[str] = set()
+            if f"{identifier}|{period}" in self._adds_up:
+                result = running_adds_up(features, period)
+                if result is not None:
+                    # Like the closed periods: it cannot tell which one is wrong.
+                    checked.update(CIRCUITS)
+                    if not result:
+                        wrong.update(CIRCUITS)
+            if period == "day" and not gas:
+                for circuit in ("heating", "dhw"):
+                    result = running_cop_plausible(features, circuit)
+                    if result is not None:
+                        checked.add(circuit)
+                        if not result:
+                            wrong.add(circuit)
+            for circuit in CIRCUITS:
+                name = POWER_PREFIX + circuit
+                if (name, period) in status:
+                    status[(name, f"{period}[0]")] = (
+                        IMPLAUSIBLE if circuit in wrong else OK if circuit in checked else UNVERIFIED
+                    )
 
     def _roll_ups(
         self, identifier: str, features: dict[str, dict[str, Any]], status: dict[tuple[str, str], str]
