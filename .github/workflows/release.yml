@@ -35,3 +35,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" "$RUNNER_TEMP/vicare_extras.zip" --clobber
+
+      # The README's badge at the end of the notes, however the release was made.
+      - name: Add the Buy Me a Coffee badge to the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(gh release view "$TAG" --json body --jq .body)
+          case "$notes" in *buymeacoffee.com*) exit 0 ;; esac
+          badge=$(grep -m1 '^\[!\[Buy Me a Coffee\]' README.md)
+          printf '%s\n\n%s\n' "$notes" "$badge" | gh release edit "$TAG" --notes-file -
