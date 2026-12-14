@@ -581,19 +581,21 @@ the value for, everything stays as before.
 | generic `heating.heat.production.current` | Heat production | [#192458](https://github.com/home-assistant/core/pull/192458) | 2026.12 |
 | Hydraulic separator temperature (`hydraulic_separator_temperature`) | Hydraulic separator temperature (on gas boilers from PyViCare 2.66.0 on) | [#192703](https://github.com/home-assistant/core/pull/192703) | 2026.12 |
 | generic `heating.heatingRod.runtime` | Heating rod runtime level 1 and 2 | [#191289](https://github.com/home-assistant/core/pull/191289) | 2026.12 |
-| Legionella protection running (`dhw_hygiene_active`) | DHW legionella protection | [#194939](https://github.com/home-assistant/core/pull/194939) | 2027.1 |
-| Boiler target temperature (`boiler_target_temperature`) | Boiler target temperature | [#194940](https://github.com/home-assistant/core/pull/194940) | 2027.1 |
+| Legionella protection running (`dhw_hygiene_active`) | DHW legionella protection | [#194939](https://github.com/home-assistant/core/pull/194939) | 2027.1 (merged, not in 2026.12.x) |
+| Boiler target temperature (`boiler_target_temperature`) | Boiler target temperature | [#194940](https://github.com/home-assistant/core/pull/194940) | 2027.1 (merged, not in 2026.12.x) |
 | Malfunction (`malfunction`) | Malfunction lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | External lock device (`device_external_lock`) | External lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | not merged yet |
-| Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | 2027.1 |
-| generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | 2027.1 |
+| Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | 2027.1 (merged, not in 2026.12.x) |
+| generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | 2027.1 (merged, not in 2026.12.x) |
 | Legionella protection, switch (`dhw_hygiene_enabled`) | DHW legionella protection (switch) | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 | Legionella protection temperature (`dhw_hygiene_temperature`) | DHW legionella protection temperature | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 
 A row whose pull request is not merged yet changes nothing until a Home
-Assistant release has the core entity. Each heating circuit is checked on its
-own: a circuit the core has no entity for keeps its Extras entity.
+Assistant release has the core entity. The same goes for a merged row whose
+release is still to come. Checked against Home Assistant 2026.12.2.
+Each heating circuit is checked on its own: a circuit the core has no entity
+for keeps its Extras entity.
 
 A core entity that is disabled does not count. The core creates its burner stop
 sensors disabled, so the Extras counters stay until you enable the core ones;
