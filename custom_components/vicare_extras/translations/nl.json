@@ -37,6 +37,64 @@
       }
     }
   },
+  "config_subentries": {
+    "gas_tariff": {
+      "entry_type": "Gastarief",
+      "initiate_flow": {
+        "user": "Gastarief toevoegen",
+        "reconfigure": "Gastarief wijzigen"
+      },
+      "step": {
+        "user": {
+          "title": "Gastarief toevoegen",
+          "description": "Een tarief geldt vanaf zijn datum totdat het volgende begint. Voer ook oudere in, dan gaan de kosten even ver terug als de hoeveelheden. Alles is later te wijzigen, de kosten worden dan opnieuw berekend.",
+          "data": {
+            "valid_from": "Geldig vanaf",
+            "calorific_value": "Calorische waarde",
+            "z_number": "Toestandsgetal (optioneel)",
+            "price": "Prijs per kWh",
+            "standing_charge": "Vaste kosten per jaar (optioneel)"
+          },
+          "data_description": {
+            "valid_from": "Eerste dag van het tarief.",
+            "calorific_value": "Volgens je gasrekening. Ken je alleen de omrekenfactor van m³ naar kWh, vul die dan hier in en laat het toestandsgetal leeg.",
+            "z_number": "Volgens je gasrekening, bijvoorbeeld 0,96.",
+            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,12, niet 12 cent.",
+            "standing_charge": "Inclusief belasting, in {currency}. Telt per dag en alleen in de totale kosten, niet bij verwarming of SWW."
+          }
+        },
+        "reconfigure": {
+          "title": "Gastarief wijzigen",
+          "description": "De kosten vanaf de datum van dit tarief worden opnieuw berekend. De hoeveelheden blijven zoals ze zijn.",
+          "data": {
+            "valid_from": "Geldig vanaf",
+            "calorific_value": "Calorische waarde",
+            "z_number": "Toestandsgetal (optioneel)",
+            "price": "Prijs per kWh",
+            "standing_charge": "Vaste kosten per jaar (optioneel)"
+          },
+          "data_description": {
+            "valid_from": "Eerste dag van het tarief.",
+            "calorific_value": "Volgens je gasrekening. Ken je alleen de omrekenfactor van m³ naar kWh, vul die dan hier in en laat het toestandsgetal leeg.",
+            "z_number": "Volgens je gasrekening, bijvoorbeeld 0,96.",
+            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,12, niet 12 cent.",
+            "standing_charge": "Inclusief belasting, in {currency}. Telt per dag en alleen in de totale kosten, niet bij verwarming of SWW."
+          }
+        }
+      },
+      "error": {
+        "date_exists": "Er is al een tarief vanaf deze datum.",
+        "factor_out_of_range": "Calorische waarde × toestandsgetal moet tussen 5 en 15 kWh per m³ liggen."
+      },
+      "abort": {
+        "already_configured": "Er is al een tarief vanaf deze datum.",
+        "entry_not_loaded": "ViCare Extras is niet actief. Probeer het opnieuw zodra het actief is.",
+        "no_gas_device": "Geen enkel ViCare-apparaat meldt gasverbruik.",
+        "no_current_data": "Er zijn geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
+        "reconfigure_successful": "Het tarief is gewijzigd."
+      }
+    }
+  },
   "issues": {
     "core_internals_changed": {
       "title": "ViCare Extras kan de ViCare-integratie niet lezen",
@@ -64,6 +122,9 @@
     }
   },
   "exceptions": {
+    "gas_diary_unreadable": {
+      "message": "Het opgeslagen gasdagboek kan niet worden gelezen."
+    },
     "not_loaded": {
       "message": "ViCare Extras is niet geladen."
     },
@@ -893,6 +954,21 @@
       },
       "gas_consumption_total_previous_year": {
         "name": "Gasverbruik totaal vorig jaar"
+      },
+      "gas_cost_previous_day": {
+        "name": "Gaskosten vorige dag"
+      },
+      "gas_cost_previous_month": {
+        "name": "Gaskosten vorige maand"
+      },
+      "gas_cost_previous_year": {
+        "name": "Gaskosten vorig jaar"
+      },
+      "gas_cost_current_month": {
+        "name": "Gaskosten deze maand"
+      },
+      "gas_cost_current_year": {
+        "name": "Gaskosten dit jaar"
       },
       "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"

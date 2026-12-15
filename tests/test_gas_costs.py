@@ -1,0 +1,417 @@
+"""Gas costs: tariffs, months and days put together. All numbers are invented."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from custom_components.vicare_extras.gas_costs import (
+    CORE_LIST,
+    CORE_SUMMARY,
+    KWH,
+    LIST,
+    M3,
+    OWN,
+    RUNNING,
+    Measured,
+    Quantity,
+    Tariff,
+    daily_costs,
+    daily_quantities,
+    fill_years,
+    read_tariff,
+    summarize,
+    tariff_on,
+    used_range,
+)
+
+# 11.25 x 0.96 = 10.8 and 11.5 x 0.96 = 11.04 kWh/m³; 0.40 and 0.50 EUR per day
+TARIFF_A = {"valid_from": "2025-01-01", "calorific_value": 11.25, "z_number": 0.96, "price": 0.1, "standing_charge": 146}
+TARIFF_B = {"valid_from": "2025-11-16", "calorific_value": 11.5, "z_number": 0.96, "price": 0.12, "standing_charge": 182.5}
+A, B = read_tariff(TARIFF_A), read_tariff(TARIFF_B)
+TODAY = date(2026, 1, 10)
+
+
+def day(month: int, number: int, year: int = 2025) -> date:
+    return date(year, month, number)
+
+
+def days(first: date, values: list[float], source: str = LIST) -> dict[date, Measured]:
+    return {first + timedelta(days=i): Measured(v, source) for i, v in enumerate(values)}
+
+
+def month_of(measured, month_value: float | None, label: str = "2025-11", unit: str = M3):
+    months = {} if month_value is None else {label: month_value}
+    return daily_quantities(measured, months, unit, TODAY)
+
+
+def cost(quantities, tariffs=(A, B), label: str = "2025-11"):
+    return summarize(daily_costs(quantities, {}, None, M3, list(tariffs)), TODAY).month[label]
+
+
+def total(quantities) -> float:
+    return round(sum(q.value for q in quantities.values()), 3)
+
+
+def estimated(quantities) -> int:
+    return sum(q.estimated for q in quantities.values())
+
+
+# ------------------------------------------------- tariff change within a month
+
+NOVEMBER = days(day(11, 1), [3.0] * 15 + [5.0] * 15)
+
+
+def test_all_days_known() -> None:
+    result = cost(month_of(NOVEMBER, 120.0))
+    assert result.cost == pytest.approx(161.46)
+    assert result.energy == pytest.approx(48.6 + 99.36)
+    assert result.standing == pytest.approx(6.0 + 7.5)
+    assert (result.quantity, round(result.kwh)) == (120, 486 + 828)
+    assert (result.days, result.estimated_days, result.missing_days) == (30, 0, 0)
+    assert not result.estimated
+
+
+def test_only_the_month_is_known() -> None:
+    result = cost(month_of({}, 120.0))
+    assert round(result.cost, 2) == 157.79
+    assert (result.estimated_days, result.missing_days) == (30, 0)
+
+
+def test_some_days_are_missing() -> None:
+    known = {d: v for d, v in NOVEMBER.items() if not 13 <= d.day <= 18}
+    quantities = month_of(known, 120.0)
+    assert {quantities[day(11, d)].value for d in range(13, 19)} == {4.0}
+    assert estimated(quantities) == 6
+    assert round(cost(quantities).cost, 2) == 160.73
+
+
+# -------------------------------------------------------------- year and prices
+
+
+def _year_2025() -> dict[date, Quantity]:
+    """1105 m³ until 15 Nov, 295 m³ after."""
+    out = {}
+    current = day(1, 1)
+    while current.year == 2025:
+        out[current] = Quantity(1105 / 319 if current < day(11, 16) else 295 / 46)
+        current += timedelta(days=1)
+    return out
+
+
+def test_year_like_on_the_bill() -> None:
+    costs = daily_costs(_year_2025(), {}, None, M3, [A, B])
+    year = summarize(costs, TODAY).year["2025"]
+    # The bill says 1734.84: it rounds to whole kWh.
+    assert round(year.cost, 2) == 1734.82
+    assert round(year.quantity, 6) == 1400
+    assert (year.days, year.missing_days) == (365, 0)
+    first = [c for d, c in costs.items() if d < day(11, 16)]
+    assert round(sum(c.energy for c in first), 2) == 1193.40
+    assert round(sum(c.standing for c in first), 2) == 127.60
+
+
+def test_a_corrected_price_changes_costs_but_no_quantity() -> None:
+    cheaper = read_tariff({**TARIFF_B, "price": 0.11})
+    before = summarize(daily_costs(_year_2025(), {}, None, M3, [A, B]), TODAY)
+    after = summarize(daily_costs(_year_2025(), {}, None, M3, [A, cheaper]), TODAY)
+    assert round(after.year["2025"].cost, 2) == 1702.25
+    assert after.year["2025"].quantity == before.year["2025"].quantity
+    assert after.month["2025-10"] == before.month["2025-10"]
+    assert round(cost(month_of(NOVEMBER, 120.0), (A, cheaper)).cost, 2) == 153.18
+
+
+def test_days_without_a_tariff_have_no_cost() -> None:
+    costs = daily_costs(_year_2025(), {}, None, M3, [B])
+    assert min(costs) == day(11, 16)
+    year = summarize(costs, TODAY).year["2025"]
+    assert (year.days, year.missing_days) == (46, 319)
+    assert daily_costs(_year_2025(), {}, None, M3, []) == {}
+
+
+def test_tariff_on() -> None:
+    assert tariff_on([A, B], day(12, 31, 2024)) is None
+    assert tariff_on([A, B], day(1, 1)) is A
+    assert tariff_on([A, B], day(11, 15)) is A
+    assert tariff_on([A, B], day(11, 16)) is B
+    assert tariff_on([A, B], day(1, 1, 2099)) is B
+
+
+def test_standing_charge_follows_the_length_of_the_year() -> None:
+    """2024 is a leap year: 366 days share the same charge."""
+    tariff = Tariff(day(1, 1, 2024), 0.1, 11.0, 366.0)
+    new_year = days(day(12, 30, 2024), [1.0] * 4)
+    costs = daily_costs(month_of(new_year, None), {}, None, M3, [tariff])
+    assert [round(c.standing, 6) for c in costs.values()] == [1.0, 1.0, round(366 / 365, 6), round(366 / 365, 6)]
+    leap_year = {day(1, 1, 2024) + timedelta(days=i): Quantity(0.0) for i in range(366)}
+    whole = summarize(daily_costs(leap_year, {}, None, M3, [tariff]), TODAY).year["2024"]
+    assert (round(whole.standing, 6), whole.days, whole.missing_days) == (366.0, 366, 0)
+
+
+def test_factor_without_a_state_number() -> None:
+    tariff = read_tariff({"valid_from": "2025-01-01", "calorific_value": 10.8, "price": 0.1})
+    assert (tariff.factor, tariff.standing_charge) == (10.8, 0.0)
+
+
+def test_device_in_kwh_needs_no_factor() -> None:
+    tariff = read_tariff({"valid_from": "2025-01-01", "price": 0.1})
+    quantities = {day(11, 1): Quantity(50.0)}
+    assert daily_costs(quantities, {}, None, KWH, [tariff])[day(11, 1)].energy == pytest.approx(5.0)
+    # The factor of a tariff is not applied to kWh either.
+    assert daily_costs(quantities, {}, None, KWH, [A])[day(11, 1)].energy == pytest.approx(5.0)
+    # Without a factor the cost of m³ is unknown, not 0.
+    assert daily_costs(quantities, {}, None, M3, [tariff]) == {}
+
+
+# --------------------------------------------------------- days against the month
+
+
+def test_jump_back_after_a_gap() -> None:
+    """1-4 April are missing, the 5th was rejected (gas_tracker.core_days), then 2 m³ a day."""
+    quantities = month_of(days(day(4, 6), [2.0] * 25, CORE_LIST), 58.0, "2025-04")
+    assert total(quantities) == 58
+    assert [round(quantities[day(4, d)].value, 6) for d in range(1, 6)] == [1.6] * 5
+    assert estimated(quantities) == 5
+
+
+@pytest.mark.parametrize(
+    ("label", "values", "month", "expected", "marked"),
+    [
+        ("2025-11", [117.6 / 30] * 30, 120.0, 120.0, 0),  # a little low, 2 %
+        ("2025-06", [0.6] * 30, 20.0, 20.0, 0),  # small month, 10 % but only 2 m³
+        ("2025-06", [0.5] * 30, 20.0, 20.0, 30),  # small month, 25 % and 5 m³
+        ("2025-05", [206 / 31] * 31, 200.0, 200.0, 0),  # a little high
+        ("2025-06", [0.0] * 30, 1.5, 1.5, 0),  # nothing to scale
+        ("2025-11", [5.0] * 30, 0.0, 150.0, 0),  # the list was reset
+    ],
+)
+def test_days_of_the_core_follow_the_month(label, values, month, expected, marked) -> None:
+    first = date.fromisoformat(f"{label}-01")
+    quantities = month_of(days(first, values, CORE_LIST), month, label)
+    assert total(quantities) == expected
+    assert estimated(quantities) == marked
+
+
+def test_kwh_devices_have_a_wider_limit() -> None:
+    """1 kWh per day, because older devices report whole kWh."""
+    values = days(day(6, 1), [6.0] * 30, CORE_LIST)
+    assert estimated(month_of(values, 205.0, "2025-06", KWH)) == 0
+    assert estimated(month_of(values, 215.0, "2025-06", KWH)) == 30
+
+
+def test_days_of_viessmann_are_never_scaled() -> None:
+    quantities = month_of(days(day(11, 1), [3.0] * 30), 120.0)
+    assert (total(quantities), estimated(quantities)) == (90, 0)
+    # Next to them only the days of the core are.
+    mixed = days(day(11, 1), [4.0] * 20, OWN) | days(day(11, 21), [3.8] * 10, CORE_SUMMARY)
+    quantities = month_of(mixed, 120.0)
+    assert total(quantities) == 120
+    assert quantities[day(11, 1)] == Quantity(4.0)
+    assert quantities[day(11, 30)].value == pytest.approx(4.0)
+
+
+def test_missing_days_never_get_less_than_measured() -> None:
+    measured = {
+        day(11, 1): Measured(9.0, RUNNING, complete=False),
+        **days(day(11, 4), [4.0] * 27),
+    }
+    quantities = month_of(measured, 120.0)
+    assert [quantities[day(11, d)].value for d in (1, 2, 3)] == [9.0, 1.5, 1.5]
+    # Even when the month has no gas left for them.
+    quantities = month_of(measured, 100.0)
+    assert [quantities[day(11, d)].value for d in (1, 2, 3)] == [9.0, 0.0, 0.0]
+
+
+def test_day_without_gas_is_no_estimate() -> None:
+    """The days add up to the month: nothing is left for the others, as for heating in summer."""
+    quantities = month_of(days(day(6, 11), [0.5] * 20), 10.0, "2025-06")
+    assert quantities[day(6, 1)] == Quantity(0.0, False)
+    assert estimated(quantities) == 0
+
+
+def test_without_a_month_only_measured_days_count() -> None:
+    measured = {**days(day(11, 2), [4.0, 5.0]), day(11, 4): Measured(1.0, CORE_LIST, complete=False)}
+    quantities = month_of(measured, None)
+    assert list(quantities) == [day(11, 2), day(11, 3), day(11, 4)]
+    assert [q.estimated for q in quantities.values()] == [False, False, True]
+    result = cost(quantities)
+    assert (result.days, result.missing_days, result.estimated_days) == (3, 27, 1)
+
+
+def test_running_month() -> None:
+    """The month value only fills the days before the diary; it may lag behind the days."""
+    today = day(11, 10)
+    measured = days(day(11, 4), [5.0] * 6) | {today: Measured(1.0, RUNNING)}
+    quantities = daily_quantities(measured, {}, M3, today, {"2025-11": (43.0, today)})
+    assert [quantities[day(11, d)].value for d in (1, 2, 3)] == [4.0, 4.0, 4.0]
+    assert quantities[today] == Quantity(1.0)
+    assert max(quantities) == today
+    # No day is missing: a month value that is behind changes nothing.
+    measured |= days(day(11, 1), [4.0] * 3, CORE_LIST)
+    quantities = daily_quantities(measured, {}, M3, today, {"2025-11": (20.0, today)})
+    assert (total(quantities), estimated(quantities)) == (43, 0)
+    # Nothing known of today yet: today is not filled.
+    del measured[today]
+    assert max(daily_quantities(measured, {}, M3, today, {"2025-11": (60.0, today)})) == day(11, 9)
+    # A day from the future (the clock was wrong) is ignored.
+    measured[day(11, 12)] = Measured(5.0, LIST)
+    assert max(daily_quantities(measured, {}, M3, today)) == day(11, 9)
+
+
+def test_month_that_just_ended() -> None:
+    """Its running value counts until the closed one is there, but scales nothing."""
+    measured = days(day(11, 11), [4.0] * 20, CORE_LIST)
+    december = day(12, 1)
+    quantities = daily_quantities(measured, {}, M3, december, {"2025-11": (110.0, day(11, 30))})
+    assert (total(quantities), estimated(quantities), max(quantities)) == (110, 10, day(11, 30))
+    measured |= days(day(11, 1), [4.0] * 10, CORE_LIST)
+    assert total(daily_quantities(measured, {}, M3, december, {"2025-11": (60.0, day(11, 30))})) == 120
+    assert total(daily_quantities(measured, {"2025-11": 121.0}, M3, december, {"2025-11": (60.0, day(11, 30))})) == 121
+
+
+def test_running_month_says_nothing_about_later_days() -> None:
+    """Last seen on the 10th with 40 m³, then offline until December."""
+    measured = days(day(11, 9), [4.0] * 2)
+    quantities = daily_quantities(measured, {}, M3, day(12, 1), {"2025-11": (40.0, day(11, 10))})
+    assert (total(quantities), estimated(quantities), max(quantities)) == (40, 8, day(11, 10))
+    measured |= days(day(11, 29), [6.0] * 2)
+    quantities = daily_quantities(measured, {}, M3, day(12, 1), {"2025-11": (40.0, day(11, 10))})
+    assert (total(quantities), len(quantities)) == (52, 12)
+
+
+def test_months_after_today_are_ignored() -> None:
+    assert daily_quantities({}, {"2025-12": 90.0}, M3, day(11, 10)) == {}
+
+
+# --------------------------------------------------------------- which value counts
+
+
+@pytest.mark.parametrize(
+    ("new", "old", "wins"),
+    [
+        (Measured(2, CORE_LIST), None, True),
+        (Measured(2, LIST), Measured(3, CORE_LIST), True),
+        (Measured(2, CORE_LIST), Measured(3, LIST), False),
+        (Measured(2, CORE_SUMMARY), Measured(3, CORE_LIST), False),
+        (Measured(2, LIST), Measured(3, LIST), True),  # corrected by Viessmann
+        (Measured(2, CORE_SUMMARY), Measured(3, CORE_LIST, False), True),
+        (Measured(9, LIST, False), Measured(3, CORE_SUMMARY), False),
+        (Measured(4, RUNNING, False), Measured(3, CORE_LIST, False), True),
+        (Measured(2, CORE_LIST, False), Measured(3, RUNNING, False), False),
+        (Measured(3, CORE_LIST, False), Measured(3, CORE_LIST), True),  # the sensor stood still after it
+    ],
+)
+def test_one_source_per_day(new, old, wins) -> None:
+    assert new.beats(old) is wins
+
+
+# ----------------------------------------------------- circuits and several devices
+
+
+def test_total_is_the_sum_of_its_parts() -> None:
+    heating = {day(11, 1): Quantity(3.0), day(11, 2): Quantity(4.0)}
+    hot_water = {day(11, 1): Quantity(0.5)}
+    costs = daily_costs(heating, hot_water, None, M3, [A])
+    first, second = costs.values()
+    assert first.energy == pytest.approx(first.heating + first.hot_water)
+    assert first.total == pytest.approx(3.5 * 10.8 * 0.1 + 0.4)
+    assert (first.incomplete, second.incomplete) == (False, True)  # no hot water on the 2nd
+    periods = summarize(costs, TODAY)
+    assert periods.day["2025-11-02"].missing_days == 1
+    assert periods.month["2025-11"].missing_days == 29
+
+
+def test_fuel_cell_burns_more_than_heating_and_hot_water() -> None:
+    heating = {day(11, 1): Quantity(3.0), day(11, 2): Quantity(3.0)}
+    costs = daily_costs(heating, {}, {day(11, 1): Quantity(10.0)}, M3, [A])
+    first, second = costs.values()
+    assert (first.quantity, first.incomplete) == (10.0, False)
+    assert first.energy == pytest.approx(10 * 10.8 * 0.1)
+    # Without a total the parts count, marked as incomplete.
+    assert (second.quantity, second.incomplete) == (3.0, True)
+
+
+def test_boiler_that_is_off_in_summer_is_not_gone() -> None:
+    heating_only = {day(4, d): Quantity(3.0) for d in range(1, 11)}
+    assert used_range([heating_only], day(8, 12)) == (day(4, 1), day(8, 12))
+    # An older diary than its days
+    assert used_range([heating_only], day(4, 5)) == (day(4, 1), day(4, 10))
+    hot_water = {day(8, d): Quantity(0.0) for d in range(1, 13)}  # two weeks away
+    costs = daily_costs({}, hot_water, None, M3, [A], [(day(4, 1), day(8, 12))])
+    assert sum(c.standing for c in costs.values()) == 0
+
+
+def test_standing_charge_only_for_a_single_gas_device() -> None:
+    old = {day(11, d): Quantity(3.0) for d in range(1, 11)}
+    new = {day(11, d): Quantity(0.0 if d < 10 else 4.0) for d in range(1, 21)}
+    ranges = [used_range([old]), used_range([new])]
+    assert ranges == [(day(11, 1), day(11, 10)), (day(11, 10), day(11, 20))]
+    assert used_range([{day(11, 1): Quantity(0.0)}]) is None
+    replaced = daily_costs(old, {}, None, M3, [A], [ranges[1]])
+    current = daily_costs(new, {}, None, M3, [A], [ranges[0]])
+    # A replaced boiler: one charge per day, none on the day both ran.
+    assert [d.day for d, c in replaced.items() if c.standing] == list(range(1, 10))
+    assert [d.day for d, c in current.items() if c.standing] == list(range(11, 21))
+    assert all(c.energy == pytest.approx(3.0 * 10.8 * 0.1) for c in replaced.values())
+
+
+# --------------------------------------------------------------------- closed years
+
+LAST_YEAR = {"heating": {"2024": 900.0, "2025": 1200.0}, "dhw": {"2024": 100.0, "2025": 200.0}}
+
+
+def _filled(tariffs, heating, years=LAST_YEAR, others=()):
+    costs = daily_costs(heating, {}, None, M3, tariffs, others)
+    periods = summarize(costs, TODAY)
+    fill_years(periods, years, M3, tariffs, TODAY, others)
+    return periods.year
+
+
+def test_year_without_days_comes_from_the_year_value() -> None:
+    tariff = Tariff(day(1, 1, 2024), 0.1, 10.0, 366.0)
+    years = _filled([tariff], {day(12, d): Quantity(5.0) for d in range(1, 32)})
+    assert list(years) == ["2024", "2025"]
+    assert years["2024"].cost == pytest.approx(1000 + 366)
+    assert (years["2024"].estimated_days, years["2024"].missing_days) == (366, 0)
+    assert years["2025"].cost == pytest.approx(1400 + 366)
+    assert years["2025"].heating + years["2025"].hot_water == pytest.approx(years["2025"].energy)
+    assert years["2025"].estimated_days == 365 - 31
+
+
+def test_year_with_two_prices_is_not_filled() -> None:
+    """The rest cannot be split, and a year the tariffs do not cover stays open."""
+    quantities = {day(12, d): Quantity(5.0) for d in range(1, 32)}
+    years = _filled([A, B], quantities)
+    assert list(years) == ["2025"]
+    assert (years["2025"].quantity, years["2025"].missing_days) == (155, 334)
+
+
+def test_year_value_below_the_known_days_takes_nothing_away() -> None:
+    tariff = Tariff(day(1, 1), 0.1, 10.0)
+    quantities = {day(12, d): Quantity(50.0) for d in range(1, 32)}
+    year = _filled([tariff], quantities)["2025"]
+    assert year.quantity == 31 * 50
+    assert year.energy >= year.heating + year.hot_water - 1e-9
+
+
+def test_year_needs_every_circuit_and_a_factor() -> None:
+    tariff = Tariff(day(1, 1), 0.1, 10.0)
+    quantities = {day(12, 1): Quantity(5.0)}
+    only_heating = {"heating": {"2025": 1200.0}, "dhw": {}}
+    assert _filled([tariff], quantities, only_heating)["2025"].quantity == 5
+    assert _filled([Tariff(day(1, 1), 0.1, None)], quantities) == {}
+
+
+def test_complete_year_stays_as_it_is() -> None:
+    tariff = Tariff(day(1, 1), 0.1, 10.0)
+    year = _filled([tariff], _year_2025(), {"heating": {"2025": 1500.0}})["2025"]
+    assert round(year.quantity, 6) == 1400
+
+
+def test_day_that_just_began_is_not_missing() -> None:
+    quantities = {day(1, d, 2026): Quantity(5.0) for d in range(1, 10)}
+    tariff = Tariff(day(1, 1), 0.1, 10.0)
+    periods = summarize(daily_costs(quantities, {}, None, M3, [tariff]), TODAY)
+    assert periods.month["2026-01"].missing_days == 0
+    assert periods.year["2026"].missing_days == 0

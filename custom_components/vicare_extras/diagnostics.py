@@ -79,6 +79,7 @@ async def async_get_config_entry_diagnostics(
                 "features_covered_by_core": sorted(core_features),
                 "electricity_arrays": _array_status(device.array_status, ELECTRICITY),
                 "gas_arrays": _array_status(device.array_status, GAS),
+                "gas_costs": coordinator.gas.summary(identifier) if coordinator.gas else None,
                 "feature_count": len(device.features),
                 "features": {
                     name: _redact_feature(name, feature)

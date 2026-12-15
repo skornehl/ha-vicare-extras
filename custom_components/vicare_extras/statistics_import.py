@@ -45,7 +45,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .coordinator import ExtrasDevice
+from .coordinator import ExtrasDevice, fetch_date
 from .descriptions import array_unit, prop
 from .power_check import ELECTRICITY, OK, Family, period_anchor
 
@@ -142,17 +142,6 @@ def fill_gaps(
     newest = max(newest or days[-1][0], days[-1][0])
     extra = [(day, value) for day, value, _ in stored if oldest < day <= newest and day not in have]
     return sorted(days + extra)
-
-
-def fetch_date(cache_time: datetime | None) -> date | None:
-    """Local date of the core fetch.
-
-    PyViCare stores a naive datetime.now() (the system's local time);
-    astimezone() reads it as such before converting to HA's time zone.
-    """
-    if not isinstance(cache_time, datetime):
-        return None
-    return dt_util.as_local(cache_time.astimezone()).date()
 
 
 class DailyStatistics:

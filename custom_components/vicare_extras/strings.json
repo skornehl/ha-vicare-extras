@@ -37,6 +37,64 @@
       }
     }
   },
+  "config_subentries": {
+    "gas_tariff": {
+      "entry_type": "Gas tariff",
+      "initiate_flow": {
+        "user": "Add gas tariff",
+        "reconfigure": "Change gas tariff"
+      },
+      "step": {
+        "user": {
+          "title": "Add gas tariff",
+          "description": "A tariff applies from its date until the next one starts. Enter older ones too, then the costs go back as far as there are quantities. Everything can be changed later, the costs are then worked out again.",
+          "data": {
+            "valid_from": "Valid from",
+            "calorific_value": "Calorific value",
+            "z_number": "State number (optional)",
+            "price": "Unit price",
+            "standing_charge": "Standing charge per year (optional)"
+          },
+          "data_description": {
+            "valid_from": "First day of the tariff.",
+            "calorific_value": "Brennwert on the gas bill. If you only know the finished factor from m³ to kWh, enter it here and leave the state number empty.",
+            "z_number": "Zustandszahl on the gas bill, for example 0.96.",
+            "price": "Per kWh including tax, in {currency}. For example 0.12, not 12 cents.",
+            "standing_charge": "Including tax, in {currency}. Counted per day, and only in the total cost, not in heating or hot water."
+          }
+        },
+        "reconfigure": {
+          "title": "Change gas tariff",
+          "description": "The costs since the date of this tariff are worked out again. The quantities stay as they are.",
+          "data": {
+            "valid_from": "Valid from",
+            "calorific_value": "Calorific value",
+            "z_number": "State number (optional)",
+            "price": "Unit price",
+            "standing_charge": "Standing charge per year (optional)"
+          },
+          "data_description": {
+            "valid_from": "First day of the tariff.",
+            "calorific_value": "Brennwert on the gas bill. If you only know the finished factor from m³ to kWh, enter it here and leave the state number empty.",
+            "z_number": "Zustandszahl on the gas bill, for example 0.96.",
+            "price": "Per kWh including tax, in {currency}. For example 0.12, not 12 cents.",
+            "standing_charge": "Including tax, in {currency}. Counted per day, and only in the total cost, not in heating or hot water."
+          }
+        }
+      },
+      "error": {
+        "date_exists": "There is already a tariff from this date.",
+        "factor_out_of_range": "Calorific value × state number has to be between 5 and 15 kWh per m³."
+      },
+      "abort": {
+        "already_configured": "There is already a tariff from this date.",
+        "entry_not_loaded": "ViCare Extras is not running. Please try again when it is.",
+        "no_gas_device": "No ViCare device reports gas consumption.",
+        "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
+        "reconfigure_successful": "The tariff was changed."
+      }
+    }
+  },
   "issues": {
     "core_internals_changed": {
       "title": "ViCare Extras cannot read the ViCare integration",
@@ -64,6 +122,9 @@
     }
   },
   "exceptions": {
+    "gas_diary_unreadable": {
+      "message": "The saved gas diary cannot be read."
+    },
     "not_loaded": {
       "message": "ViCare Extras is not loaded."
     },
@@ -893,6 +954,21 @@
       },
       "gas_consumption_total_previous_year": {
         "name": "Gas total previous year"
+      },
+      "gas_cost_previous_day": {
+        "name": "Gas cost previous day"
+      },
+      "gas_cost_previous_month": {
+        "name": "Gas cost previous month"
+      },
+      "gas_cost_previous_year": {
+        "name": "Gas cost previous year"
+      },
+      "gas_cost_current_month": {
+        "name": "Gas cost this month"
+      },
+      "gas_cost_current_year": {
+        "name": "Gas cost this year"
       },
       "cop_heating_last_month": {
         "name": "COP heating last month"

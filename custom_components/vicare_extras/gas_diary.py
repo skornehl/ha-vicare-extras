@@ -1,0 +1,389 @@
+"""Gas diary: what was measured per day, month and year, kept for good.
+
+Viessmann's lists forget a day after a week, a month after a year and a year
+after one or two. The diary keeps them, so the cost of any day can be worked
+out again when a price changes. It holds quantities only, never costs; the
+one exception is `kept`, see Device.
+
+It exists only for installations with a gas tariff (gas_tracker.py).
+
+The running day and month are replaced by closed values later. The last value
+seen on a day is carried over as an incomplete day at midnight, until a
+complete one arrives.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date
+import logging
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.storage import Store
+
+from .const import DOMAIN
+from .coordinator import ExtrasDevice, fetch_date
+from .descriptions import array_unit, has_enabled, prop, prop_unit
+from .gas_costs import KWH, LIST, M3, RUNNING, SOURCES, Measured
+from .power_check import (
+    FUEL_CELL_PREFIX,
+    GAS_PREFIX,
+    OK,
+    PERIODS,
+    UNTRUSTED,
+    period_anchor,
+    period_label,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+DIARY_STORE_VERSION = 1
+
+UNITS = (M3, KWH)
+# Circuits of a device; `total` is only used where it is more than the others.
+HEATING, HOT_WATER, TOTAL = "heating", "dhw", "total"
+
+
+type Features = Mapping[str, dict[str, Any]]
+
+
+def diary_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    return Store(hass, DIARY_STORE_VERSION, f"{DOMAIN}.{entry_id}.gas_diary")
+
+
+def _enabled(features: Features, name: str) -> dict[str, Any] | None:
+    feature = features.get(name)
+    return feature if feature is not None and feature.get("isEnabled", True) else None
+
+
+def gas_unit(features: Features) -> str | None:
+    """Unit the device reports its gas in, None without gas data."""
+    for circuit in (HEATING, HOT_WATER, TOTAL):
+        found: list[str | None] = []
+        if (feature := _enabled(features, f"{GAS_PREFIX}{circuit}")) is not None:
+            found = [array_unit(feature, period) for period in PERIODS]
+        if (feature := _enabled(features, f"{GAS_PREFIX}summary.{circuit}")) is not None:
+            found.append(prop_unit(feature, "currentDay"))
+        for unit in found:
+            if unit in UNITS:
+                return unit
+    return None
+
+
+def _needs_total(features: Features) -> bool:
+    """Whether heating + hot water is not all the gas: a fuel cell burns some too."""
+    return has_enabled(dict(features), FUEL_CELL_PREFIX) or not any(
+        _enabled(features, f"{GAS_PREFIX}{kind}{HEATING}") for kind in ("", "summary.")
+    )
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        return None
+    return round(float(value), 3)
+
+
+def _moved_on(values: list[tuple[int, float]], labels: list[str], stored: Mapping[str, float]) -> bool:
+    """False if a list still has the values of the period before.
+
+    Around midnight a list can arrive with the timestamp of the new day, but
+    unchanged: every value then stands where the diary has its neighbour.
+    """
+    closed = [(i, value) for i, value in values if i > 0]
+    older = [(stored[labels[i + 1]], value) for i, value in closed if labels[i + 1] in stored]
+    return (
+        not older
+        or any(known != value for known, value in older)
+        or all(stored.get(labels[i], value) == value for i, value in closed)
+    )
+
+
+@dataclass
+class Circuit:
+    """Heating, hot water or all gas of one device."""
+
+    days: dict[date, Measured] = field(default_factory=dict)
+    months: dict[str, float] = field(default_factory=dict)
+    years: dict[str, float] = field(default_factory=dict)
+    # Days of a core sensor that cannot be right, with the reason.
+    rejected: dict[date, str] = field(default_factory=dict)
+    # Today, and the months without a closed value: the last one seen while
+    # they ran, and on which day. They change with almost every poll, so they alone are saved less often.
+    running_day: tuple[date, float] | None = None
+    running_months: dict[str, tuple[float, date]] = field(default_factory=dict)
+    # Last value of the day before, see _read_summary.
+    last_running: float | None = None
+
+    def set_day(self, day: date, value: Measured) -> bool:
+        """Take a value if it is better than the stored one; whether anything changed."""
+        if value == self.days.get(day) or not value.beats(self.days.get(day)):
+            return False
+        self.days[day] = value
+        if value.complete:
+            self.rejected.pop(day, None)
+        return True
+
+    def close(self, today: date) -> bool:
+        """Carry the last value of a past day over as an incomplete day."""
+        if self.running_day is None or self.running_day[0] >= today:
+            return False
+        day, value = self.running_day
+        self.running_day, self.last_running = None, value
+        return self.set_day(day, Measured(value, RUNNING, complete=False))
+
+    def read(self, features: Features, name: str, status: Mapping[tuple[str, str], str], today: date) -> bool:
+        """Take the values of one poll; whether a closed value changed."""
+        feature = _enabled(features, GAS_PREFIX + name)
+        changed = listed = False
+        if feature is not None and period_anchor(feature) == today:
+            states = {period: status.get((GAS_PREFIX + name, period)) for period in PERIODS}
+            if states["day"] == OK:
+                changed, listed = self._read_days(feature, today)
+            if states["month"] is not None and states["month"] not in UNTRUSTED:
+                changed |= self._read_months(feature, today)
+            if states["year"] is not None and states["year"] not in UNTRUSTED:
+                changed |= bool(self._read_closed(feature, "year", today, self.years))
+        if not listed:
+            self._read_summary(features, name, today)
+        return changed
+
+    def _read_days(self, feature: dict[str, Any], today: date) -> tuple[bool, bool]:
+        """Whether a closed day changed, and whether the list can be used."""
+        values = self._values(feature, "day")
+        labels = [period_label("day", today, i) for i in range(len(values) + 8)]
+        listed = {d.isoformat(): m.value for d, m in self.days.items() if m.source == LIST}
+        if not values or not _moved_on(values, labels, listed):
+            return False, False
+        changed = False
+        for index, value in values:
+            day = date.fromisoformat(labels[index])
+            if index == 0:
+                self.running_day = (today, value)
+            elif value or not self._emptied(index, values, day in self.days and self.days[day].value > 0):
+                changed |= self.set_day(day, Measured(value, LIST))
+        return changed, values[0][0] == 0
+
+    def _read_months(self, feature: dict[str, Any], today: date) -> bool:
+        changed = self._read_closed(feature, "month", today, self.months)
+        if changed is None:
+            return False
+        running = [value for index, value in self._values(feature, "month") if index == 0]
+        if running:
+            self.running_months[period_label("month", today, 0)] = (running[0], today)
+        for label in self.running_months.keys() & self.months.keys():
+            del self.running_months[label]
+        return changed
+
+    def _read_closed(
+        self, feature: dict[str, Any], period: str, today: date, stored: dict[str, float]
+    ) -> bool | None:
+        """Whether a closed value changed; None if the list cannot be used."""
+        values = self._values(feature, period)
+        labels = [period_label(period, today, i) for i in range(max((i for i, _ in values), default=0) + 2)]
+        if not values or not _moved_on(values, labels, stored):
+            return None
+        changed = False
+        for index, value in values:
+            label = labels[index]
+            if index == 0 or stored.get(label) == value:
+                continue
+            if value or not self._emptied(index, values, stored.get(label, 0) > 0):
+                stored[label] = value
+                changed = True
+        return changed
+
+    @staticmethod
+    def _emptied(index: int, values: list[tuple[int, float]], known: bool) -> bool:
+        """Whether a 0 comes from a list that was reset: nothing but zeros from there on."""
+        return known and not any(value for i, value in values if i > index)
+
+    def _read_summary(self, features: Features, name: str, today: date) -> None:
+        """Today's gas from the summary, while the day list cannot be used."""
+        summary = _enabled(features, f"{GAS_PREFIX}summary.{name}")
+        if summary is None or period_anchor(summary) != today:
+            return
+        value = _number(prop(summary, "currentDay"))
+        if value is None:
+            return
+        if value and self.running_day is None:
+            # After midnight it may still have the value of the day before.
+            yesterday = self.days.get(date.fromordinal(today.toordinal() - 1))
+            if value in (self.last_running, yesterday.value if yesterday else None):
+                return
+        self.running_day = (today, value)
+
+    @staticmethod
+    def _values(feature: dict[str, Any], period: str) -> list[tuple[int, float]]:
+        values = prop(feature, period)
+        if not isinstance(values, list):
+            return []
+        return [(i, number) for i, v in enumerate(values) if (number := _number(v)) is not None]
+
+    def measured(self, today: date) -> dict[date, Measured]:
+        """All days including the running one."""
+        if self.running_day is None or self.running_day[0] != today:
+            return self.days
+        return {**self.days, today: Measured(self.running_day[1], RUNNING)}
+
+    def __bool__(self) -> bool:
+        return bool(self.days or self.months or self.running_day or self.running_months)
+
+    def dump(self) -> dict[str, Any]:
+        return {
+            "days": {d.isoformat(): [m.value, m.source, m.complete] for d, m in sorted(self.days.items())},
+            "months": dict(sorted(self.months.items())),
+            "years": dict(sorted(self.years.items())),
+            "rejected": {d.isoformat(): reason for d, reason in sorted(self.rejected.items())},
+            "running_day": [self.running_day[0].isoformat(), self.running_day[1]] if self.running_day else None,
+            "running_months": {
+                label: [value, seen.isoformat()] for label, (value, seen) in sorted(self.running_months.items())
+            },
+            "last_running": self.last_running,
+        }
+
+    @classmethod
+    def load(cls, data: dict[str, Any]) -> Circuit:
+        running_day, last_running = data["running_day"], data["last_running"]
+        return cls(
+            days={
+                # index() refuses a source it does not know.
+                date.fromisoformat(day): Measured(float(value), SOURCES[SOURCES.index(source)], bool(complete))
+                for day, (value, source, complete) in data["days"].items()
+            },
+            months={str(k): float(v) for k, v in data["months"].items()},
+            years={str(k): float(v) for k, v in data["years"].items()},
+            rejected={date.fromisoformat(k): str(v) for k, v in data["rejected"].items()},
+            running_day=(date.fromisoformat(running_day[0]), float(running_day[1])) if running_day else None,
+            running_months={
+                str(label): (float(value), date.fromisoformat(seen))
+                for label, (value, seen) in data["running_months"].items()
+            },
+            last_running=None if last_running is None else float(last_running),
+        )
+
+
+@dataclass
+class Device:
+    """Everything known about the gas of one device."""
+
+    model: str
+    unit: str
+    circuits: dict[str, Circuit] = field(default_factory=dict)
+    # Whether `total` counts instead of heating + hot water.
+    uses_total: bool = False
+    # Last day the recorder was read for this device; None: not yet.
+    recorder_read: date | None = None
+    # Last day the device reported any gas value.
+    last_seen: date | None = None
+    # Costs the recorder has of days this diary cannot know, because it was
+    # lost or is older than the recorder: {circuit: {day: cost}}. So the
+    # history of the costs survives without it.
+    kept: dict[str, dict[date, float]] = field(default_factory=dict)
+    # The device changed its unit; already reported. In memory only.
+    other_unit: bool = False
+
+    def circuit(self, name: str) -> Circuit:
+        return self.circuits.setdefault(name, Circuit())
+
+    def names(self) -> tuple[str, ...]:
+        """The circuits this device needs."""
+        return (HEATING, HOT_WATER, TOTAL) if self.uses_total else (HEATING, HOT_WATER)
+
+    def dump(self) -> dict[str, Any]:
+        return {
+            "model": self.model,
+            "unit": self.unit,
+            "uses_total": self.uses_total,
+            "recorder_read": self.recorder_read.isoformat() if self.recorder_read else None,
+            "last_seen": self.last_seen.isoformat() if self.last_seen else None,
+            "circuits": {name: circuit.dump() for name, circuit in self.circuits.items()},
+            "kept": {
+                name: {day.isoformat(): cost for day, cost in sorted(days.items())}
+                for name, days in self.kept.items()
+            },
+        }
+
+    @classmethod
+    def load(cls, data: dict[str, Any]) -> Device:
+        read, seen = data["recorder_read"], data["last_seen"]
+        return cls(
+            model=str(data["model"]),
+            unit=UNITS[UNITS.index(data["unit"])],
+            circuits={str(name): Circuit.load(c) for name, c in data["circuits"].items()},
+            uses_total=bool(data["uses_total"]),
+            recorder_read=date.fromisoformat(read) if read else None,
+            last_seen=date.fromisoformat(seen) if seen else None,
+            kept={
+                str(name): {date.fromisoformat(day): float(cost) for day, cost in days.items()}
+                for name, days in data["kept"].items()
+            },
+        )
+
+
+class Diary:
+    """The gas of all devices, see the module doc."""
+
+    def __init__(self) -> None:
+        self.devices: dict[str, Device] = {}
+
+    @classmethod
+    def load(cls, data: dict[str, Any]) -> Diary:
+        """Restore what dump() saved.
+
+        Raises if anything in it is not understood: a half-read diary would be
+        saved over the complete one.
+        """
+        diary = cls()
+        diary.devices = {str(key): Device.load(item) for key, item in data["devices"].items()}
+        return diary
+
+    def dump(self) -> dict[str, Any]:
+        return {"devices": {key: device.dump() for key, device in self.devices.items()}}
+
+    def close_days(self, today: date) -> bool:
+        """Carry over the running day of every circuit once it is past."""
+        return any([c.close(today) for device in self.devices.values() for c in device.circuits.values()])
+
+    def read(self, snapshot: ExtrasDevice, today: date) -> bool:
+        """Take the values of one poll of one device; whether a closed value changed."""
+        unit = gas_unit(snapshot.features)
+        if unit is None or fetch_date(snapshot.cache_time) != today:
+            return False
+        device = self.devices.get(snapshot.identifier)
+        changed = device is None
+        if device is None:
+            device = self.devices[snapshot.identifier] = Device(snapshot.model, unit)
+        if device.unit != unit:
+            if not device.other_unit:
+                device.other_unit = True
+                _LOGGER.warning(
+                    "The gas diary of %s is in %s, but the device now reports %s. Its gas is not recorded",
+                    snapshot.model,
+                    device.unit,
+                    unit,
+                )
+            return False  # m³ and kWh have no common sum
+        device.other_unit = False
+        uses_total = _needs_total(snapshot.features)
+        if (device.model, device.uses_total, device.last_seen) != (snapshot.model, uses_total, today):
+            device.model, device.uses_total, device.last_seen = snapshot.model, uses_total, today
+            changed = True
+        for name in device.names():
+            changed |= device.circuit(name).read(snapshot.features, name, snapshot.array_status, today)
+        return changed
+
+
+async def async_load_diary(hass: HomeAssistant, entry_id: str) -> Diary | None:
+    """The saved diary, None if there is none.
+
+    Raises HomeAssistantError if it cannot be read, for example after going
+    back from a release with a newer format; the file is left as it is.
+    """
+    try:
+        data = await diary_store(hass, entry_id).async_load()
+        return None if data is None else Diary.load(data)
+    except (NotImplementedError, KeyError, TypeError, ValueError, AttributeError) as err:
+        raise HomeAssistantError(translation_domain=DOMAIN, translation_key="gas_diary_unreadable") from err

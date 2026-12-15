@@ -1,0 +1,679 @@
+{
+ "entities": {
+  "7633_dev_1-extras-api_data_from": {
+   "entity_id": "sensor.e3_vitodens_200_api_data_from",
+   "disabled": false,
+   "state": "2026-03-10T11:00:00+00:00",
+   "attributes": {
+    "device_class": "timestamp"
+   }
+  },
+  "7633_dev_1-extras-boiler_target_temperature": {
+   "entity_id": "sensor.e3_vitodens_200_boiler_target_temperature",
+   "disabled": false,
+   "state": "50",
+   "attributes": {
+    "device_class": "temperature",
+    "feature": "heating.boiler.temperature",
+    "state_class": "measurement",
+    "unit_of_measurement": "°C"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_dhw_previous_day": {
+   "entity_id": "sensor.e3_vitodens_200_gas_hot_water_previous_day",
+   "disabled": false,
+   "state": "0.9",
+   "attributes": {
+    "device_class": "gas",
+    "feature": "heating.gas.consumption.dhw",
+    "history": {
+     "2026-03-09": 0.9,
+     "2026-03-08": 1.1,
+     "2026-03-07": 0.8,
+     "2026-03-06": 1.2,
+     "2026-03-05": 1.0,
+     "2026-03-04": 0.7,
+     "2026-03-03": 0.9
+    },
+    "period": "2026-03-09",
+    "unit_of_measurement": "m³"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_dhw_previous_month": {
+   "entity_id": "sensor.e3_vitodens_200_gas_hot_water_previous_month",
+   "disabled": false,
+   "state": "46.0",
+   "attributes": {
+    "device_class": "gas",
+    "feature": "heating.gas.consumption.dhw",
+    "history": {
+     "2026-02": 46.0,
+     "2026-01": 52.0,
+     "2025-12": 48.0,
+     "2025-11": 36.0,
+     "2025-10": 18.0,
+     "2025-09": 8.0,
+     "2025-08": 3.0,
+     "2025-07": 2.8,
+     "2025-06": 4.0,
+     "2025-05": 10.0,
+     "2025-04": 24.0,
+     "2025-03": 38.0
+    },
+    "period": "2026-02",
+    "unit_of_measurement": "m³"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_dhw_previous_year": {
+   "entity_id": "sensor.e3_vitodens_200_gas_hot_water_previous_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-gas_consumption_heating_previous_day": {
+   "entity_id": "sensor.e3_vitodens_200_gas_heating_previous_day",
+   "disabled": false,
+   "state": "8.4",
+   "attributes": {
+    "device_class": "gas",
+    "feature": "heating.gas.consumption.heating",
+    "history": {
+     "2026-03-09": 8.4,
+     "2026-03-08": 7.9,
+     "2026-03-07": 9.2,
+     "2026-03-06": 10.1,
+     "2026-03-05": 6.6,
+     "2026-03-04": 7.0,
+     "2026-03-03": 8.8
+    },
+    "period": "2026-03-09",
+    "unit_of_measurement": "m³"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_heating_previous_month": {
+   "entity_id": "sensor.e3_vitodens_200_gas_heating_previous_month",
+   "disabled": false,
+   "state": "184.0",
+   "attributes": {
+    "device_class": "gas",
+    "feature": "heating.gas.consumption.heating",
+    "history": {
+     "2026-02": 184.0,
+     "2026-01": 208.0,
+     "2025-12": 192.0,
+     "2025-11": 144.0,
+     "2025-10": 72.0,
+     "2025-09": 32.0,
+     "2025-08": 12.0,
+     "2025-07": 11.2,
+     "2025-06": 16.0,
+     "2025-05": 40.0,
+     "2025-04": 96.0,
+     "2025-03": 152.0
+    },
+    "period": "2026-02",
+    "unit_of_measurement": "m³"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_heating_previous_year": {
+   "entity_id": "sensor.e3_vitodens_200_gas_heating_previous_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-gas_consumption_total_previous_day": {
+   "entity_id": "sensor.e3_vitodens_200_gas_total_previous_day",
+   "disabled": false,
+   "state": "9.3",
+   "attributes": {
+    "device_class": "gas",
+    "feature": "heating.gas.consumption.total",
+    "history": {
+     "2026-03-09": 9.3,
+     "2026-03-08": 9.0,
+     "2026-03-07": 10.0,
+     "2026-03-06": 11.3,
+     "2026-03-05": 7.6,
+     "2026-03-04": 7.7,
+     "2026-03-03": 9.7
+    },
+    "period": "2026-03-09",
+    "unit_of_measurement": "m³"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_total_previous_month": {
+   "entity_id": "sensor.e3_vitodens_200_gas_total_previous_month",
+   "disabled": false,
+   "state": "230.0",
+   "attributes": {
+    "device_class": "gas",
+    "feature": "heating.gas.consumption.total",
+    "history": {
+     "2026-02": 230.0,
+     "2026-01": 260.0,
+     "2025-12": 240.0,
+     "2025-11": 180.0,
+     "2025-10": 90.0,
+     "2025-09": 40.0,
+     "2025-08": 15.0,
+     "2025-07": 14.0,
+     "2025-06": 20.0,
+     "2025-05": 50.0,
+     "2025-04": 120.0,
+     "2025-03": 190.0
+    },
+    "period": "2026-02",
+    "unit_of_measurement": "m³"
+   }
+  },
+  "7633_dev_1-extras-gas_consumption_total_previous_year": {
+   "entity_id": "sensor.e3_vitodens_200_gas_total_previous_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-gas_energy_dhw_currentDay": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_hot_water_today",
+   "disabled": false,
+   "state": "24.15",
+   "attributes": {
+    "calorific_value": 11.5,
+    "device_class": "energy",
+    "feature": "heating.gas.consumption.summary.dhw",
+    "gas_m3": 2.1,
+    "state_class": "total_increasing",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-gas_energy_dhw_currentMonth": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_hot_water_this_month",
+   "disabled": false,
+   "state": "707.25",
+   "attributes": {
+    "calorific_value": 11.5,
+    "device_class": "energy",
+    "feature": "heating.gas.consumption.summary.dhw",
+    "gas_m3": 61.5,
+    "state_class": "total_increasing",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-gas_energy_dhw_currentYear": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_hot_water_this_year",
+   "disabled": false,
+   "state": "5152.0",
+   "attributes": {
+    "calorific_value": 11.5,
+    "device_class": "energy",
+    "feature": "heating.gas.consumption.summary.dhw",
+    "gas_m3": 448.0,
+    "state_class": "total_increasing",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-gas_energy_dhw_lastMonth": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_hot_water_last_month",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-gas_energy_dhw_lastYear": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_hot_water_last_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-gas_energy_heating_currentDay": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_heating_today",
+   "disabled": false,
+   "state": "24.15",
+   "attributes": {
+    "calorific_value": 11.5,
+    "device_class": "energy",
+    "feature": "heating.gas.consumption.summary.heating",
+    "gas_m3": 2.1,
+    "state_class": "total_increasing",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-gas_energy_heating_currentMonth": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_heating_this_month",
+   "disabled": false,
+   "state": "707.25",
+   "attributes": {
+    "calorific_value": 11.5,
+    "device_class": "energy",
+    "feature": "heating.gas.consumption.summary.heating",
+    "gas_m3": 61.5,
+    "state_class": "total_increasing",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-gas_energy_heating_currentYear": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_heating_this_year",
+   "disabled": false,
+   "state": "5152.0",
+   "attributes": {
+    "calorific_value": 11.5,
+    "device_class": "energy",
+    "feature": "heating.gas.consumption.summary.heating",
+    "gas_m3": 448.0,
+    "state_class": "total_increasing",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-gas_energy_heating_lastMonth": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_heating_last_month",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-gas_energy_heating_lastYear": {
+   "entity_id": "sensor.e3_vitodens_200_gas_energy_heating_last_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-power_consumption_dhw_previous_day": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_hot_water_previous_day",
+   "disabled": false,
+   "state": "0.1",
+   "attributes": {
+    "device_class": "energy",
+    "feature": "heating.power.consumption.dhw",
+    "history": {
+     "2026-03-09": 0.1,
+     "2026-03-08": 0.2,
+     "2026-03-07": 0.1,
+     "2026-03-06": 0.1,
+     "2026-03-05": 0.2,
+     "2026-03-04": 0.1,
+     "2026-03-03": 0.1
+    },
+    "period": "2026-03-09",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-power_consumption_dhw_previous_month": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_hot_water_previous_month",
+   "disabled": false,
+   "state": "46.0",
+   "attributes": {
+    "device_class": "energy",
+    "feature": "heating.power.consumption.dhw",
+    "history": {
+     "2026-02": 46.0,
+     "2026-01": 52.0,
+     "2025-12": 48.0,
+     "2025-11": 36.0,
+     "2025-10": 18.0,
+     "2025-09": 8.0,
+     "2025-08": 3.0,
+     "2025-07": 2.8,
+     "2025-06": 4.0,
+     "2025-05": 10.0,
+     "2025-04": 24.0,
+     "2025-03": 38.0
+    },
+    "period": "2026-02",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-power_consumption_dhw_previous_year": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_hot_water_previous_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-power_consumption_heating_previous_day": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_heating_previous_day",
+   "disabled": false,
+   "state": "0.6",
+   "attributes": {
+    "device_class": "energy",
+    "feature": "heating.power.consumption.heating",
+    "history": {
+     "2026-03-09": 0.6,
+     "2026-03-08": 0.5,
+     "2026-03-07": 0.7,
+     "2026-03-06": 0.8,
+     "2026-03-05": 0.5,
+     "2026-03-04": 0.4,
+     "2026-03-03": 0.6
+    },
+    "period": "2026-03-09",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-power_consumption_heating_previous_month": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_heating_previous_month",
+   "disabled": false,
+   "state": "184.0",
+   "attributes": {
+    "device_class": "energy",
+    "feature": "heating.power.consumption.heating",
+    "history": {
+     "2026-02": 184.0,
+     "2026-01": 208.0,
+     "2025-12": 192.0,
+     "2025-11": 144.0,
+     "2025-10": 72.0,
+     "2025-09": 32.0,
+     "2025-08": 12.0,
+     "2025-07": 11.2,
+     "2025-06": 16.0,
+     "2025-05": 40.0,
+     "2025-04": 96.0,
+     "2025-03": 152.0
+    },
+    "period": "2026-02",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-power_consumption_heating_previous_year": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_heating_previous_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  },
+  "7633_dev_1-extras-power_consumption_total_previous_day": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_total_previous_day",
+   "disabled": false,
+   "state": "0.7",
+   "attributes": {
+    "device_class": "energy",
+    "feature": "heating.power.consumption.total",
+    "history": {
+     "2026-03-09": 0.7,
+     "2026-03-08": 0.7,
+     "2026-03-07": 0.8,
+     "2026-03-06": 0.9,
+     "2026-03-05": 0.7,
+     "2026-03-04": 0.5,
+     "2026-03-03": 0.7
+    },
+    "period": "2026-03-09",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-power_consumption_total_previous_month": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_total_previous_month",
+   "disabled": false,
+   "state": "230.0",
+   "attributes": {
+    "device_class": "energy",
+    "feature": "heating.power.consumption.total",
+    "history": {
+     "2026-02": 230.0,
+     "2026-01": 260.0,
+     "2025-12": 240.0,
+     "2025-11": 180.0,
+     "2025-10": 90.0,
+     "2025-09": 40.0,
+     "2025-08": 15.0,
+     "2025-07": 14.0,
+     "2025-06": 20.0,
+     "2025-05": 50.0,
+     "2025-04": 120.0,
+     "2025-03": 190.0
+    },
+    "period": "2026-02",
+    "unit_of_measurement": "kWh"
+   }
+  },
+  "7633_dev_1-extras-power_consumption_total_previous_year": {
+   "entity_id": "sensor.e3_vitodens_200_electricity_total_previous_year",
+   "disabled": true,
+   "state": null,
+   "attributes": null
+  }
+ },
+ "statistics": {
+  "vicare_extras:7633_dev_1_electricity_dhw": {
+   "name": "E3 Vitodens 200 electricity hot water (daily, Viessmann)",
+   "unit": "kWh",
+   "rows": [
+    [
+     1772492400.0,
+     0.1,
+     0.1
+    ],
+    [
+     1772578800.0,
+     0.1,
+     0.2
+    ],
+    [
+     1772665200.0,
+     0.2,
+     0.4
+    ],
+    [
+     1772751600.0,
+     0.1,
+     0.5
+    ],
+    [
+     1772838000.0,
+     0.1,
+     0.6
+    ],
+    [
+     1772924400.0,
+     0.2,
+     0.8
+    ],
+    [
+     1773010800.0,
+     0.1,
+     0.9
+    ]
+   ]
+  },
+  "vicare_extras:7633_dev_1_electricity_heating": {
+   "name": "E3 Vitodens 200 electricity heating (daily, Viessmann)",
+   "unit": "kWh",
+   "rows": [
+    [
+     1772492400.0,
+     0.6,
+     0.6
+    ],
+    [
+     1772578800.0,
+     0.4,
+     1.0
+    ],
+    [
+     1772665200.0,
+     0.5,
+     1.5
+    ],
+    [
+     1772751600.0,
+     0.8,
+     2.3
+    ],
+    [
+     1772838000.0,
+     0.7,
+     3.0
+    ],
+    [
+     1772924400.0,
+     0.5,
+     3.5
+    ],
+    [
+     1773010800.0,
+     0.6,
+     4.1
+    ]
+   ]
+  },
+  "vicare_extras:7633_dev_1_electricity_total": {
+   "name": "E3 Vitodens 200 electricity total (daily, Viessmann)",
+   "unit": "kWh",
+   "rows": [
+    [
+     1772492400.0,
+     0.7,
+     0.7
+    ],
+    [
+     1772578800.0,
+     0.5,
+     1.2
+    ],
+    [
+     1772665200.0,
+     0.7,
+     1.9
+    ],
+    [
+     1772751600.0,
+     0.9,
+     2.8
+    ],
+    [
+     1772838000.0,
+     0.8,
+     3.6
+    ],
+    [
+     1772924400.0,
+     0.7,
+     4.3
+    ],
+    [
+     1773010800.0,
+     0.7,
+     5.0
+    ]
+   ]
+  },
+  "vicare_extras:7633_dev_1_gas_dhw": {
+   "name": "E3 Vitodens 200 gas hot water (daily, Viessmann)",
+   "unit": "m³",
+   "rows": [
+    [
+     1772492400.0,
+     0.9,
+     0.9
+    ],
+    [
+     1772578800.0,
+     0.7,
+     1.6
+    ],
+    [
+     1772665200.0,
+     1.0,
+     2.6
+    ],
+    [
+     1772751600.0,
+     1.2,
+     3.8
+    ],
+    [
+     1772838000.0,
+     0.8,
+     4.6
+    ],
+    [
+     1772924400.0,
+     1.1,
+     5.7
+    ],
+    [
+     1773010800.0,
+     0.9,
+     6.6
+    ]
+   ]
+  },
+  "vicare_extras:7633_dev_1_gas_heating": {
+   "name": "E3 Vitodens 200 gas heating (daily, Viessmann)",
+   "unit": "m³",
+   "rows": [
+    [
+     1772492400.0,
+     8.8,
+     8.8
+    ],
+    [
+     1772578800.0,
+     7.0,
+     15.8
+    ],
+    [
+     1772665200.0,
+     6.6,
+     22.4
+    ],
+    [
+     1772751600.0,
+     10.1,
+     32.5
+    ],
+    [
+     1772838000.0,
+     9.2,
+     41.7
+    ],
+    [
+     1772924400.0,
+     7.9,
+     49.6
+    ],
+    [
+     1773010800.0,
+     8.4,
+     58.0
+    ]
+   ]
+  },
+  "vicare_extras:7633_dev_1_gas_total": {
+   "name": "E3 Vitodens 200 gas total (daily, Viessmann)",
+   "unit": "m³",
+   "rows": [
+    [
+     1772492400.0,
+     9.7,
+     9.7
+    ],
+    [
+     1772578800.0,
+     7.7,
+     17.4
+    ],
+    [
+     1772665200.0,
+     7.6,
+     25.0
+    ],
+    [
+     1772751600.0,
+     11.3,
+     36.3
+    ],
+    [
+     1772838000.0,
+     10.0,
+     46.3
+    ],
+    [
+     1772924400.0,
+     9.0,
+     55.3
+    ],
+    [
+     1773010800.0,
+     9.3,
+     64.6
+    ]
+   ]
+  }
+ }
+}

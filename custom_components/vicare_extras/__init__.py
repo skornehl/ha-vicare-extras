@@ -11,7 +11,7 @@ import logging
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import (
     config_validation as cv,
     device_registry as dr,
@@ -25,6 +25,7 @@ from .const import (
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
     DOMAIN,
+    SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
 )
 from .coordinator import (
@@ -44,6 +45,9 @@ from .core_overlap import (
     unique_ids,
 )
 from .entity import device_specs
+from .gas_costs import Tariff, read_tariff
+from .gas_diary import async_load_diary, diary_store
+from .gas_sensors import gas_cost_keys
 from .hygiene import hygiene_keys
 from .power_check import ELECTRICITY, GAS, Family
 from .programs import program_switch_keys
@@ -96,9 +100,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     entry.runtime_data = coordinator
     # Weiche: values the core already provides for a device are skipped.
     coordinator.core_keys = await async_core_keys(hass)
+    # Before the options and tariffs are read: a change during the setup must
+    # not be missed.
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    await _async_start_gas_costs(hass, entry, coordinator)
     _async_cleanup_registries(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     imports = ((CONF_IMPORT_ELECTRICITY, ELECTRICITY), (CONF_IMPORT_GAS, GAS))
     if families := [family for option, family in imports if entry.options.get(option)]:
         _async_start_statistics_import(hass, entry, coordinator, families)
@@ -126,12 +133,56 @@ def _async_start_statistics_import(
     _run()
 
 
+def gas_tariffs(entry: ViCareExtrasConfigEntry) -> list[Tariff]:
+    """The gas tariffs of the entry, the oldest one first."""
+    return sorted(
+        (
+            read_tariff(subentry.data)
+            for subentry in entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_GAS_TARIFF
+        ),
+        key=lambda tariff: tariff.valid_from,
+    )
+
+
+async def _async_start_gas_costs(
+    hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator
+) -> None:
+    """Keep the gas diary and the costs up to date, once there was a tariff."""
+    tariffs = gas_tariffs(entry)
+    readable = True
+    try:
+        diary = await async_load_diary(hass, entry.entry_id)
+    except HomeAssistantError:
+        _LOGGER.exception("The gas diary cannot be read. It is left as it is, and there are no gas costs")
+        diary, readable = None, False
+    if not tariffs and diary is None:
+        return
+    # Imported here: it needs the recorder.
+    from .gas_tracker import GasTracker
+
+    tracker = coordinator.gas = GasTracker(hass, entry, tariffs, diary)
+    if not readable:
+        # The sensors stay, without a value. Nothing is written or saved.
+        return
+
+    def _run() -> None:
+        entry.async_create_background_task(
+            hass, tracker.async_update(coordinator.data), "vicare_extras_gas_costs"
+        )
+
+    entry.async_on_unload(tracker.async_stop)
+    entry.async_on_unload(coordinator.async_add_listener(_run))
+    _run()
+
+
 def expected_unique_ids(coordinator: ViCareExtrasCoordinator, identifier: str) -> set[str]:
     """Every unique ID the integration creates for a device right now."""
     device = coordinator.data[identifier]
     keys = {spec.key for spec in device_specs(coordinator, device)}
     keys |= hygiene_keys(device, coordinator.overlap(identifier)[0])
     keys |= program_switch_keys(device)
+    keys |= gas_cost_keys(coordinator, device)
     keys.add("api_data_from")
     return unique_ids(identifier, keys)
 
@@ -196,3 +247,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
     await arrays_store(hass, entry.entry_id).async_remove()
+    await diary_store(hass, entry.entry_id).async_remove()
