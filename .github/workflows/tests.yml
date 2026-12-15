@@ -20,6 +20,28 @@ jobs:
         # Coverage per module in the log; the run fails below 95 % in total.
         run: pytest -q tests --cov --cov-report=term-missing --cov-fail-under=95
 
+  pytest-oldest:
+    name: pytest (oldest Home Assistant)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install test requirements
+        # The release for Home Assistant 2026.1.0, the minimum in hacs.json.
+        run: pip install pytest-homeassistant-custom-component==0.13.305 PyViCare
+      - name: Check that it is the minimum in hacs.json
+        run: |
+          version=$(python -c "from homeassistant.const import __version__; print(__version__)")
+          minimum=$(jq -r .homeassistant hacs.json)
+          if [ "$version" != "$minimum" ]; then
+            echo "::error::The tests ran with Home Assistant $version, hacs.json has $minimum"
+            exit 1
+          fi
+      - name: Run tests
+        run: pytest -q tests
+
   mypy:
     name: mypy (strict)
     runs-on: ubuntu-latest

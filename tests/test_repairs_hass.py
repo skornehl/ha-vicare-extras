@@ -88,7 +88,9 @@ def _moves(hass) -> dict[str, dict]:
 async def _start_fix(hass):
     assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
     manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
-    result = await manager.async_init(DOMAIN, context={"issue_id": ISSUE_CORE_TAKEOVER})
+    # Home Assistant 2026.1 takes the issue from the data, later ones from the context.
+    issue = {"issue_id": ISSUE_CORE_TAKEOVER}
+    result = await manager.async_init(DOMAIN, context=dict(issue), data=dict(issue))
     return manager, result
 
 
