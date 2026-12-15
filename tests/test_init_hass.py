@@ -14,6 +14,7 @@ from custom_components.vicare_extras import expected_unique_ids
 from custom_components.vicare_extras.const import (
     CONF_ALLOW_RAW_COMMANDS,
     CONF_IMPORT_ELECTRICITY,
+    CONF_IMPORT_GAS,
     DOMAIN,
 )
 from custom_components.vicare_extras.core_overlap import ISSUE_CORE_TAKEOVER, issue_moves
@@ -312,3 +313,108 @@ async def test_frozen_array_is_unknown_and_not_imported(recorder_mock, extras_ha
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert key not in hass_storage
+
+
+def _consumption(kind: str, circuit: str, values: list[float], ts) -> dict:
+    unit = {"gas": "cubicMeter", "power": "kilowattHour"}[kind]
+    return feature(
+        f"heating.{kind}.consumption.{circuit}",
+        {"day": {"type": "array", "value": values, "unit": unit}},
+        timestamp=ts.isoformat(),
+    )
+
+
+async def _all_statistic_ids(hass) -> set[str]:
+    """Every statistic the integration wrote itself, without those of its sensors."""
+    from pytest_homeassistant_custom_component.components.recorder.common import (
+        async_wait_recording_done,
+    )
+
+    from homeassistant.components.recorder.statistics import list_statistic_ids
+
+    await async_wait_recording_done(hass)
+    ids = await hass.async_add_executor_job(list_statistic_ids, hass)
+    return {i["statistic_id"] for i in ids if i["source"] == DOMAIN}
+
+
+async def _pass_midnight(hass, entry, dev, today) -> None:
+    """The next fetch, after both arrays moved on by one day."""
+    dev.api.service._cache["data"] = [
+        *_features(),
+        _consumption("power", "total", [0.1, 0.4, 0.3], today),
+        _consumption("gas", "total", [0.5, 6.0, 5.5], today),
+    ]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+async def test_update_from_1_4_6_keeps_electricity_and_adds_no_gas_statistics(
+    recorder_mock, extras_hass, hass_storage
+) -> None:
+    """A gas boiler whose owner already imports its (auxiliary) electricity."""
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.vicare_extras.power_check import GAS
+    from custom_components.vicare_extras.statistics_import import statistic_id
+
+    hass = extras_hass
+    now = dt_util.utcnow()
+    yesterday = now - timedelta(days=1)
+    before = _consumption("power", "total", [0.4, 0.3, 0.2], yesterday)
+    gas = _consumption("gas", "total", [6.0, 5.5, 5.0], yesterday)
+    entry, dev, _, registry = await _setup(
+        hass,
+        {CONF_ALLOW_RAW_COMMANDS: False, CONF_IMPORT_ELECTRICITY: True},
+        features=[*_features(), before, gas],
+    )
+    # What 1.4.6 left behind: the checked electricity array and its entity.
+    key = f"{DOMAIN}.{entry.entry_id}.arrays"
+    seen = {
+        "label": dt_util.as_local(yesterday).date().isoformat(), "values": [0.4, 0.3, 0.2],
+        "moved": None, "waiting": False, "frozen": False, "changed_at": None,
+    }
+    name = f"{IDENT}|heating.power.consumption.total|day"
+    hass_storage[key] = {
+        "version": 1, "minor_version": 1, "key": key, "data": {"arrays": {name: seen}, "adds_up": []},
+    }
+    old = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{IDENT}-extras-power_consumption_total_previous_day",
+        suggested_object_id="my_electricity", config_entry=entry,
+    )
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await _pass_midnight(hass, entry, dev, now)
+    assert registry.async_get(old.entity_id) is not None
+    assert hass.states.get(old.entity_id).state == "0.4"
+    gas_state = hass.states.get(_uid(registry, "sensor", "gas_consumption_total_previous_day"))
+    assert gas_state.state == "6.0"
+    assert gas_state.attributes["unit_of_measurement"] == "m³"
+    assert gas_state.attributes["device_class"] == "gas"
+    assert await _all_statistic_ids(hass) == {f"vicare_extras:{IDENT}_electricity_total"}
+
+    # Switching the gas import on adds gas; its array has already moved today.
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_IMPORT_GAS: True})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert await _all_statistic_ids(hass) == {
+        f"vicare_extras:{IDENT}_electricity_total",
+        statistic_id(IDENT, "total", GAS),
+    }
+
+
+async def test_gas_import_alone_writes_no_electricity(recorder_mock, extras_hass) -> None:
+    from homeassistant.util import dt as dt_util
+
+    hass = extras_hass
+    now = dt_util.utcnow()
+    yesterday = now - timedelta(days=1)
+    arrays = [
+        _consumption("power", "total", [0.4, 0.3, 0.2], yesterday),
+        _consumption("gas", "total", [6.0, 5.5, 5.0], yesterday),
+    ]
+    entry, dev, _, _ = await _setup(hass, {CONF_IMPORT_GAS: True}, features=[*_features(), *arrays])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert await _all_statistic_ids(hass) == set()  # not seen moving on yet
+    await _pass_midnight(hass, entry, dev, now)
+    assert await _all_statistic_ids(hass) == {f"vicare_extras:{IDENT}_gas_total"}

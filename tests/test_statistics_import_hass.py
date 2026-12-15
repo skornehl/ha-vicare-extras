@@ -20,14 +20,16 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.coordinator import ExtrasDevice
 from custom_components.vicare_extras.power_check import (
+    ELECTRICITY,
     FROZEN,
+    GAS,
     IMPLAUSIBLE,
     INCONSISTENT,
     OK,
     UNVERIFIED,
     ArrayCheck,
 )
-from custom_components.vicare_extras.statistics_import import ElectricityStatistics, statistic_id
+from custom_components.vicare_extras.statistics_import import DailyStatistics, statistic_id
 
 from .common import feature
 
@@ -64,7 +66,7 @@ async def _rows(hass, sid: str) -> list[dict]:
     return result.get(sid, [])
 
 
-async def _run(hass, stats: ElectricityStatistics, devices) -> None:
+async def _run(hass, stats: DailyStatistics, devices) -> None:
     await stats.async_update(devices)
     await async_wait_recording_done(hass)
 
@@ -72,7 +74,7 @@ async def _run(hass, stats: ElectricityStatistics, devices) -> None:
 async def test_window_is_written_rewritten_and_continued(recorder_mock, hass) -> None:
     await hass.config.async_set_time_zone("Europe/Berlin")
     sid = statistic_id("gw_dev", "heating")
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
 
     await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
     rows = await _rows(hass, sid)
@@ -82,7 +84,7 @@ async def test_window_is_written_rewritten_and_continued(recorder_mock, hass) ->
 
     # Same data again, also from a fresh instance (as after a restart): no duplicates
     await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T12:00:00Z")))
-    await _run(hass, ElectricityStatistics(hass), _device(_power("heating", DAYS, "2026-12-04T12:00:00Z")))
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), _device(_power("heating", DAYS, "2026-12-04T12:00:00Z")))
     assert len(await _rows(hass, sid)) == 7
 
     # Next day: 03.12. corrected 8.4 -> 9.0, 04.12. new; sums stay continuous
@@ -106,7 +108,7 @@ async def test_circuits_disabled_features_and_stale_timestamps(recorder_mock, ha
         _power("dhw", DAYS, ts, isEnabled=False),
         _power("total", DAYS, "2026-12-02T11:00:00Z"),  # timestamp two days before the fetch
     )
-    await _run(hass, ElectricityStatistics(hass), devices)
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), devices)
     assert len(await _rows(hass, statistic_id("gw_dev", "heating"))) == 7
     assert await _rows(hass, statistic_id("gw_dev", "dhw")) == []
     assert await _rows(hass, statistic_id("gw_dev", "total")) == []
@@ -115,12 +117,12 @@ async def test_circuits_disabled_features_and_stale_timestamps(recorder_mock, ha
 async def test_devices_without_arrays_write_nothing(recorder_mock, hass) -> None:
     gas = feature("heating.gas.consumption.summary.heating", {})
     devices = {"gw_dev": ExtrasDevice("gw_dev", "E3 Vitodens 200", {gas["feature"]: gas}, datetime.now())}
-    await _run(hass, ElectricityStatistics(hass), devices)
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), devices)
     assert await _rows(hass, statistic_id("gw_dev", "heating")) == []
 
 
 async def test_busy_run_is_skipped(recorder_mock, hass) -> None:
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     stats._busy = True
     await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
     assert await _rows(hass, statistic_id("gw_dev", "heating")) == []
@@ -130,7 +132,7 @@ async def test_busy_run_is_skipped(recorder_mock, hass) -> None:
 async def test_update_during_a_pass_runs_once_afterwards(recorder_mock, hass, monkeypatch) -> None:
     # Review on PR #30: a snapshot arriving while a pass waits for the
     # recorder must not be lost, and must not start a second writer.
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     first = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
     second = _device(_power("heating", DAYS, "2026-12-05T11:10:21Z"))
     third = _device(_power("heating", DAYS, "2026-12-06T11:10:21Z"))
@@ -150,7 +152,7 @@ async def test_update_during_a_pass_runs_once_afterwards(recorder_mock, hass, mo
 
 
 async def test_errors_are_logged_once_per_streak(recorder_mock, hass, caplog, monkeypatch) -> None:
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
 
     async def boom(sid):
         raise RuntimeError("db gone")
@@ -166,7 +168,7 @@ async def test_errors_are_logged_once_per_streak(recorder_mock, hass, caplog, mo
 
 
 async def test_without_recorder_warns_once(hass, caplog) -> None:
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     devices = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
     await stats.async_update(devices)
     await stats.async_update(devices)
@@ -176,7 +178,7 @@ async def test_without_recorder_warns_once(hass, caplog) -> None:
 
 async def test_missing_day_keeps_its_stored_value(recorder_mock, hass) -> None:
     sid = statistic_id("gw_dev", "heating")
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
     gap = list(DAYS)
     gap[2] = None  # 02.12. missing in a later fetch
@@ -195,7 +197,7 @@ async def test_unchanged_window_is_written_again_after_the_retry_time(recorder_m
     monkeypatch.setattr(mod, "async_add_external_statistics", lambda *a: (calls.append(1), real(*a)))
     clock = [1000.0]
     monkeypatch.setattr(mod, "time_monotonic", lambda: clock[0])
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     devices = _device(_power("heating", DAYS, "2026-12-04T11:10:21Z"))
     await _run(hass, stats, devices)
     await _run(hass, stats, devices)
@@ -208,7 +210,7 @@ async def test_unchanged_window_is_written_again_after_the_retry_time(recorder_m
 
 async def test_missing_newest_day_is_rewritten_with_a_correction(recorder_mock, hass) -> None:
     sid = statistic_id("gw_dev", "heating")
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     await _run(hass, stats, _device(_power("heating", DAYS, "2026-12-04T11:10:21Z")))
     later = list(DAYS)
     later[1] = None  # 03.12. missing
@@ -228,7 +230,7 @@ async def test_untrusted_arrays_are_not_written(recorder_mock, hass, status) -> 
         devices["gw_dev"].array_status = {}
     else:
         devices["gw_dev"].array_status = {("heating.power.consumption.total", "day"): status}
-    await _run(hass, ElectricityStatistics(hass), devices)
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), devices)
     assert await _rows(hass, statistic_id("gw_dev", "total")) == []
 
 
@@ -236,7 +238,7 @@ async def test_stored_days_stay_while_the_array_is_frozen(recorder_mock, hass) -
     """Days written from a current array are not overwritten by the frozen one."""
     await hass.config.async_set_time_zone("Europe/Berlin")
     sid = statistic_id("gw_dev", "total")
-    stats = ElectricityStatistics(hass)
+    stats = DailyStatistics(hass, [ELECTRICITY])
     days = [0.4, 11.1, 15.2, 17.2, 16, 16.1, 23, 26]
     await _run(hass, stats, _device(_power("total", days, "2026-12-04T11:10:21Z")))
     before = await _rows(hass, sid)
@@ -263,7 +265,81 @@ async def test_closed_days_are_imported_while_today_is_implausible(recorder_mock
     devices = _device(*features)
     devices["gw_dev"].array_status = check.update("gw_dev", {f["feature"]: f for f in features})
     assert devices["gw_dev"].array_status[("heating.power.consumption.total", "day[0]")] == IMPLAUSIBLE
-    await _run(hass, ElectricityStatistics(hass), devices)
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), devices)
     for circuit, values in closed.items():
         rows = await _rows(hass, statistic_id("gw_dev", circuit))
         assert [r["state"] for r in rows] == values[::-1]
+
+
+# ------------------------------------------------------------------ gas (issue #49)
+
+GAS_DAYS = [0.5, 4.5, 6.0, 5.25, 7.0, 3.5, 4.0, 5.0]
+
+
+def _gas(circuit: str, unit: str | None = "cubicMeter", values: list[float] = GAS_DAYS, ts: str = "2026-03-10T11:00:00Z") -> dict:
+    day = {"type": "array", "value": values, **({"unit": unit} if unit else {})}
+    return feature(f"heating.gas.consumption.{circuit}", {"day": day}, timestamp=ts)
+
+
+async def _metadata(hass, sid: str) -> dict:
+    ids = await get_instance(hass).async_add_executor_job(list_statistic_ids, hass, {sid})
+    assert len(ids) == 1
+    return ids[0]
+
+
+@pytest.mark.parametrize(
+    ("api_unit", "unit", "unit_class"), [("cubicMeter", "m³", "volume"), ("kilowattHour", "kWh", "energy")]
+)
+async def test_gas_is_written_in_the_unit_of_the_api(recorder_mock, hass, api_unit, unit, unit_class) -> None:
+    await hass.config.async_set_time_zone("Europe/Berlin")
+    sid = statistic_id("gw_dev", "total", GAS)
+    stats = DailyStatistics(hass, [GAS])
+    await _run(hass, stats, _device(_gas("total", api_unit)))
+    rows = await _rows(hass, sid)
+    assert [r["state"] for r in rows] == GAS_DAYS[:0:-1]
+    assert rows[-1]["sum"] == sum(GAS_DAYS[1:])
+    meta = await _metadata(hass, sid)
+    assert (meta["statistics_unit_of_measurement"], meta["unit_class"]) == (unit, unit_class)
+    assert meta["name"] == "E3 Vitocal 17 gas total (daily, Viessmann)"
+
+    # The next day continues the sum.
+    await _run(hass, stats, _device(_gas("total", api_unit, [1.0, 8.0, *GAS_DAYS[1:7]], "2026-03-11T11:00:00Z")))
+    rows = await _rows(hass, sid)
+    assert len(rows) == 8
+    assert rows[-1]["sum"] == sum(GAS_DAYS[1:]) + 8.0
+
+
+async def test_only_the_chosen_kind_is_written(recorder_mock, hass) -> None:
+    ts = "2026-03-10T11:00:00Z"
+    devices = _device(_gas("total"), _power("total", DAYS, ts))
+    power, gas = statistic_id("gw_dev", "total"), statistic_id("gw_dev", "total", GAS)
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), devices)
+    assert len(await _rows(hass, power)) == 7
+    assert await _rows(hass, gas) == []
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY, GAS]), devices)
+    assert len(await _rows(hass, power)) == 7
+    assert len(await _rows(hass, gas)) == 7
+
+
+async def test_changed_gas_unit_is_not_mixed_into_the_sum(recorder_mock, hass, caplog) -> None:
+    sid = statistic_id("gw_dev", "total", GAS)
+    stats = DailyStatistics(hass, [GAS])
+    await _run(hass, stats, _device(_gas("total")))
+    before = await _rows(hass, sid)
+    in_kwh = [round(v * 11, 1) for v in GAS_DAYS]
+    for _ in range(2):
+        await _run(hass, stats, _device(_gas("total", "kilowattHour", in_kwh)))
+    assert await _rows(hass, sid) == before
+    assert (await _metadata(hass, sid))["statistics_unit_of_measurement"] == "m³"
+    assert caplog.text.count("it is stored in m³, but the device now reports kWh") == 1
+
+
+@pytest.mark.parametrize("status", [FROZEN, INCONSISTENT, UNVERIFIED])
+async def test_untrusted_gas_is_not_written(recorder_mock, hass, status) -> None:
+    await _run(hass, DailyStatistics(hass, [GAS]), _device(_gas("heating"), status=status))
+    assert await _rows(hass, statistic_id("gw_dev", "heating", GAS)) == []
+
+
+async def test_gas_without_a_unit_is_not_written(recorder_mock, hass) -> None:
+    await _run(hass, DailyStatistics(hass, [GAS]), _device(_gas("heating", None)))
+    assert await _rows(hass, statistic_id("gw_dev", "heating", GAS)) == []

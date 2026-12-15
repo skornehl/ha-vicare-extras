@@ -25,12 +25,14 @@
         "data": {
           "calorific_value": "Calorische waarde (kWh/m³)",
           "allow_raw_commands": "Willekeurige API-opdrachten toestaan (execute_command)",
-          "import_electricity_statistics": "Dagelijks stroomverbruik in langetermijnstatistieken opnemen"
+          "import_electricity_statistics": "Dagelijks stroomverbruik in langetermijnstatistieken opnemen",
+          "import_gas_statistics": "Dagelijks gasverbruik in langetermijnstatistieken opnemen"
         },
         "data_description": {
           "calorific_value": "Volgens je gasrekening. Laat leeg om de gasenergiesensoren te verwijderen.",
           "allow_raw_commands": "Staat beheerders toe om met de actie vicare_extras.execute_command elke opdracht van elke functie te verzenden. Opdrachten worden nog steeds gecontroleerd tegen de grenzen van de API, terugzetten naar fabrieksinstellingen blijft geblokkeerd. Laat uit tenzij je het nodig hebt.",
-          "import_electricity_statistics": "Warmtepompen: schrijft elke afgesloten dag uit de stroomlijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard. Dagen waarop Home Assistant uit stond worden aangevuld, zolang Viessmann ze nog heeft (7 dagen). Alleen lijsten die om middernacht zichtbaar zijn doorgeschoven worden geschreven, dus de eerste import kan tot de volgende dag duren."
+          "import_electricity_statistics": "Warmtepompen: schrijft elke afgesloten dag uit de stroomlijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard. Dagen waarop Home Assistant uit stond worden aangevuld, zolang Viessmann ze nog heeft (7 dagen). Alleen lijsten die om middernacht zichtbaar zijn doorgeschoven worden geschreven, dus de eerste import kan tot de volgende dag duren.",
+          "import_gas_statistics": "Gasketels: schrijft elke afgesloten dag uit de gaslijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard, in m³ of kWh, zoals het apparaat het meldt. Verder hetzelfde als bij stroom."
         }
       }
     }
@@ -855,6 +857,42 @@
       },
       "power_consumption_total_previous_year": {
         "name": "Stroomverbruik totaal vorig jaar"
+      },
+      "gas_consumption_heating_previous_day": {
+        "name": "Gasverbruik verwarming vorige dag"
+      },
+      "gas_consumption_heating_previous_week": {
+        "name": "Gasverbruik verwarming vorige week"
+      },
+      "gas_consumption_heating_previous_month": {
+        "name": "Gasverbruik verwarming vorige maand"
+      },
+      "gas_consumption_heating_previous_year": {
+        "name": "Gasverbruik verwarming vorig jaar"
+      },
+      "gas_consumption_dhw_previous_day": {
+        "name": "Gasverbruik SWW vorige dag"
+      },
+      "gas_consumption_dhw_previous_week": {
+        "name": "Gasverbruik SWW vorige week"
+      },
+      "gas_consumption_dhw_previous_month": {
+        "name": "Gasverbruik SWW vorige maand"
+      },
+      "gas_consumption_dhw_previous_year": {
+        "name": "Gasverbruik SWW vorig jaar"
+      },
+      "gas_consumption_total_previous_day": {
+        "name": "Gasverbruik totaal vorige dag"
+      },
+      "gas_consumption_total_previous_week": {
+        "name": "Gasverbruik totaal vorige week"
+      },
+      "gas_consumption_total_previous_month": {
+        "name": "Gasverbruik totaal vorige maand"
+      },
+      "gas_consumption_total_previous_year": {
+        "name": "Gasverbruik totaal vorig jaar"
       },
       "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"

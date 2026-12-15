@@ -11,6 +11,7 @@ from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.vicare_extras.const import (
     CONF_IMPORT_ELECTRICITY,
+    CONF_IMPORT_GAS,
     CONF_ALLOW_RAW_COMMANDS,
     CONF_CALORIFIC_VALUE,
     DOMAIN,
@@ -79,7 +80,11 @@ async def test_options_flow_suggests_and_clears_calorific_value(extras_hass) -> 
         result["flow_id"], {CONF_ALLOW_RAW_COMMANDS: False}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_ALLOW_RAW_COMMANDS: False, CONF_IMPORT_ELECTRICITY: False}
+    assert entry.options == {
+        CONF_ALLOW_RAW_COMMANDS: False,
+        CONF_IMPORT_ELECTRICITY: False,
+        CONF_IMPORT_GAS: False,
+    }
 
 
 async def test_options_flow_changes_calorific_value(extras_hass) -> None:
@@ -95,6 +100,7 @@ async def test_options_flow_changes_calorific_value(extras_hass) -> None:
         CONF_CALORIFIC_VALUE: 10.9,
         CONF_ALLOW_RAW_COMMANDS: True,
         CONF_IMPORT_ELECTRICITY: False,
+        CONF_IMPORT_GAS: False,
     }
 
 
@@ -108,6 +114,21 @@ async def test_options_flow_enables_electricity_import(extras_hass) -> None:
         result["flow_id"], {CONF_IMPORT_ELECTRICITY: True}
     )
     assert entry.options[CONF_IMPORT_ELECTRICITY] is True
+    assert entry.options[CONF_IMPORT_GAS] is False
+
+
+async def test_options_flow_enables_gas_import_only(extras_hass) -> None:
+    """Off until switched on, also for somebody who already imports electricity."""
+    hass = extras_hass
+    hass.config.components.add("vicare")
+    entry = MockConfigEntry(domain=DOMAIN, options={CONF_IMPORT_ELECTRICITY: True}, minor_version=2)
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    markers = {str(marker): marker for marker in result["data_schema"].schema}
+    assert markers[CONF_IMPORT_ELECTRICITY].default() is True
+    assert markers[CONF_IMPORT_GAS].default() is False
+    await hass.config_entries.options.async_configure(result["flow_id"], {CONF_IMPORT_GAS: True})
+    assert entry.options[CONF_IMPORT_GAS] is True
 
 
 async def test_migration_keeps_raw_commands_for_existing_entries(extras_hass) -> None:

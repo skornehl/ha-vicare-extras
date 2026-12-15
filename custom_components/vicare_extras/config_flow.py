@@ -21,6 +21,7 @@ from .const import (
     CONF_ALLOW_RAW_COMMANDS,
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
+    CONF_IMPORT_GAS,
     DOMAIN,
     VICARE_DOMAIN,
 )
@@ -78,7 +79,7 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ViCareExtrasOptionsFlow(OptionsFlow):
-    """Change the calorific value and allow or block raw commands."""
+    """Change the calorific value, raw commands and the statistics imports."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -95,6 +96,10 @@ class ViCareExtrasOptionsFlow(OptionsFlow):
             vol.Optional(
                 CONF_IMPORT_ELECTRICITY,
                 default=bool(options.get(CONF_IMPORT_ELECTRICITY, False)),
+            ): BooleanSelector(),
+            vol.Optional(
+                CONF_IMPORT_GAS,
+                default=bool(options.get(CONF_IMPORT_GAS, False)),
             ): BooleanSelector(),
         }
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))

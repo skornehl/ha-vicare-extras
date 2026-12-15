@@ -9,6 +9,7 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.core import HomeAssistant
 
 from .coordinator import ViCareExtrasConfigEntry, max_age
+from .power_check import ELECTRICITY, GAS, Family
 
 REDACTED = "**REDACTED**"
 
@@ -47,6 +48,15 @@ def _redact_feature(name: str, feature: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _array_status(status: dict[tuple[str, str], str], family: Family) -> dict[str, str]:
+    """Status of the arrays of one family (power_check.py)."""
+    return {
+        f"{name}.{period}": value
+        for (name, period), value in sorted(status.items())
+        if name.startswith(family.prefix)
+    }
+
+
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ViCareExtrasConfigEntry
 ) -> dict[str, Any]:
@@ -67,11 +77,8 @@ async def async_get_config_entry_diagnostics(
                 "core_last_update_success": getattr(core, "last_update_success", None),
                 "skipped_for_core": sorted(skip),
                 "features_covered_by_core": sorted(core_features),
-                # Status of the electricity arrays (power_check.py)
-                "electricity_arrays": {
-                    f"{name}.{period}": status
-                    for (name, period), status in sorted(device.array_status.items())
-                },
+                "electricity_arrays": _array_status(device.array_status, ELECTRICITY),
+                "gas_arrays": _array_status(device.array_status, GAS),
                 "feature_count": len(device.features),
                 "features": {
                     name: _redact_feature(name, feature)
