@@ -321,6 +321,26 @@ async def test_only_the_chosen_kind_is_written(recorder_mock, hass) -> None:
     assert len(await _rows(hass, gas)) == 7
 
 
+async def test_failing_gas_import_does_not_stop_electricity(recorder_mock, hass, monkeypatch) -> None:
+    """Electricity of every device is written before any gas."""
+    ts = "2026-03-10T11:00:00Z"
+    first = _device(_power("total", DAYS, ts), _gas("total"))["gw_dev"]
+    second = _device(_power("total", DAYS, ts))["gw_dev"]
+    stats = DailyStatistics(hass, [ELECTRICITY, GAS])
+    stored = stats._async_stored
+
+    async def no_gas(sid):
+        if "_gas_" in sid:
+            raise RuntimeError("gas only")
+        return await stored(sid)
+
+    monkeypatch.setattr(stats, "_async_stored", no_gas)
+    await _run(hass, stats, {"gw_a": first, "gw_b": second})
+    assert len(await _rows(hass, statistic_id("gw_a", "total"))) == 7
+    assert len(await _rows(hass, statistic_id("gw_b", "total"))) == 7
+    assert await _rows(hass, statistic_id("gw_a", "total", GAS)) == []
+
+
 async def test_changed_gas_unit_is_not_mixed_into_the_sum(recorder_mock, hass, caplog) -> None:
     sid = statistic_id("gw_dev", "total", GAS)
     stats = DailyStatistics(hass, [GAS])

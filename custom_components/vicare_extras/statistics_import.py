@@ -200,8 +200,9 @@ class DailyStatistics:
         try:
             if not await get_instance(self.hass).async_db_ready:
                 return
-            for identifier, device in devices.items():
-                for family in self._families:
+            # All electricity first: a failing gas import must not stop it.
+            for family in self._families:
+                for identifier, device in devices.items():
                     for circuit, label in CIRCUITS:
                         feature = device.features.get(f"{family.prefix}{circuit}")
                         if feature is None or not feature.get("isEnabled", True):

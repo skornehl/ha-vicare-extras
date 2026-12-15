@@ -71,9 +71,9 @@ Not supported:
 - devices the core ViCare integration does not set up, for example Viessmann
   devices that are not connected to the ViCare cloud
 - values the API does not report for a device; gas energy only for devices
-  that report gas in m³, gas history only for devices that report gas per
-  day, week, month and year (a Vitodens 050-W does not), and COP only for
-  devices without gas consumption (heat pumps)
+  that report gas in m³, gas history only for the periods a device reports
+  (a Vitodens 050-W reports no past days, weeks, months or years as lists),
+  and COP only for devices without gas consumption (heat pumps)
 
 ## What you get
 
@@ -367,8 +367,9 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
 
 ### Gas history (since v1.5)
 
-Gas boilers report gas use per day, week, month and year
-(`heating.gas.consumption.heating/.dhw/.total`). The core integration shows
+Most gas boilers report gas use per day, week, month and year
+(`heating.gas.consumption.heating/.dhw/.total`); each period they report gets
+its own sensor. The core integration shows
 the running periods; ViCare Extras adds the **closed** ones, read from the
 same cached data (no extra API calls):
 
