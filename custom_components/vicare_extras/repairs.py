@@ -13,10 +13,10 @@ be one the user chose, and automations may already use it.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.automation import automations_with_entity
-from homeassistant.components.repairs import RepairsFlow, RepairsFlowResult
+from homeassistant.components.repairs import RepairsFlow
 from homeassistant.components.script import scripts_with_entity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
@@ -29,6 +29,10 @@ from .core_overlap import (
     issue_moves,
 )
 from .schema import vol
+
+if TYPE_CHECKING:
+    # Home Assistant 2026.1 does not have it yet.
+    from homeassistant.components.repairs import RepairsFlowResult
 
 NONE = "-"
 
