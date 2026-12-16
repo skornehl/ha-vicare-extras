@@ -213,13 +213,17 @@ def _core(setup: HeatPump, first: date, last: date, share: float = 1.0) -> None:
         add_core_sensor(setup.hass, setup.vicare, key, setup.house.counter(first, last, circuit, share), "kWh")
 
 
-async def test_days_of_the_core_sensors(setup) -> None:
-    """They keep the days of November apart, and are only estimates in December."""
-    _core(setup, date(2025, 10, 31), date(2025, 12, 8), share=0.97)
+@pytest.mark.parametrize(("share", "estimated"), [(0.97, 0), (0.94, 30)])
+async def test_days_of_the_core_sensors(setup, share: float, estimated: int) -> None:
+    """They keep the days of November apart, and are only estimates in December.
+
+    Without 6 %, 0.7 kWh of heating a day, the month does not confirm them.
+    """
+    _core(setup, date(2025, 10, 31), date(2025, 12, 8), share)
     await setup.start(*TARIFFS)
     heating = await changes(setup.hass, HEATING)
     assert (heating["2025-11-01"], heating["2025-11-30"]) == (2.0, 3.5)
-    assert setup.state("electricity_cost_previous_month").attributes["estimated_days"] == 0
+    assert setup.state("electricity_cost_previous_month").attributes["estimated_days"] == estimated
     # 1 and 2 December are no longer in the day list, and their month is not over.
     month = setup.state("electricity_cost_current_month").attributes
     assert (month["estimated_days"], month["missing_days"]) == (2, 0)
@@ -244,6 +248,11 @@ async def test_statistic_of_1_4(setup, writes) -> None:  # noqa: F811
     assert (days[date(2025, 12, 4)].value, days[date(2025, 12, 5)].value) == (9.0, 14.0)
     assert {sid for _, sid, _ in writes} == set(COSTS)
     assert {sid: await changes(hass, sid) for sid in USED[1:]} == {sid: before[sid] for sid in USED[1:]}
+    # The import goes on as before, with closed days only.
+    await setup.poll(local(TODAY + timedelta(days=4), 16))
+    heating = await changes(hass, USED[0])
+    assert (heating["2025-12-13"], "2025-12-14" in heating) == (14.0, False)
+    assert {sid for _, sid, _ in writes} == set(COSTS)
 
 
 def _subentry(new: dict[str, Any]) -> ConfigSubentry:

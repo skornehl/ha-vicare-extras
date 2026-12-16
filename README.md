@@ -46,8 +46,9 @@ It is an **add-on to the core integration, not a replacement**:
 - **How much gas did we use last month?** Gas per previous day, week, month
   and year, with the dated values Viessmann still keeps, and on request as
   daily values in the Energy dashboard.
-- **What did the gas cost?** Enter your tariffs with the date they start, and
-  see the cost per day, month and year, also for the past.
+- **What did the gas cost, and the electricity of the heat pump?** Enter your
+  tariffs with the date they start, and see the cost per day, month and year,
+  also for the past.
 - **Schedules without the app.** Set, copy or reset days of the heating, hot
   water and circulation schedules from scripts, for example a different hot
   water plan for the weekend.
@@ -625,6 +626,69 @@ ViCare Extras: reload it then.
 To have the gear open the options dialog again, choose *⋮ → Reconfigure* and
 switch off *Settings page*. The page stays at `/vicare-extras-settings`.
 
+### Electricity tariffs and costs (since v1.9)
+
+What the electricity cost that the device itself used. Under *Settings →
+Devices & services → ViCare Extras* choose **Add electricity tariff**: the
+first day and the price per kWh including tax. Everything else works like the
+[gas tariffs](#gas-tariffs-and-costs-since-v16).
+
+It is made for heat pumps. Newer ones report their electricity (for example
+Vitocal 151-A, 222-S, 250-A, 252-A, 262-A), older ones do not, and then there
+is nothing to work out. A gas boiler reports its auxiliary power, which is
+little: that completes the heating costs.
+
+**Sensors:** *Electricity cost previous day / previous month / previous year /
+this month / this year*, with `energy_kwh`, `heating_cost`, `hot_water_cost`,
+`estimated_days`, `missing_days` and a dated `history`.
+
+**Statistics** with one value per day, today included:
+`vicare_extras:<device>_electricity_cost_heating`, `_dhw` and `_total`. Use
+them in a *Statistics graph* card, with *Change* and the period.
+
+**Energy dashboard:**
+
+- **The heat pump is behind the meter of the house** (the usual case): its
+  cost is already part of the grid consumption, so do not add it there again.
+  Under *Individual devices* add only its kWh: the core integration's *Power
+  consumption today* **or** [our daily
+  electricity](#daily-electricity-in-the-long-term-statistics-opt-in), not
+  both. Home Assistant shows no cost for individual devices.
+- **It has a contract of its own, and its meter is not in Home Assistant:** add
+  the kWh as another grid consumption, with *Use an entity tracking the total
+  costs* and `…_electricity_cost_total`.
+
+**What counts.** The total is heating + hot water. Viessmann's own total
+counts if the device cools (cooling is only in there) or does not tell heating
+and hot water apart.
+
+**What is only estimated.** Viessmann's electricity lists stop for days now and
+then, see [above](#electricity-history-and-heat-pump-cop-since-v14), and some
+heat pumps report values that contradict each other. `estimated_days` counts
+every day that Viessmann's own list does not confirm:
+
+- days filled from the month value, and days while a list stands still
+- days that only the recorder knows, until the closed month agrees with them
+- days and months where the total is not heating + hot water
+
+A day without any value is in `missing_days` and not guessed. When a list moves
+on within a week, the days come back by themselves. The statistics cannot mark
+a day.
+
+Good to know:
+
+- **One price per day.** With day and night rates enter an average; the cost is
+  then a good guess. Dynamic tariffs do not work.
+- **Solar power and batteries:** the device does not know where its electricity
+  comes from. The cost is what it would have been from the grid.
+- **No standing charge:** it belongs to the meter, not to the device.
+- **Devices with gas and electricity** get both costs next to each other, no
+  common sum.
+- Viessmann's values are not a meter. Whether the heating rod of a heat pump is
+  in them is not documented.
+- The [daily electricity statistic](#daily-electricity-in-the-long-term-statistics-opt-in)
+  stays as it is, with or without a tariff.
+
 ## Actions
 
 All actions have the optional field `device_id`: the ViCare device to use.
@@ -1048,10 +1112,11 @@ Settings -> Devices & services -> ViCare Extras -> Configure:
 | Import daily electricity into long-term statistics | off | see [Daily electricity in the long-term statistics](#daily-electricity-in-the-long-term-statistics-opt-in) |
 | Import daily gas consumption into long-term statistics | off | see [Daily gas in the long-term statistics](#daily-gas-in-the-long-term-statistics-opt-in) |
 
-Gas prices are not an option but entries of their own, see
-[Gas tariffs and costs](#gas-tariffs-and-costs-since-v16). The gear opens the
-[settings page](#settings-page-since-v17) with these options under *More*; *⋮ →
-Reconfigure* gives the gear back to the options dialog.
+Prices are not an option but entries of their own, see
+[Gas tariffs and costs](#gas-tariffs-and-costs-since-v16) and
+[Electricity tariffs and costs](#electricity-tariffs-and-costs-since-v19). The
+gear opens the [settings page](#settings-page-since-v17) with these options
+under *More*; *⋮ → Reconfigure* gives the gear back to the options dialog.
 
 ## Removal
 
@@ -1077,16 +1142,16 @@ Reconfigure* gives the gear back to the options dialog.
   stay unavailable afterwards can be deleted.
 - **An action says several devices support it:** pass `device_id`.
 - **`execute_command` is switched off:** allow raw API commands in the options.
-- **Gas costs are missing or look wrong:** `missing_days` and
-  `estimated_days` of the sensor tell how much is known. The diagnostics show
-  under `gas_costs` which source the days come from.
-- **"The gas diary cannot be read" in the log:** usually after going back to
+- **Costs are missing or look wrong:** `missing_days` and `estimated_days` of
+  the sensor tell how much is known. The diagnostics show under `gas_costs` and
+  `electricity_costs` which source the days come from.
+- **"The gas diary cannot be read" in the log** (or the electricity diary): usually after going back to
   an older release. The file is left as it is and no cost is changed; update
   ViCare Extras again.
 - **Diagnostics:** Settings -> Devices & services -> ViCare Extras -> three
   dots -> Download diagnostics. Contains the feature payload with serials,
   installation/gateway IDs, URLs, network data and coordinates removed -
-  please attach it to issues. Your gas prices are not in it; Viessmann's gas
+  please attach it to issues. Your prices are not in it; Viessmann's gas
   and electricity lists are part of the payload.
 - **Debug logging:**
 
