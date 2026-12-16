@@ -107,7 +107,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     _async_cleanup_registries(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     imports = ((CONF_IMPORT_ELECTRICITY, ELECTRICITY), (CONF_IMPORT_GAS, GAS))
-    if families := [family for option, family in imports if entry.options.get(option)]:
+    families = [family for option, family in imports if entry.options.get(option)]
+    if coordinator.gas is not None and GAS in families:
+        # Our gas statistic then comes from the diary. Never two writers.
+        families.remove(GAS)
+    if families:
         _async_start_statistics_import(hass, entry, coordinator, families)
     return True
 
@@ -156,12 +160,12 @@ async def _async_start_gas_costs(
     except HomeAssistantError:
         _LOGGER.exception("The gas diary cannot be read. It is left as it is, and there are no gas costs")
         diary, readable = None, False
-    if not tariffs and diary is None:
+    if not tariffs and diary is None and readable:
         return
     # Imported here: it needs the recorder.
     from .gas_tracker import GasTracker
 
-    tracker = coordinator.gas = GasTracker(hass, entry, tariffs, diary)
+    tracker = coordinator.gas = GasTracker(hass, entry, tariffs, diary, readable)
     if not readable:
         # The sensors stay, without a value. Nothing is written or saved.
         return

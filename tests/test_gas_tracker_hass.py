@@ -40,6 +40,7 @@ from .gas_setup import (
     add_core_entry,
     add_core_sensor,
     add_extras_entry,
+    add_gas_statistic,
     changes,
     entity_id,
     local,
@@ -179,7 +180,7 @@ def _core(setup: Setup, first: date, last: date, share: float = 1.0) -> None:
 async def test_costs_of_the_past_and_of_today(setup, writes) -> None:
     hass = setup.hass
     _core(setup, date(2025, 10, 31), date(2025, 12, 8), share=0.98)
-    await setup.start(tariff("2025-01-01"), options={CONF_IMPORT_GAS: True})
+    await setup.start(tariff("2025-01-01"))
 
     # Days from the core sensors, scaled to Viessmann's month, and from the lists.
     heating = await changes(hass, HEATING)
@@ -229,15 +230,18 @@ async def test_costs_of_the_past_and_of_today(setup, writes) -> None:
 
 
 async def test_statistics_of_others_are_only_read(setup, writes) -> None:
+    """Our own gas statistic belongs to the diary only with the import switched on."""
     hass = setup.hass
     _core(setup, date(2025, 11, 1), date(2025, 12, 8))
     await settle(hass)
     foreign = ("sensor.core_heating_today", "sensor.core_hot_water_today")
     before = [await rows(hass, sid) for sid in foreign]
-    await setup.start(tariff("2025-01-01"), tariff("2025-11-16", price=0.2), options={CONF_IMPORT_GAS: True})
     own = f"vicare_extras:{IDENT}_gas_heating"
+    add_gas_statistic(hass, own, {date(2025, 6, 1) + timedelta(days=i): 2.0 for i in range(7)})
+    await settle(hass)
     ours = await rows(hass, own)
     assert len(ours) == 7
+    await setup.start(tariff("2025-01-01"), tariff("2025-11-16", price=0.2))
     await setup.change_tariff("2025-11-16", price=0.3)
     await setup.delete_tariff("2025-01-01")
     await setup.delete_tariff("2025-11-16")
@@ -511,7 +515,7 @@ async def test_lost_diary_keeps_the_old_costs(setup, hass_storage, caplog) -> No
     await setup.crash()
     del hass_storage[DIARY]
     # Only the newest days are left in the lists.
-    now = local(TODAY, 13)
+    now = local(TODAY, 13, 5)
     features = setup.house.features(now)
     for feat in features:
         feat["properties"] = {"day": feat["properties"]["day"]}
@@ -670,7 +674,8 @@ async def test_diary_older_than_the_statistics(setup, hass_storage, writes, chea
     await setup.start(tariff("2025-11-16", price=0.2))
     before = await changes(hass, HEATING)
     await setup.crash()
-    for circuit in hass_storage[DIARY]["data"]["devices"][IDENT]["circuits"].values():
+    circuits = hass_storage[DIARY]["data"]["devices"][IDENT]["circuits"]
+    for circuit in (circuits["heating"], circuits["dhw"]):
         del circuit["days"]["2025-12-09"]
         circuit["running_day"], circuit["running_months"] = None, {}
         # All of December from the diary, so nothing is filled from the month.
@@ -693,7 +698,7 @@ async def test_diary_older_than_the_statistics(setup, hass_storage, writes, chea
     assert after["2025-12-08"] == (5.0 if cheaper else 10.0)
     assert "clear" not in {what for what, _, _ in writes}
     # The next poll brings them back.
-    await setup.poll(local(TODAY, 13))
+    await setup.poll(local(TODAY, 13, 5))
     assert (await changes(hass, HEATING))["2025-12-09"] == (5.0 if cheaper else 10.0)
 
 
@@ -936,7 +941,7 @@ async def test_fuel_cell_without_a_total_yet(setup) -> None:
         return [heating, hot_water, total, fuel_cell]
 
     setup.house = SimpleNamespace(features=_with_total)
-    await setup.poll(local(TODAY, 13))
+    await setup.poll(local(TODAY, 13, 5))
     await setup.poll(local(TODAY + timedelta(days=1), 12))
     state = setup.state("gas_cost_previous_day")
     assert (state.state, state.attributes["missing_days"]) == ("17.0", 0)

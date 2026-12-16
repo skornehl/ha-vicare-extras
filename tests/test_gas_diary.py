@@ -247,6 +247,38 @@ def test_saved_and_loaded() -> None:
     assert Diary.load(json.loads(json.dumps(empty.dump()))).devices == empty.devices
 
 
+def test_entered_months_are_kept_apart() -> None:
+    diary = Diary()
+    now = _at(TODAY)
+    diary.read(_device([_feature(LISTS, now)], now, day=OK, month=OK), TODAY)
+    device = diary.devices["gw_dev"]
+    for label, value in (("2021-08", 10.0), ("2021-09", 11.0), ("2021-10", 12.0), ("2021-08", 10.5)):
+        device.import_month("heating", label, value)
+    device.import_month("dhw", "2021-09", 3.0)
+    assert _heating(diary).imported == {"2021-08": 10.5, "2021-09": 11.0, "2021-10": 12.0}
+    assert "2021-08" not in _heating(diary).months
+    assert Diary.load(json.loads(json.dumps(diary.dump()))).devices == diary.devices
+    assert device.remove_months("2021-09", "2021-09") == {"2021-09": {"heating": 11.0, "dhw": 3.0}}
+    assert _heating(diary).imported == {"2021-08": 10.5, "2021-10": 12.0}
+    assert device.removed == {"heating": {"2021-09"}, "dhw": {"2021-09"}}
+    assert Diary.load(json.loads(json.dumps(diary.dump()))).devices == diary.devices
+    # Entered again: its days may not disappear any more.
+    device.import_month("heating", "2021-09", 11.0)
+    assert device.removed["heating"] == set()
+    assert list(device.remove_months(None, None)) == ["2021-08", "2021-09", "2021-10"]
+    assert _heating(diary).months  # measured values stay
+
+
+def test_diary_without_entered_months_still_loads() -> None:
+    """As saved before they existed."""
+    diary = Diary()
+    now = _at(TODAY)
+    diary.read(_device([_feature(LISTS, now)], now, day=OK), TODAY)
+    saved = json.loads(json.dumps(diary.dump()))
+    del saved["devices"]["gw_dev"]["removed"], saved["devices"]["gw_dev"]["circuits"]["heating"]["imported"]
+    assert Diary.load(saved).devices == diary.devices
+
+
 @pytest.mark.parametrize(
     ("path", "value"),
     [
@@ -280,9 +312,9 @@ def test_unit_and_circuits_of_real_devices(name) -> None:
     fetched = dt_util.parse_datetime(stamp)
     today = dt_util.as_local(fetched).date()
     diary.read(ExtrasDevice("gw_dev", name, features, fetched), today)
+    device = diary.devices["gw_dev"]
     # Only a fuel cell burns gas that is neither heating nor hot water.
-    expected = {"heating", "dhw", "total"} if name.startswith("Vitovalor") else {"heating", "dhw"}
-    assert set(diary.devices["gw_dev"].circuits) == expected
+    assert device.uses_total is name.startswith("Vitovalor")
 
 
 def test_device_without_gas() -> None:

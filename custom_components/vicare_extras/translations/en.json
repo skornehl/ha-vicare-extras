@@ -122,6 +122,15 @@
     }
   },
   "exceptions": {
+    "gas_entry_reloaded": {
+      "message": "ViCare Extras was reloaded at the same time, for example because a tariff was changed. Please run the action again."
+    },
+    "gas_month_not_closed": {
+      "message": "{month} is not over yet. Only closed months can be entered."
+    },
+    "gas_month_twice": {
+      "message": "{month} is in the list twice."
+    },
     "gas_diary_unreadable": {
       "message": "The saved gas diary cannot be read."
     },
@@ -421,6 +430,42 @@
         "schedule": {
           "name": "Schedule",
           "description": "Which schedule."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "ViCare device. Required when several devices support the action."
+        }
+      }
+    },
+    "import_gas_months": {
+      "name": "Enter old gas months",
+      "description": "Enters the gas of months that ViCare Extras did not measure, for the costs and the gas statistics. It only checks, unless you switch that off. Admin only.",
+      "fields": {
+        "months": {
+          "name": "Months",
+          "description": "List with month (2021-08), heating and hot_water, in the unit of the device (m³ or kWh). Entering a month again replaces it."
+        },
+        "dry_run": {
+          "name": "Only check",
+          "description": "Answers how each month would be used and how far it is off, without storing anything."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "ViCare device. Required when several devices support the action."
+        }
+      }
+    },
+    "remove_imported_gas_months": {
+      "name": "Remove entered gas months",
+      "description": "Takes months out again that were entered with the action import_gas_months. Measured values stay. Admin only.",
+      "fields": {
+        "first_month": {
+          "name": "First month",
+          "description": "For example 2021-08. Leave empty to start with the oldest one."
+        },
+        "last_month": {
+          "name": "Last month",
+          "description": "For example 2022-12. Leave empty to end with the newest one."
         },
         "device_id": {
           "name": "Device",

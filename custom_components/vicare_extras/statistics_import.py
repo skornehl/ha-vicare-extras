@@ -144,6 +144,28 @@ def fill_gaps(
     return sorted(days + extra)
 
 
+async def async_same_unit(hass: HomeAssistant, sid: str, unit: str, reported: set[str]) -> bool:
+    """Whether the statistic is new or stored in `unit`; m³ and kWh have no common sum.
+
+    `reported` holds the statistics already logged as stored in another unit.
+    """
+    metadata = await get_instance(hass).async_add_executor_job(partial(get_metadata, hass, statistic_ids={sid}))
+    stored = metadata[sid][1]["unit_of_measurement"] if sid in metadata else unit
+    if stored == unit:
+        reported.discard(sid)
+        return True
+    if sid not in reported:
+        reported.add(sid)
+        _LOGGER.warning(
+            "Not importing %s: it is stored in %s, but the device now reports %s. "
+            "Delete the statistic to start again in the new unit",
+            sid,
+            stored,
+            unit,
+        )
+    return False
+
+
 class DailyStatistics:
     """Writes the closed days of all devices, for the given kinds of consumption.
 
@@ -239,7 +261,7 @@ class DailyStatistics:
         written = self._written.get(sid)
         if written and written[0] == window and time_monotonic() - written[1] < RETRY_SECONDS:
             return  # nothing changed, no database query
-        if not await self._async_same_unit(sid, unit):
+        if not await async_same_unit(self.hass, sid, unit, self._unit_changed):
             return
         stored = await self._async_stored(sid)
         days = fill_gaps(days, stored, anchor - timedelta(days=1))
@@ -262,26 +284,6 @@ class DailyStatistics:
         # again after RETRY_SECONDS in case the queued job was dropped.
         self._written[sid] = (window, time_monotonic())
         _LOGGER.debug("Wrote %s day(s) into %s", len(statistics), sid)
-
-    async def _async_same_unit(self, sid: str, unit: str) -> bool:
-        """Whether the statistic is new or stored in `unit`; m³ and kWh have no common sum."""
-        metadata = await get_instance(self.hass).async_add_executor_job(
-            partial(get_metadata, self.hass, statistic_ids={sid})
-        )
-        stored = metadata[sid][1]["unit_of_measurement"] if sid in metadata else unit
-        if stored == unit:
-            self._unit_changed.discard(sid)
-            return True
-        if sid not in self._unit_changed:
-            self._unit_changed.add(sid)
-            _LOGGER.warning(
-                "Not importing %s: it is stored in %s, but the device now reports %s. "
-                "Delete the statistic to start again in the new unit",
-                sid,
-                stored,
-                unit,
-            )
-        return False
 
     async def _async_stored(self, sid: str) -> list[tuple[date, float, float]]:
         """The last 8 stored days (one more than the window) as (day, value, sum)."""
