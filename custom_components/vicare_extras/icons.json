@@ -492,6 +492,42 @@
       "power_consumption_total_previous_year": {
         "default": "mdi:lightning-bolt"
       },
+      "gas_consumption_heating_previous_day": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_heating_previous_week": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_heating_previous_month": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_heating_previous_year": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_dhw_previous_day": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_dhw_previous_week": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_dhw_previous_month": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_dhw_previous_year": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_total_previous_day": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_total_previous_week": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_total_previous_month": {
+        "default": "mdi:fire"
+      },
+      "gas_consumption_total_previous_year": {
+        "default": "mdi:fire"
+      },
       "cop_heating_last_month": {
         "default": "mdi:heat-pump-outline"
       },

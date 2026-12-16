@@ -43,6 +43,9 @@ It is an **add-on to the core integration, not a replacement**:
 - **Gas energy that matches your bill.** With the calorific value from your
   gas bill, gas use is shown in kWh instead of Viessmann's 10 kWh/m³
   estimate.
+- **How much gas did we use last month?** Gas per previous day, week, month
+  and year, with the dated values Viessmann still keeps, and on request as
+  daily values in the Energy dashboard.
 - **Schedules without the app.** Set, copy or reset days of the heating, hot
   water and circulation schedules from scripts, for example a different hot
   water plan for the weekend.
@@ -69,8 +72,9 @@ Not supported:
 - devices the core ViCare integration does not set up, for example Viessmann
   devices that are not connected to the ViCare cloud
 - values the API does not report for a device; gas energy only for devices
-  that report gas in m³, and COP only for devices without gas consumption
-  (heat pumps)
+  that report gas in m³, gas history only for the periods a device reports
+  (a Vitodens 050-W reports no past days, weeks, months or years as lists),
+  and COP only for devices without gas consumption (heat pumps)
 
 ## What you get
 
@@ -253,6 +257,8 @@ heating and DHW) = gas m³ × calorific value - the real energy input.
   Energy dashboard prefer the core integration's gas sensor in **m³** with a
   price per m³ - it does not depend on this value.
 
+For closed periods see [Gas history](#gas-history-since-v15).
+
 Why not an efficiency sensor: Viessmann's "heat production" is exactly
 gas m³ × 10 kWh/m³ (checked against two years of data), so heat/gas would
 always be the same constant.
@@ -359,6 +365,60 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
   otherwise it happens with the next new day or after an hour.
 - Switching the option off stops the import; the statistics stay (delete
   them under *Developer tools → Statistics*).
+
+### Gas history (since v1.5)
+
+Most gas boilers report gas use per day, week, month and year
+(`heating.gas.consumption.heating/.dhw/.total`); each period they report gets
+its own sensor. The core integration shows
+the running periods; ViCare Extras adds the **closed** ones, read from the
+same cached data (no extra API calls):
+
+- **Gas heating / hot water / total, previous day / week / month / year**
+  (day and month enabled by default), with the attributes `period` and
+  `history` as for [electricity](#electricity-history-and-heat-pump-cop-since-v14).
+  `history` has every closed period the device keeps: 7 days, 12 months, and
+  depending on the boiler 4 to 52 weeks and 1 or 2 years.
+- The unit is the one the API reports: newer boilers **m³**, older ones
+  **kWh**. Nothing is converted. Without a known unit no sensor is created,
+  and if the unit changes later the sensor is unknown until a restart.
+- The calorific value does not apply here. Closed months and years in kWh
+  are already there as *Gas energy … last month* and *last year* (disabled by
+  default, see [Gas energy](#gas-energy-since-v04)).
+
+The arrays are checked like the electricity ones (`array_check` is `frozen`
+or `inconsistent`, the diagnostics list them under `gas_arrays`), with these
+differences:
+
+- Older boilers read the week, month and year less often than the days. Days
+  and week, or months and year, therefore only count as `inconsistent` when
+  the week or year is ahead by more than two days' gas.
+- On a device with a fuel cell the total includes its gas, so there only a
+  total below heating + hot water is `inconsistent`.
+- The running period is not judged: on a Vitodens 200-W today's total stayed
+  behind heating + hot water for hours.
+
+In summer Viessmann may not update the heating values for a day or more. *Gas
+heating previous day* is then unknown until the next update.
+
+#### Daily gas in the long-term statistics (opt-in)
+
+Enable **Import daily gas consumption into long-term statistics** to write
+every closed day as an external statistic (`vicare_extras:<device>_gas_heating`,
+`_dhw`, `_total`) in m³ or kWh, as the API reports it. Add it under *Energy →
+Gas consumption*.
+
+- It is an option of its own: importing electricity does not import gas.
+- Everything else is as for
+  [electricity](#daily-electricity-in-the-long-term-statistics-opt-in): one
+  day late, 7 days are filled in, the first import can take until the next
+  midnight. Add `_total` **or** `_heating` and `_dhw`, not all three, and not
+  next to the core integration's gas sensor or a real gas meter (double
+  counting).
+- If the API changes the unit of a device, nothing more is written and the log
+  says so: m³ and kWh cannot share one sum. Delete the statistic under
+  *Developer tools → Statistics* to start again (**this deletes its
+  history**).
 
 ## Actions
 
@@ -695,6 +755,7 @@ Settings -> Devices & services -> ViCare Extras -> Configure:
 | Calorific value | empty | gas energy sensors in kWh, see [Gas energy](#gas-energy-since-v04) |
 | Allow raw API commands | off (on for installations from before 1.0.0) | allows `execute_command`, see [Write](#write-since-v02) |
 | Import daily electricity into long-term statistics | off | see [Daily electricity in the long-term statistics](#daily-electricity-in-the-long-term-statistics-opt-in) |
+| Import daily gas consumption into long-term statistics | off | see [Daily gas in the long-term statistics](#daily-gas-in-the-long-term-statistics-opt-in) |
 
 ## Removal
 

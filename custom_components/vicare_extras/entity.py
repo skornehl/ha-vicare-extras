@@ -119,7 +119,7 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
         return super().available and self._feature is not None
 
     def _untrusted(self) -> str | None:
-        """Why the electricity array behind the value is not trusted, if so."""
+        """Why the electricity or gas array behind the value is not trusted, if so."""
         if self.spec.array is None:
             return None
         dev = (self.coordinator.data or {}).get(self._identifier)
@@ -130,7 +130,7 @@ class ViCareExtrasEntity(ViCareExtrasBaseEntity):
         """The main feature and spec.inputs, or None while one is missing.
 
         Also None while a feature named by spec.excluded_by is enabled, and
-        while the electricity array in spec.array is frozen or inconsistent.
+        while the array in spec.array is frozen or inconsistent.
         """
         if self._untrusted() is not None:
             return None

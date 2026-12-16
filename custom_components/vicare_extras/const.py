@@ -18,6 +18,9 @@ CONF_ALLOW_RAW_COMMANDS = "allow_raw_commands"
 # Write the closed days of the heat pump electricity arrays as external
 # long-term statistics (statistics_import.py). Off by default.
 CONF_IMPORT_ELECTRICITY = "import_electricity_statistics"
+# The same for the gas arrays. An option of its own: gas boilers also report
+# electricity, so whoever imports that already must not get gas unasked.
+CONF_IMPORT_GAS = "import_gas_statistics"
 
 # How often the already-fetched PyViCare cache is re-read. This never
 # touches the network - the core integration owns all API traffic.

@@ -32,7 +32,7 @@ from .const import (
 )
 from .coordinator import ExtrasDevice
 from .core_overlap import NO_OVERLAP, Overlap
-from .power_check import period_anchor, period_label
+from .power_check import ELECTRICITY, GAS, GAS_PREFIX, Family, period_anchor, period_label
 from .schedules import format_day
 
 # Features represented by writable entities (switch/number/select/time).
@@ -81,8 +81,8 @@ class Spec:
     # Further features value_fn and attrs_fn get after the main one; the
     # value is unknown while one of them is missing.
     inputs: tuple[str, ...] = ()
-    # Electricity array (day/week/month/year) of `feature` the value comes
-    # from; unknown while power_check.py flags it as frozen or inconsistent.
+    # Electricity or gas array (day/week/month/year) of `feature` the value
+    # comes from; unknown while power_check.py flags it as frozen or inconsistent.
     array: str | None = None
     # The value is unknown while the device has an enabled feature whose name
     # starts with this prefix (checked on every poll, not only at setup).
@@ -136,16 +136,18 @@ def _estimate_note(f: Feature) -> dict[str, Any]:
     return {"note": "Viessmann estimate: gas m³ × 10 kWh/m³, not measured"}
 
 
-# --- electricity history (heat pumps): heating.power.consumption.{heating,
-# dhw,total} carry `day` (8), `week` (5), `month` (13) and `year` (2) arrays,
-# newest first. Index 0 is the period of the feature's own `timestamp`
+# --- electricity and gas history: heating.power.consumption.{heating,dhw,
+# total} (heat pumps) and heating.gas.consumption.{heating,dhw,total} carry
+# `day` (8), `week` (5 to 53), `month` (13) and `year` (2 or 3) arrays, newest
+# first. Index 0 is the period of the feature's own `timestamp`
 # (checked against two diagnostics of a Vitocal 250-A: the arrays shift at
 # local midnight, weeks start on Monday). The `...ValueReadAt` properties lag
 # behind and are only passed through as attributes. Viessmann sometimes stops
 # moving an array while its timestamp stays current; power_check.py finds
 # those (and arrays that do not add up), the entity is then unknown.
 POWER_PERIODS = (
-    # array, key suffix, English label, max history entries
+    # array, key suffix, English label, max history entries of electricity
+    # (gas shows all the device keeps)
     ("day", "previous_day", "previous day", 8),
     ("week", "previous_week", "previous week", 5),
     ("month", "previous_month", "previous month", 13),
@@ -162,9 +164,26 @@ def _current(period: str, anchor: date | None) -> bool:
     return anchor is not None and period_label(period, anchor, 0) == period_label(period, _today(), 0)
 
 
-def _power_value(period: str, index: int) -> Callable[[Feature], Any]:
+# Device class by unit of a consumption array. Gas is reported in m³ or kWh and
+# shown as reported; any other unit, or none, gets no entity.
+CONSUMPTION_CLASSES = {"kWh": "energy", "m³": "gas"}
+
+
+def array_unit(f: Feature, period: str) -> str | None:
+    """Unit of one array.
+
+    It is on the array itself; payloads of 2021 had one property `unit` for
+    all arrays of the feature instead.
+    """
+    unit = prop(f, "unit")
+    return prop_unit(f, period) or (UNITS.get(unit) if isinstance(unit, str) else None)
+
+
+def _period_value(period: str, index: int, unit: str | None = None) -> Callable[[Feature], Any]:
+    """The value at `index`; unknown if the array is no longer in `unit`."""
+
     def value(f: Feature) -> Any:
-        if not _current(period, period_anchor(f)):
+        if not _current(period, period_anchor(f)) or (unit and array_unit(f, period) != unit):
             return None
         values = prop(f, period)
         if not isinstance(values, list) or len(values) <= index:
@@ -178,7 +197,9 @@ def _today() -> date:
     return dt_util.now().date()
 
 
-def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]:
+def _period_attrs(
+    period: str, limit: int | None, unit: str | None = None
+) -> Callable[[Feature], dict[str, Any]]:
     def attrs(f: Feature) -> dict[str, Any]:
         anchor = period_anchor(f)
         values = prop(f, period)
@@ -188,7 +209,7 @@ def _power_attrs(period: str, limit: int) -> Callable[[Feature], dict[str, Any]]
         # Dates only while the timestamp is in the running period (see _current).
         if anchor is not None and _current(period, anchor):
             out["period"] = period_label(period, anchor, 1)
-            if isinstance(values, list):
+            if isinstance(values, list) and (unit is None or array_unit(f, period) == unit):
                 out["history"] = {
                     period_label(period, anchor, i): round(v, 2)
                     for i, v in enumerate(values[:limit])
@@ -342,7 +363,40 @@ ENERGY_SAVING_PROGRAMS = {
 }
 
 
-GAS_CONSUMPTION = "heating.gas.consumption"
+def _history(feats: dict[str, Feature], family: Family) -> list[Spec]:
+    """Consumption in the previous day/week/month/year, with the array as dated history."""
+    key, name = {"electricity": ("power", "Electricity"), "gas": ("gas", "Gas")}[family.name]
+    specs: list[Spec] = []
+    for circuit, label in (("heating", "heating"), ("dhw", "hot water"), ("total", "total")):
+        fname = f"{family.prefix}{circuit}"
+        feature = feats.get(fname)
+        if feature is None or not feature.get("isEnabled", True):
+            continue
+        for period, suffix, plabel, limit in POWER_PERIODS:
+            # The property, not its value: an array that is still empty
+            # on the first poll must not keep the sensor away for good.
+            if period not in (feature.get("properties") or {}):
+                continue
+            # Electricity is always in kWh; gas is checked again on every poll.
+            unit = array_unit(feature, period) if family is GAS else "kWh"
+            if unit is None or unit not in CONSUMPTION_CLASSES:
+                continue
+            gas_unit = unit if family is GAS else None
+            specs.append(
+                Spec(
+                    key=f"{key}_consumption_{circuit}_{suffix}",
+                    platform="sensor",
+                    name=f"{name} {label} {plabel}",
+                    feature=fname,
+                    value_fn=_period_value(period, 1, gas_unit),
+                    attrs_fn=_period_attrs(period, None if family is GAS else limit, gas_unit),
+                    array=period,
+                    unit=unit,
+                    device_class=CONSUMPTION_CLASSES[unit],
+                    enabled_default=period in ("day", "month"),
+                )
+            )
+    return specs
 
 
 def _curated(dev: ExtrasDevice) -> list[Spec]:
@@ -355,7 +409,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
     # --- heat produced (kWh). On gas boilers Viessmann derives this as gas
     # m³ x 10 kWh/m³, an estimate, not a measurement (see _gas_energy); heat
     # pumps report their own value, so the note is only added with gas data.
-    gas = has_enabled(feats, GAS_CONSUMPTION)
+    gas = has_enabled(feats, GAS_PREFIX)
     for circuit, label in (("heating", "heating"), ("dhw", "hot water")):
         fname = f"heating.heat.production.summary.{circuit}"
         if not has(fname):
@@ -383,31 +437,10 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 )
             )
 
-    # --- electricity used in the previous day/week/month/year (heat pumps),
-    # with the whole array as dated history
-    for circuit, label in (("heating", "heating"), ("dhw", "hot water"), ("total", "total")):
-        fname = f"heating.power.consumption.{circuit}"
-        if not has(fname):
-            continue
-        for period, suffix, plabel, limit in POWER_PERIODS:
-            # The property, not its value: an array that is still empty
-            # on the first poll must not keep the sensor away for good.
-            if period not in (feats[fname].get("properties") or {}):
-                continue
-            specs.append(
-                Spec(
-                    key=f"power_consumption_{circuit}_{suffix}",
-                    platform="sensor",
-                    name=f"Electricity {label} {plabel}",
-                    feature=fname,
-                    value_fn=_power_value(period, 1),
-                    attrs_fn=_power_attrs(period, limit),
-                    array=period,
-                    unit="kWh",
-                    device_class="energy",
-                    enabled_default=period in ("day", "month"),
-                )
-            )
+    # --- electricity and gas used in the closed periods. The core shows the
+    # running ones of the same features.
+    specs += _history(feats, ELECTRICITY)
+    specs += _history(feats, GAS)
 
     # --- seasonal performance (COP) over closed periods: heat produced /
     # electricity used, both from Viessmann's summaries. Heat pumps only: gas
@@ -434,7 +467,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     inputs=(power,),
                     # Gas data can appear after setup; the entity then stays
                     # but shows unknown instead of a boiler "COP".
-                    excluded_by=GAS_CONSUMPTION,
+                    excluded_by=GAS_PREFIX,
                 )
             )
 

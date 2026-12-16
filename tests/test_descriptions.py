@@ -85,6 +85,14 @@ def _all_features() -> list[dict]:
     return [
         feature("heating.heat.production.summary.dhw", {p: num(1, "kilowattHour") for p in PERIODS}),
         _gas("cubicMeter"),
+        *(
+            feature(
+                f"heating.{kind}.consumption.{circuit}",
+                {p: {"type": "array", "value": [1, 2], "unit": unit} for p in ("day", "week", "month", "year")},
+            )
+            for kind, unit in (("gas", "cubicMeter"), ("power", "kilowattHour"))
+            for circuit in ("heating", "dhw", "total")
+        ),
         feature("heating.sensors.temperature.hydraulicSeparator", {"value": num(40, "celsius")}),
         feature("heating.circuits.1.temperature", {"value": num(40, "celsius")}),
         feature("heating.boiler.pumps.internal", {"status": {"type": "string", "value": "on"}}),
@@ -108,6 +116,10 @@ async def test_every_curated_entity_is_translated_and_has_valid_icon() -> None:
     assert specs
     for spec in specs:
         assert spec.translation_key in strings[spec.platform], spec.translation_key
+    for spec in specs:
+        if spec.array is not None:
+            assert strings[spec.platform][spec.translation_key]["name"] == spec.name
+            assert spec.translation_key in icons[spec.platform], spec.translation_key
     for platform, keys in icons.items():
         for key in keys:
             assert key in strings[platform], f"icon for unknown {platform}.{key}"

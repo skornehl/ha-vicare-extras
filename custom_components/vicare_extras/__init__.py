@@ -20,7 +20,13 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_ALLOW_RAW_COMMANDS, CONF_IMPORT_ELECTRICITY, DOMAIN, VICARE_DOMAIN
+from .const import (
+    CONF_ALLOW_RAW_COMMANDS,
+    CONF_IMPORT_ELECTRICITY,
+    CONF_IMPORT_GAS,
+    DOMAIN,
+    VICARE_DOMAIN,
+)
 from .coordinator import (
     ISSUE_INTERNALS,
     ISSUE_OLD_VICARE,
@@ -39,6 +45,7 @@ from .core_overlap import (
 )
 from .entity import device_specs
 from .hygiene import hygiene_keys
+from .power_check import ELECTRICITY, GAS, Family
 from .programs import program_switch_keys
 from .services import async_register_services
 
@@ -92,19 +99,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     _async_cleanup_registries(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-    if entry.options.get(CONF_IMPORT_ELECTRICITY):
-        _async_start_statistics_import(hass, entry, coordinator)
+    imports = ((CONF_IMPORT_ELECTRICITY, ELECTRICITY), (CONF_IMPORT_GAS, GAS))
+    if families := [family for option, family in imports if entry.options.get(option)]:
+        _async_start_statistics_import(hass, entry, coordinator, families)
     return True
 
 
 def _async_start_statistics_import(
-    hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator
+    hass: HomeAssistant,
+    entry: ViCareExtrasConfigEntry,
+    coordinator: ViCareExtrasCoordinator,
+    families: list[Family],
 ) -> None:
-    """Write closed days of the electricity arrays after every update."""
-    # Imported here: the recorder is only needed with the option enabled.
-    from .statistics_import import ElectricityStatistics
+    """Write closed days of the electricity and gas arrays after every update."""
+    # Imported here: the recorder is only needed with an option enabled.
+    from .statistics_import import DailyStatistics
 
-    statistics = ElectricityStatistics(hass)
+    statistics = DailyStatistics(hass, families)
 
     def _run() -> None:
         entry.async_create_background_task(

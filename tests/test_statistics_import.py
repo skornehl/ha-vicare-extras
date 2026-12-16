@@ -7,6 +7,7 @@ import zoneinfo
 
 from homeassistant.util import dt as dt_util
 
+from custom_components.vicare_extras.power_check import GAS
 from custom_components.vicare_extras.statistics_import import (
     base_sum,
     closed_days,
@@ -34,6 +35,7 @@ def _power(values=DAYS, ts: str | None = "2026-12-04T11:10:21.327Z") -> dict:
 
 def test_statistic_id_is_valid() -> None:
     assert statistic_id("7633-Gw_0.Dev 1", "dhw") == "vicare_extras:7633_gw_0_dev_1_electricity_dhw"
+    assert statistic_id("7633-Gw_0.Dev 1", "dhw", GAS) == "vicare_extras:7633_gw_0_dev_1_gas_dhw"
 
 
 def test_closed_days_leave_out_the_running_day() -> None:

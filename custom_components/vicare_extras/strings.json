@@ -25,12 +25,14 @@
         "data": {
           "calorific_value": "Calorific value (kWh/m³)",
           "allow_raw_commands": "Allow raw API commands (execute_command)",
-          "import_electricity_statistics": "Import daily electricity into long-term statistics"
+          "import_electricity_statistics": "Import daily electricity into long-term statistics",
+          "import_gas_statistics": "Import daily gas consumption into long-term statistics"
         },
         "data_description": {
           "calorific_value": "From your gas bill (Brennwert). Leave empty to remove the gas energy sensors.",
           "allow_raw_commands": "Lets administrators send any command of any feature with the action vicare_extras.execute_command. Commands are still checked against the API's limits, and factory reset stays blocked. Leave off unless you need it.",
-          "import_electricity_statistics": "Heat pumps: writes each closed day from Viessmann's electricity arrays (heating, hot water, total) as a statistic for the Energy dashboard. Days missed while Home Assistant was offline are filled in, as long as Viessmann still has them (7 days). Only arrays seen moving on at midnight are written, so the first import can take until the next day."
+          "import_electricity_statistics": "Heat pumps: writes each closed day from Viessmann's electricity arrays (heating, hot water, total) as a statistic for the Energy dashboard. Days missed while Home Assistant was offline are filled in, as long as Viessmann still has them (7 days). Only arrays seen moving on at midnight are written, so the first import can take until the next day.",
+          "import_gas_statistics": "Gas boilers: writes each closed day from Viessmann's gas arrays (heating, hot water, total) as a statistic for the Energy dashboard, in m³ or kWh as the device reports it. Otherwise it works like the electricity import."
         }
       }
     }
@@ -855,6 +857,42 @@
       },
       "power_consumption_total_previous_year": {
         "name": "Electricity total previous year"
+      },
+      "gas_consumption_heating_previous_day": {
+        "name": "Gas heating previous day"
+      },
+      "gas_consumption_heating_previous_week": {
+        "name": "Gas heating previous week"
+      },
+      "gas_consumption_heating_previous_month": {
+        "name": "Gas heating previous month"
+      },
+      "gas_consumption_heating_previous_year": {
+        "name": "Gas heating previous year"
+      },
+      "gas_consumption_dhw_previous_day": {
+        "name": "Gas hot water previous day"
+      },
+      "gas_consumption_dhw_previous_week": {
+        "name": "Gas hot water previous week"
+      },
+      "gas_consumption_dhw_previous_month": {
+        "name": "Gas hot water previous month"
+      },
+      "gas_consumption_dhw_previous_year": {
+        "name": "Gas hot water previous year"
+      },
+      "gas_consumption_total_previous_day": {
+        "name": "Gas total previous day"
+      },
+      "gas_consumption_total_previous_week": {
+        "name": "Gas total previous week"
+      },
+      "gas_consumption_total_previous_month": {
+        "name": "Gas total previous month"
+      },
+      "gas_consumption_total_previous_year": {
+        "name": "Gas total previous year"
       },
       "cop_heating_last_month": {
         "name": "COP heating last month"

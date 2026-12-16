@@ -25,12 +25,14 @@
         "data": {
           "calorific_value": "Brennwert (kWh/m³)",
           "allow_raw_commands": "Beliebige API-Befehle erlauben (execute_command)",
-          "import_electricity_statistics": "Tageswerte Strom in die Langzeitstatistik übernehmen"
+          "import_electricity_statistics": "Tageswerte Strom in die Langzeitstatistik übernehmen",
+          "import_gas_statistics": "Tageswerte Gas in die Langzeitstatistik übernehmen"
         },
         "data_description": {
           "calorific_value": "Laut Gasrechnung. Leer lassen, um die Gasenergie-Sensoren zu entfernen.",
           "allow_raw_commands": "Erlaubt Administratoren, mit der Aktion vicare_extras.execute_command jeden Befehl jedes Features zu senden. Die Befehle werden weiter gegen die Grenzen der API geprüft, das Zurücksetzen auf Werkseinstellungen bleibt gesperrt. Nur einschalten, wenn nötig.",
-          "import_electricity_statistics": "Wärmepumpen: schreibt jeden abgeschlossenen Tag aus Viessmanns Stromlisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard. Tage, an denen Home Assistant aus war, werden nachgetragen, solange Viessmann sie noch hat (7 Tage). Geschrieben werden nur Listen, die um Mitternacht sichtbar weitergerückt sind; der erste Import kann deshalb bis zum nächsten Tag dauern."
+          "import_electricity_statistics": "Wärmepumpen: schreibt jeden abgeschlossenen Tag aus Viessmanns Stromlisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard. Tage, an denen Home Assistant aus war, werden nachgetragen, solange Viessmann sie noch hat (7 Tage). Geschrieben werden nur Listen, die um Mitternacht sichtbar weitergerückt sind; der erste Import kann deshalb bis zum nächsten Tag dauern.",
+          "import_gas_statistics": "Gasheizungen: schreibt jeden abgeschlossenen Tag aus Viessmanns Gaslisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard, in m³ oder kWh, so wie das Gerät es meldet. Sonst wie beim Strom."
         }
       }
     }
@@ -855,6 +857,42 @@
       },
       "power_consumption_total_previous_year": {
         "name": "Strom gesamt Vorjahr"
+      },
+      "gas_consumption_heating_previous_day": {
+        "name": "Gas Heizung Vortag"
+      },
+      "gas_consumption_heating_previous_week": {
+        "name": "Gas Heizung Vorwoche"
+      },
+      "gas_consumption_heating_previous_month": {
+        "name": "Gas Heizung Vormonat"
+      },
+      "gas_consumption_heating_previous_year": {
+        "name": "Gas Heizung Vorjahr"
+      },
+      "gas_consumption_dhw_previous_day": {
+        "name": "Gas Warmwasser Vortag"
+      },
+      "gas_consumption_dhw_previous_week": {
+        "name": "Gas Warmwasser Vorwoche"
+      },
+      "gas_consumption_dhw_previous_month": {
+        "name": "Gas Warmwasser Vormonat"
+      },
+      "gas_consumption_dhw_previous_year": {
+        "name": "Gas Warmwasser Vorjahr"
+      },
+      "gas_consumption_total_previous_day": {
+        "name": "Gas gesamt Vortag"
+      },
+      "gas_consumption_total_previous_week": {
+        "name": "Gas gesamt Vorwoche"
+      },
+      "gas_consumption_total_previous_month": {
+        "name": "Gas gesamt Vormonat"
+      },
+      "gas_consumption_total_previous_year": {
+        "name": "Gas gesamt Vorjahr"
       },
       "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"

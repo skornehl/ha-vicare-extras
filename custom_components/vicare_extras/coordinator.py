@@ -48,7 +48,7 @@ ISSUE_INTERNALS = "core_internals_changed"
 # serials (issue #36), see _replaces.
 ISSUE_OLD_VICARE = "old_vicare_copy"
 
-# State of the electricity array check (power_check.py); saved at most this
+# State of the electricity and gas array check (power_check.py); saved at most this
 # often, and when Home Assistant stops.
 ARRAYS_STORE_VERSION = 1
 ARRAYS_SAVE_DELAY = 300
@@ -70,7 +70,7 @@ class ExtrasDevice:
     model: str
     features: dict[str, dict[str, Any]] = field(default_factory=dict)
     cache_time: datetime | None = None
-    # (feature, period) -> status of an electricity array, see power_check.py
+    # (feature, period) -> status of an electricity or gas array, see power_check.py
     array_status: dict[tuple[str, str], str] = field(default_factory=dict)
 
 
