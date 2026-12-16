@@ -256,10 +256,57 @@ async function tests() {
   await page.type("bill:new:kwh", "6000", 500);
   is("it could not be checked", page.at("bill:new:save").disabled, true);
   server.error = null;
-  page.node._accept(server.get());
-  await page.settle(500);
+  // Nothing else happens on the page: it asks again by itself.
+  await page.settle(2000);
   is("asked again", page.sent("check_bill").length, 2);
   is("and can be saved", page.at("bill:new:save").disabled, false);
+  page.close();
+  server = new Server();
+  server.error = Object.assign(new Error("ViCare Extras is not running"), { code: "home_assistant_error" });
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "6000", 16500);
+  check("a few times, then it says so", page.sent("check_bill").length === 11 && page.text.includes("not running"), [page.sent("check_bill").length, page.text.slice(0, 1200)]);
+  server.error = null;
+  page.close();
+
+  // The tariffs changed meanwhile: checked again, and an answer still on its way is not taken
+  server = new Server();
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  let before;
+  server.held = { check_bill: new Promise((resolve) => { before = resolve; }) };
+  await page.type("bill:new:kwh", "6000", 500);
+  server.held = {};
+  server.result = { error: null, placeholders: {}, quantity: 600, days: 365, estimated_days: 0, missing: [], factor: 10, tariffs: ["2025-01-01"], split: null, refused: [] };
+  const changed = copy(ANSWER);
+  changed.gas.revision = "a tariff was changed";
+  page.node._accept(changed);
+  await page.settle(500);
+  server.result = { error: "bill_factor_out_of_range", placeholders: { gas: "1", factor: "99" } };
+  before();
+  await page.settle(50);
+  server.result = null;
+  is("the check for the tariffs as they are now", page.node._drafts.get("bill:new").check?.factor, 10);
+  page.close();
+
+  // A new bill brought back after leaving the page is checked again, so it can be saved
+  page = await Page.open();
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "6000", 500);
+  page.leave();
+  page = await Page.open();
+  await page.settle(500);
+  is("checked again", page.at("bill:new:save").disabled, false);
   page.close();
 
   // A date being typed keeps its field: the page follows when it is left
@@ -321,6 +368,14 @@ async function tests() {
   await page.go("gas");
   await page.press(`bill:${bill.key}`, `bill:${bill.key}:delete`);
   check("names them", page.text.includes("The tariff from 01/01/2026 then takes the bill 12/01/2024 – 11/30/2025."), page.text.slice(0, 1500));
+  page.close();
+  others.gas.bills[0].if_deleted = { others: [
+    { tariff: "2026-01-01", from: "2024-12-01", to: "2025-11-30" }, { tariff: "2026-03-01", from: "2024-12-01", to: "2025-11-30" },
+    { tariff: "2026-06-01", from: "2025-02-01", to: "2026-01-31" }], refused: [] };
+  page = await Page.open({ answer: others });
+  await page.go("gas");
+  await page.press(`bill:${bill.key}`, `bill:${bill.key}:delete`);
+  check("tariffs that take the same bill in one sentence", page.text.includes("The tariffs from 01/01/2026 and 03/01/2026 then take the bill 12/01/2024 – 11/30/2025. The tariff from 06/01/2026 then takes the bill 02/01/2025 – 01/31/2026."), page.text.slice(0, 1500));
   page.close();
   others.gas.bills[0].if_deleted = { others: [], refused: ["2026-01-01"] };
   page = await Page.open({ answer: others });

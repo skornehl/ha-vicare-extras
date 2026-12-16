@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "5";
+  const PAGE_VERSION = "6";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "months", "more"];
@@ -76,6 +76,9 @@
 
   /** Where the labels and help of a dialog come from: the options, or a tariff. */
   const context = (draft) => (draft.kind === "options" ? "options" : "tariff");
+
+  /** How often a bill check that could not be made is asked again by itself. */
+  const RETRIES = 10;
 
   /** Answers of a check that only say ViCare Extras is loading: asked again when it is back. */
   const RETRY = new Set(["reloaded", "entry_not_loaded"]);
@@ -237,6 +240,10 @@
           this._paste = left.paste;
         }
         this._accept(data);
+        // A bill brought back is checked anew: its answer did not come along.
+        if (left && left.entry === data.entry_id) {
+          for (const draft of this._drafts.values()) if (draft.kind === "bill") this._checkBillSoon(draft);
+        }
         if (!data.ready) this._waitForCosts();
       } catch (err) {
         this._broken = err?.message || String(err);
@@ -251,6 +258,8 @@
         this._data = this._data ? { ...this._data, loaded: false, ready: false } : data;
         return;
       }
+      // The tariffs changed: where a bill would go may have changed with them.
+      const moved = Boolean(this._data?.gas && data.gas && this._data.gas.revision !== data.gas.revision);
       this._data = data;
       for (const [key, draft] of this._drafts) {
         const now = this._storedOf(draft);
@@ -262,8 +271,9 @@
         if (draft.rebase(now.stored, now.revision) && draft.changes && !draft.isNew && !ours.includes(key)) {
           draft.message = { text: this._t("conflict"), bad: true };
         }
-        // A check that could not be made, as while loading: again, now that it can.
-        if (draft.kind === "bill" && draft.check?.failed) this._checkBillSoon(draft);
+        // Checked again, and an answer still on its way for the tariffs before is not taken;
+        // also a check that could not be made, as while loading.
+        if (draft.kind === "bill" && (moved || draft.check?.failed)) this._checkBillSoon(draft);
       }
     }
 
@@ -921,9 +931,10 @@
       draft.check = { incomplete: true };
     }
 
-    _checkBillSoon(draft, delay = 400) {
+    _checkBillSoon(draft, delay = 400, again = false) {
       clearTimeout(this._timers.get(draft.key));
       this._timers.delete(draft.key);
+      draft.retries = again ? (draft.retries || 0) + 1 : 0;
       const asked = draft.asks = (draft.asks || 0) + 1;
       const bill = { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") };
       if (bill.kwh === null || !bill.from || !bill.to) {
@@ -945,6 +956,12 @@
         }
         // Only the newest, and only if nothing was typed in the meantime.
         if (draft.asks !== asked || !same(bill, { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") })) return;
+        // ViCare Extras loading again, most likely: asked again in a moment, a few times.
+        if (check.failed && draft.retries < RETRIES) {
+          this._checkBillSoon(draft, 1500, true);
+          this._render();
+          return;
+        }
         draft.check = { ...check, kwh: bill.kwh };
         draft.lastCheck = draft.check;
         this._render();
@@ -957,7 +974,17 @@
       if (!after) return this._t("delete_bill_text");
       if (after.refused.length) return this._errorText({ error: "bill_needed", placeholders: { tariffs: after.refused.join(", ") } });
       if (!after.others.length) return this._t("delete_bill_text");
-      const each = after.others.map((other) => this._t("delete_bill_each", { date: this._date(other.tariff), from: this._date(other.from), to: this._date(other.to) }));
+      // One sentence per bill, with all the tariffs that take it.
+      const byBill = new Map();
+      for (const other of after.others) {
+        const bill = `${other.from}/${other.to}`;
+        if (!byBill.has(bill)) byBill.set(bill, { ...other, tariffs: [] });
+        byBill.get(bill).tariffs.push(other.tariff);
+      }
+      const list = new Intl.ListFormat(this._language, { type: "conjunction" });
+      const each = [...byBill.values()].map((bill) => bill.tariffs.length === 1
+        ? this._t("delete_bill_each", { date: this._date(bill.tariffs[0]), from: this._date(bill.from), to: this._date(bill.to) })
+        : this._t("delete_bill_each_n", { dates: list.format(bill.tariffs.map((day) => this._date(day))), from: this._date(bill.from), to: this._date(bill.to) }));
       return `${each.join(" ")} ${this._t("delete_bill_ask")}`;
     }
 

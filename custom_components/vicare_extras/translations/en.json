@@ -1334,6 +1334,7 @@
     "page_delete_bill": "Delete bill",
     "page_today": "today",
     "page_delete_bill_each": "The tariff from {date} then takes the bill {from} – {to}.",
+    "page_delete_bill_each_n": "The tariffs from {dates} then take the bill {from} – {to}.",
     "page_delete_bill_ask": "Delete it?",
     "page_delete_bill_text": "Its tariffs take their next best bill. Delete it?",
     "page_tariffs_n": "{n} tariffs",

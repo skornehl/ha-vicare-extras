@@ -31,6 +31,7 @@ VERSIONS = {
     "3": "2bfc2b531362a4d4c5957b2e9871770dd6a978acc19bcb06782ae01ee351e94c",
     "4": "46eb825756ab0325fedff96bd9fb5791872f8be67965c9de2bc5f2448e814474",
     "5": "fdb6684a8d9f99d12c4d006402ca872f83e904da04e9095864b4fbfb894eab9f",
+    "6": "072277629f330ea86cbce83cce9a212b75fb4d6a8e569c2cfa8b3d9d344a615d",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -82,7 +83,9 @@ def test_every_error_of_vicare_extras_has_a_text() -> None:
     code = "".join((PAGE_FILE.parent.parent / name).read_text("utf-8") for name in ("settings_page.py", "tariffs.py", "months_table.py"))
     problems = set(re.findall(r'"(table_[a-z]+)"', code))
     errors = set(re.findall(r'_Wrong\([^,]+, "([a-z_]+)"', code)) | set(re.findall(r'BillAnswer\(error="([a-z_]+)"', code))
-    assert {"bill_no_tariff", "bill_days_missing", "table_ambiguous", "table_columns"} <= errors | problems
+    # What check_conversion answers: the commands pass it on as it is.
+    errors |= set(re.findall(r'return \{CONF_[A-Z_]+: "([a-z_]+)"\}', code))
+    assert {"bill_no_tariff", "bill_days_missing", "table_ambiguous", "table_columns", "conversion_missing", "factor_out_of_range"} <= errors | problems
     for language in ("en", "de", "nl"):
         texts = read_page_texts(language)
         assert not [p for p in problems if p not in texts["text"]], language

@@ -1334,6 +1334,7 @@
     "page_delete_bill": "Rechnung löschen",
     "page_today": "heute",
     "page_delete_bill_each": "Der Tarif ab {date} nimmt dann die Rechnung {from} – {to}.",
+    "page_delete_bill_each_n": "Die Tarife ab {dates} nehmen dann die Rechnung {from} – {to}.",
     "page_delete_bill_ask": "Löschen?",
     "page_delete_bill_text": "Ihre Tarife nehmen dann die nächstbeste Rechnung. Löschen?",
     "page_tariffs_n": "{n} Tarife",
