@@ -22,11 +22,11 @@ from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
 from homeassistant.util import dt as dt_util
 
-from custom_components.vicare_extras import gas_tracker, statistics_import
+from custom_components.vicare_extras import cost_tracker, statistics_import
 from custom_components.vicare_extras.const import CONF_IMPORT_GAS, DOMAIN
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
-from custom_components.vicare_extras.gas_costs import month_days
-from custom_components.vicare_extras.gas_tracker import GasTracker
+from custom_components.vicare_extras.costs import month_days
+from custom_components.vicare_extras.cost_tracker import CostTracker
 
 from .gas_setup import (
     IDENT,
@@ -446,9 +446,9 @@ async def test_replaced_tracker_saves_nothing_any_more(setup, hass_storage) -> N
     data = setup.entry.runtime_data.data
     with patch.object(old._store, "async_save") as save, patch.object(old._store, "async_delay_save") as later:
         for dry_run in (True, False):
-            with pytest.raises(gas_tracker.TrackerStopped):
+            with pytest.raises(cost_tracker.TrackerStopped):
                 await old.async_import_months(data, IDENT, {"2022-01": {"heating": 1.0}}, dry_run)
-        with pytest.raises(gas_tracker.TrackerStopped):
+        with pytest.raises(cost_tracker.TrackerStopped):
             await old.async_remove_months(IDENT, None, None)
     assert not save.called and not later.called
     await settle(hass)
@@ -500,8 +500,8 @@ async def test_stopped_while_months_are_taken_out(setup, monkeypatch, lost) -> N
     await setup.start(tariff("2021-08-01"), options=IMPORT)
     before = await _all(hass, GAS + COSTS)
     await _enter(setup)
-    with monkeypatch.context() as broken, patch.object(GasTracker, "async_stop", _nothing):
-        broken.setattr(gas_tracker, "async_add_external_statistics", lambda *args: None)
+    with monkeypatch.context() as broken, patch.object(CostTracker, "async_stop", _nothing):
+        broken.setattr(cost_tracker, "async_add_external_statistics", lambda *args: None)
         if lost == "both":
             broken.setattr(Recorder, "async_clear_statistics", lambda self, sids, **kw: None)
         await _act(setup, "remove_imported_gas_months")

@@ -40,7 +40,8 @@ from .const import (
     VICARE_DOMAIN,
 )
 from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
-from .gas_costs import (
+from .cost_kinds import GAS_COSTS
+from .costs import (
     CONF_BILL,
     CONF_BILL_FACTOR,
     CONF_BILL_FROM,
@@ -58,7 +59,6 @@ from .gas_costs import (
     conversion_factor,
     read_bill,
 )
-from .gas_diary import gas_unit
 from .schema import vol
 
 CALORIFIC_SELECTOR = NumberSelector(
@@ -241,7 +241,7 @@ class GasTariffFlow(ConfigSubentryFlow):
         if entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="entry_not_loaded")
         coordinator = entry.runtime_data
-        units = {unit for dev in coordinator.data.values() if (unit := gas_unit(dev.features))}
+        units = {unit for dev in coordinator.data.values() if (unit := GAS_COSTS.unit(dev.features))}
         if coordinator.gas is not None:
             units |= {device.unit for device in coordinator.gas.diary.devices.values()}
         if not units:
@@ -328,9 +328,11 @@ class GasTariffFlow(ConfigSubentryFlow):
             data[CONF_BILL] = dict(before)
             return {}
         # Imported here: it needs the recorder.
-        from .gas_tracker import GasTracker, TrackerStopped
+        from .cost_tracker import CostTracker, TrackerStopped
 
-        tracker = coordinator.gas or GasTracker(self.hass, self._get_entry(), [], None, preview=True)
+        tracker = coordinator.gas or CostTracker(
+            self.hass, self._get_entry(), GAS_COSTS, [], None, preview=True
+        )
         if not tracker.readable:
             return {"base": "gas_diary_unreadable"}
         try:

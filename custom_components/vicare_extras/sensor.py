@@ -17,6 +17,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry, ViCareExtrasCoordinator
+from .cost_sensors import cost_sensors
 from .descriptions import Spec
 from .entity import (
     ViCareExtrasBaseEntity,
@@ -24,7 +25,6 @@ from .entity import (
     async_add_dynamic_entities,
     device_specs,
 )
-from .gas_sensors import gas_cost_sensors
 
 # Read-only: values come from the coordinator.
 PARALLEL_UPDATES = 0
@@ -35,7 +35,7 @@ def _entities(coordinator: ViCareExtrasCoordinator, dev: ExtrasDevice) -> Iterab
         if spec.platform == "sensor":
             yield ViCareExtrasSensor(coordinator, dev, spec)
     yield ViCareExtrasApiDataSensor(coordinator, dev)
-    yield from gas_cost_sensors(coordinator, dev)
+    yield from cost_sensors(coordinator, dev)
 
 
 async def async_setup_entry(

@@ -27,10 +27,10 @@ from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from custom_components.vicare_extras import gas_tracker
+from custom_components.vicare_extras import cost_tracker
 from custom_components.vicare_extras.const import CONF_IMPORT_GAS
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
-from custom_components.vicare_extras.gas_tracker import GasTracker
+from custom_components.vicare_extras.cost_tracker import CostTracker
 
 from .common import feature, num
 from .gas_setup import (
@@ -110,7 +110,7 @@ class Setup:
 
     async def crash(self) -> None:
         """Stop without saving anything, like a power cut."""
-        with patch.object(GasTracker, "async_stop", _nothing):
+        with patch.object(CostTracker, "async_stop", _nothing):
             assert await self.hass.config_entries.async_unload(self.entry.entry_id)
         await settle(self.hass)
 
@@ -174,7 +174,7 @@ def writes(monkeypatch) -> list[tuple[str, str, int]]:
         calls.extend(("clear", sid, 0) for sid in statistic_ids)
         clear(self, statistic_ids, **kw)
 
-    monkeypatch.setattr(gas_tracker, "async_add_external_statistics", _add)
+    monkeypatch.setattr(cost_tracker, "async_add_external_statistics", _add)
     monkeypatch.setattr(Recorder, "async_clear_statistics", _clear)
     return calls
 
@@ -354,8 +354,8 @@ async def test_stopped_between_clearing_and_writing(setup, monkeypatch) -> None:
     hass = setup.hass
     await setup.start(tariff("2025-01-01"), tariff("2025-11-16"))
     expected = {d: c for d, c in (await changes(hass, TOTAL)).items() if d >= "2025-11-16"}
-    with monkeypatch.context() as lost, patch.object(GasTracker, "async_stop", _nothing):
-        lost.setattr(gas_tracker, "async_add_external_statistics", lambda *args: None)
+    with monkeypatch.context() as lost, patch.object(CostTracker, "async_stop", _nothing):
+        lost.setattr(cost_tracker, "async_add_external_statistics", lambda *args: None)
         await setup.delete_tariff("2025-01-01")
         assert [await rows(hass, sid) for sid in COSTS] == [[], [], []]
         await setup.crash()
@@ -369,7 +369,7 @@ async def test_lost_write_is_found_without_a_restart(setup, monkeypatch) -> None
     hass = setup.hass
     await setup.start(tariff("2025-01-01"), tariff("2025-11-16"))
     with monkeypatch.context() as lost:
-        lost.setattr(gas_tracker, "async_add_external_statistics", lambda *args: None)
+        lost.setattr(cost_tracker, "async_add_external_statistics", lambda *args: None)
         await setup.delete_tariff("2025-01-01")
         assert await rows(hass, TOTAL) == []
     await setup.poll(local(TODAY, 12, 1))
@@ -380,12 +380,12 @@ async def test_cost_statistics_are_checked_every_hour(setup, monkeypatch) -> Non
     """Somebody deletes a cost statistic in the developer tools."""
     hass = setup.hass
     clock = [1000.0]
-    monkeypatch.setattr(gas_tracker, "time_monotonic", lambda: clock[0])
+    monkeypatch.setattr(cost_tracker, "time_monotonic", lambda: clock[0])
     await setup.start(tariff("2025-11-16"))
     get_instance(hass).async_clear_statistics([TOTAL])
     await setup.poll(local(TODAY, 12, 1))
     assert await rows(hass, TOTAL) == []
-    clock[0] += gas_tracker.RETRY_SECONDS
+    clock[0] += cost_tracker.RETRY_SECONDS
     await setup.poll(local(TODAY, 13, 1))
     assert len(await rows(hass, TOTAL)) == 25
 
@@ -496,7 +496,7 @@ async def test_reload_while_the_recorder_is_read(setup, monkeypatch, writes) -> 
     hass = setup.hass
     await setup.start(tariff("2025-01-01"), tariff("2025-11-16"))
     expected = await changes(hass, TOTAL)
-    real = GasTracker._async_rows
+    real = CostTracker._async_rows
     stuck = asyncio.Event()
 
     async def _wait(self, *args, **kw):
@@ -504,12 +504,12 @@ async def test_reload_while_the_recorder_is_read(setup, monkeypatch, writes) -> 
         await asyncio.Event().wait()
 
     writes.clear()
-    monkeypatch.setattr(GasTracker, "_async_rows", _wait)
+    monkeypatch.setattr(CostTracker, "_async_rows", _wait)
     hass.config_entries.async_remove_subentry(setup.entry, "tariff_2025-01-01")
     async with asyncio.timeout(5):
         await stuck.wait()
     assert writes == []
-    monkeypatch.setattr(GasTracker, "_async_rows", real)
+    monkeypatch.setattr(CostTracker, "_async_rows", real)
     assert await hass.config_entries.async_reload(setup.entry.entry_id)
     await settle(hass)
     assert await changes(hass, TOTAL) == {d: c for d, c in expected.items() if d >= "2025-11-16"}
@@ -835,7 +835,7 @@ def test_gas_counted_after_midnight_is_no_jump() -> None:
         state = 5.0 * (hour + 1) / 24
         counter[first + timedelta(hours=hour + 1)] = (state, 100.4 + state)
     with patch.object(dt_util, "DEFAULT_TIME_ZONE", dt_util.UTC):
-        days, rejected = gas_tracker.core_days(counter, "core_list", 0.1, TODAY)
+        days, rejected = cost_tracker.core_days(counter, "core_list", 0.1, TODAY)
     assert (days[date(2025, 11, 2)].value, days[date(2025, 11, 2)].complete) == (5.4, True)
     assert set(rejected) == {date(2025, 11, 1)}
 
@@ -1048,8 +1048,8 @@ async def test_errors_are_logged_once(setup, monkeypatch, caplog) -> None:
     def _boom(self, today):
         raise RuntimeError("broken")
 
-    with monkeypatch.context() as broken, caplog.at_level(logging.DEBUG, gas_tracker.__name__):
-        broken.setattr(GasTracker, "_work_out", _boom)
+    with monkeypatch.context() as broken, caplog.at_level(logging.DEBUG, cost_tracker.__name__):
+        broken.setattr(CostTracker, "_work_out", _boom)
         await setup.poll(local(TODAY, 12, 1))
         await setup.poll(local(TODAY, 12, 2))
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]

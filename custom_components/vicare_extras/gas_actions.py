@@ -1,9 +1,9 @@
 """Actions for gas of months before the diary: enter them, and take them out again.
 
 A month is entered as one number per circuit. It is kept apart from the
-measured values (gas_diary.py) and spread evenly over the days nobody measured.
+measured values (diary.py) and spread evenly over the days nobody measured.
 The entry is reloaded afterwards, so the costs and statistics are brought up to
-date by the same comparison as after every start (gas_tracker.py).
+date by the same comparison as after every start (cost_tracker.py).
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from homeassistant.util import dt as dt_util
 from .commands import command_error, validation_error
 from .const import DOMAIN
 from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
-from .gas_costs import month_label
-from .gas_diary import HEATING, HOT_WATER, gas_unit
+from .cost_kinds import GAS_COSTS
+from .costs import HEATING, HOT_WATER, month_label
 from .schedules import Features, ServiceHelpers
 from .schema import vol
 
@@ -99,7 +99,7 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
         coordinator = helpers.coordinator(hass)
 
         def supports(features: Features) -> bool:
-            return gas_unit(features) is not None
+            return GAS_COSTS.unit(features) is not None
 
         identifier = helpers.resolve_device(
             hass, coordinator, supports, "heating.gas.consumption", call.data.get("device_id")
@@ -110,12 +110,14 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
 
     async def import_gas_months(call: ServiceCall) -> ServiceResponse:
         # Imported here: it needs the recorder.
-        from .gas_tracker import GasTracker, TrackerStopped
+        from .cost_tracker import CostTracker, TrackerStopped
 
         months, dry_run = _months(call.data["months"]), call.data["dry_run"]
         async with lock:
             coordinator, identifier = _resolve(call)
-            tracker = coordinator.gas or GasTracker(hass, coordinator.config_entry, [], None, preview=True)
+            tracker = coordinator.gas or CostTracker(
+                hass, coordinator.config_entry, GAS_COSTS, [], None, preview=True
+            )
             try:
                 answer = await tracker.async_import_months(coordinator.data, identifier, months, dry_run)
             except TrackerStopped as err:
@@ -129,7 +131,7 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
             return {"dry_run": dry_run, **answer}
 
     async def remove_imported_gas_months(call: ServiceCall) -> ServiceResponse:
-        from .gas_tracker import TrackerStopped
+        from .cost_tracker import TrackerStopped
 
         removed: dict[str, dict[str, float]] = {}
         async with lock:
