@@ -29,6 +29,7 @@ VERSIONS = {
     "1": "09d2835d770ef7257bce00fc3c803d78472dfee01bc724dfd2ae2ef9e24f867b",
     "2": "61647e5544d9115e618d4a157b26c5ba068d08bd93d268a7ef38e85eb71105b6",
     "3": "2bfc2b531362a4d4c5957b2e9871770dd6a978acc19bcb06782ae01ee351e94c",
+    "4": "46eb825756ab0325fedff96bd9fb5791872f8be67965c9de2bc5f2448e814474",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -90,7 +91,10 @@ def test_texts_in_the_language_of_the_user() -> None:
     german, english = read_page_texts("de-AT"), read_page_texts("xx")
     assert (german["text"]["tab_months"], english["text"]["tab_months"]) == ("Alte Monate", "Old months")
     # The labels and errors of the dialog.
-    assert german["label"]["price"] == "Arbeitspreis"
+    assert german["label"]["tariff"]["price"] == "Arbeitspreis"
+    # The same setting, said for where it is: empty in the options takes the sensors away.
+    assert "Leave empty to remove" in english["help"]["options"]["calorific_value"]
+    assert "Leave empty to remove" not in english["help"]["tariff"]["calorific_value"]
     assert german["error"]["date_exists"] == "Es gibt schon einen Tarif ab diesem Datum."
     assert "Only closed months" in english["error"]["gas_month_not_closed"]
 
@@ -159,7 +163,8 @@ async def test_the_page_in_a_browser(frontend, page) -> None:  # noqa: F811
     HOME.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=HOME) as folder:
         file = Path(folder) / "page.html"
-        file.write_text(TEST_PAGE.read_text("utf-8").replace("__SCRIPT__", script).replace("__DATA__", data), "utf-8")
+        page_html = TEST_PAGE.read_text("utf-8").replace("__SCRIPT_NEXT__", f"{PAGE_FILE.as_uri()}?v=next")
+        file.write_text(page_html.replace("__SCRIPT__", script).replace("__DATA__", data), "utf-8")
         results = await view.setup.hass.async_add_executor_job(run, file)
     failed = [f"{r['name']}: {r['detail'][:1500]}" for r in results if not r["ok"]]
     assert not failed, "\n\n".join(failed)

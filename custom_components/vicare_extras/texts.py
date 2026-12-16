@@ -34,26 +34,33 @@ def _files(language: str) -> list[Path]:
     return [files[name] for name in names if name in files]
 
 
-def _add_step(texts: dict[str, dict[str, str]], step: dict[str, Any]) -> None:
-    texts["label"] |= step.get("data", {})
-    texts["help"] |= step.get("data_description", {})
+def _add_step(texts: dict[str, Any], context: str, step: dict[str, Any]) -> None:
+    """Labels and help of a dialog, kept apart by where they are used: the same
+    setting can mean something else in the options than in a tariff."""
+    texts["label"][context] |= step.get("data", {})
+    texts["help"][context] |= step.get("data_description", {})
     for section in step.get("sections", {}).values():
-        texts["label"] |= section.get("data", {})
-        texts["help"] |= section.get("data_description", {})
+        texts["label"][context] |= section.get("data", {})
+        texts["help"][context] |= section.get("data_description", {})
 
 
-def read_page_texts(language: str) -> dict[str, dict[str, str]]:
+def read_page_texts(language: str) -> dict[str, Any]:
     """The texts of the page: its own, and those of the dialogs and actions it shares.
 
-    Reads files and never raises.
+    Labels and help are by context, ``options`` and ``tariff``. Reads files and never raises.
     """
-    texts: dict[str, dict[str, str]] = {"text": {}, "label": {}, "help": {}, "error": {}}
+    texts: dict[str, Any] = {
+        "text": {},
+        "label": {"options": {}, "tariff": {}},
+        "help": {"options": {}, "tariff": {}},
+        "error": {},
+    }
     for path in _files(language):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            _add_step(texts, data["options"]["step"]["init"])
+            _add_step(texts, "options", data["options"]["step"]["init"])
             tariff = data["config_subentries"]["gas_tariff"]
-            _add_step(texts, tariff["step"]["user"])
+            _add_step(texts, "tariff", tariff["step"]["user"])
             texts["error"] |= tariff["error"]
             texts["error"] |= {key: item["message"] for key, item in data["exceptions"].items()}
             texts["text"] |= {

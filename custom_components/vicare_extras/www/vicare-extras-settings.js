@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "3";
+  const PAGE_VERSION = "4";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "months", "more"];
@@ -71,6 +71,12 @@
     return /^-?\d*\.?\d+$/.test(normal) && Number.isFinite(value) ? value : NaN;
   }
 
+  /** Errors that are about a form as a whole, not one of its fields. */
+  const WHOLE = new Set(["base", "months"]);
+
+  /** Where the labels and help of a dialog come from: the options, or a tariff. */
+  const context = (draft) => (draft.kind === "options" ? "options" : "tariff");
+
   /** Answers of a check that only say ViCare Extras is loading: asked again when it is back. */
   const RETRY = new Set(["reloaded", "entry_not_loaded"]);
 
@@ -122,7 +128,8 @@
     set(name, value) {
       if (!this.isNew && same(value, this.stored?.[name] ?? null)) this.draft.delete(name);
       else this.draft.set(name, value);
-      this.errors = this.errors.filter((error) => error.setting !== name);
+      // What was wrong with it, and with the form as a whole, is to be seen again.
+      this.errors = this.errors.filter((error) => error.setting !== name && !WHOLE.has(error.setting));
       this.message = null;
     }
 
@@ -179,8 +186,9 @@
       clearTimeout(this._redraw);
       for (const timer of this._timers.values()) clearTimeout(timer);
       this._timers.clear();
-      if (this._unsaved()) {
+      if (this._unsaved() && this._data) {
         window[KEPT] = {
+          entry: this._data?.entry_id,
           drafts: [...this._drafts.values()].map((draft) => ({ ...draft, draft: [...draft.draft], typed: [...draft.typed] })),
           tab: this._tab,
           open: [...this._open],
@@ -213,7 +221,8 @@
         if (!this.isConnected) return;
         this._texts = texts;
         const left = window[KEPT];
-        if (left) {
+        // Only for the same ViCare Extras: nothing goes over to one set up anew.
+        if (left && left.entry === data.entry_id) {
           window[KEPT] = null;
           this._drafts = new Map(left.drafts.map((kept) => [`${kept.kind}:${kept.id ?? "new"}`, Draft.from(kept)]));
           this._tab = TABS.includes(left.tab) ? left.tab : this._tab;
@@ -229,7 +238,7 @@
     }
 
     /** Take over what is stored now, and keep what was entered. */
-    _accept(data) {
+    _accept(data, ours = []) {
       if (!data.loaded) {
         // Loading again: what was shown and entered stays until it is back.
         this._data = this._data ? { ...this._data, loaded: false, ready: false } : data;
@@ -243,7 +252,7 @@
           continue;
         }
         // A new one has nothing that somebody else could have changed.
-        if (draft.rebase(now.stored, now.revision) && draft.changes && !draft.isNew) {
+        if (draft.rebase(now.stored, now.revision) && draft.changes && !draft.isNew && !ours.includes(key)) {
           draft.message = { text: this._t("conflict"), bad: true };
         }
         // A check that could not be made, as while loading: again, now that it can.
@@ -271,6 +280,7 @@
         return bill ? { stored: { kwh: bill.kwh, from: bill.from, to: bill.to }, revision: gas.revision } : null;
       }
       const device = gas?.devices.find((item) => item.id === id);
+      if (kind === "import") return device ? { stored: {}, revision: device.revision } : null;
       return device ? { stored: this._entered(device), revision: device.revision } : null;
     }
 
@@ -303,7 +313,7 @@
     }
 
     /** Send something, and take over the answer; false if nothing was stored. */
-    async _store(draft, message) {
+    async _store(draft, message, ours = []) {
       if (draft.saving) return false;
       draft.saving = true;
       draft.message = null;
@@ -316,7 +326,7 @@
           this._savedHere = true;
           this._drafts.delete(draft.key);
           if (result.split) this._notice = { text: this._t("split_done", { date: this._date(result.split) }) };
-          this._accept(result);
+          this._accept(result, ours);
           if (!result.ready) this._waitForCosts();
         } else {
           draft.errors = result.errors || [];
@@ -349,8 +359,9 @@
     /** Go to what is wrong: a form can be longer than the window. */
     _lookAt(draft) {
       if (!draft.message?.bad) return;
-      const form = this.shadowRoot.querySelector(`[data-form="${CSS.escape(draft.key)}"]`);
-      const target = form?.querySelector(".wrong input, .wrong select, .wrong button, .wrong textarea") || form?.querySelector(".message.bad");
+      const forms = [...this.shadowRoot.querySelectorAll(`[data-form="${CSS.escape(draft.key)}"]`)];
+      const find = (selector) => forms.map((form) => form.querySelector(selector)).find(Boolean);
+      const target = find(".wrong .control input, .wrong .control select, .wrong .control textarea, .wrong .control button, td.wrong input") || find(".message.bad, .error");
       if (!target) return;
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: "center" });
@@ -440,8 +451,9 @@
       return text.replace(/\b(20\d\d-\d\d-\d\d)\b/g, (day) => this._date(day));
     }
 
-    _label(key) {
-      return this._texts.label[key] || this._t(key);
+    /** What a setting is called where it is: the options and a tariff can differ. */
+    _label(draft, key) {
+      return this._texts.label[context(draft)]?.[key] || this._t(key);
     }
 
     // Drawing
@@ -463,10 +475,14 @@
       this.toggleAttribute("bare", this.getBoundingClientRect().top + window.scrollY < 1);
       const active = root.activeElement;
       const focus = active?.dataset?.focus;
-      const selection = active && "selectionStart" in active && active.type === "text" ? [active.selectionStart, active.selectionEnd] : null;
+      const selection = active && ["text", "textarea"].includes(active.type) ? [active.selectionStart, active.selectionEnd] : null;
       const scrolled = root.querySelector("nav")?.scrollLeft;
       root.replaceChildren(this._style(), ...(this._data && this._texts ? this._page() : [this._blank()]).filter(Boolean));
       if (scrolled) root.querySelector("nav").scrollLeft = scrolled;
+      // While a form is saved nothing can be changed in it, so nothing typed is lost.
+      for (const draft of this._drafts.values()) {
+        if (draft.saving) root.querySelectorAll(`[data-form="${CSS.escape(draft.key)}"]`).forEach((form) => { form.inert = true; });
+      }
       if (!focus) return;
       const again = root.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
       if (!again) return;
@@ -523,7 +539,7 @@
       const tabs = new Set();
       for (const draft of this._drafts.values()) {
         if (!draft.errors.length && !draft.message?.bad) continue;
-        tabs.add({ options: "more", tariff: "gas", bill: "gas", months: "months" }[draft.kind]);
+        tabs.add({ options: "more", tariff: "gas", bill: "gas", months: "months", import: "months" }[draft.kind]);
       }
       return [...tabs];
     }
@@ -562,7 +578,7 @@
     }
 
     /** A setting with its label, what it does, and what is wrong with it. */
-    _field(draft, name, label, control, help = this._texts.help[name]) {
+    _field(draft, name, label, control, help = this._texts.help[context(draft)]?.[name]) {
       const id = `f-${draft.key}-${name}`;
       const error = draft.errors.find((other) => other.setting === name);
       const shown = this._open.has(`help:${id}`);
@@ -590,7 +606,8 @@
             const entered = parse(event.target.value, this._decimal, grouping);
             draft.typed.set(name, event.target.value);
             if (Number.isNaN(entered)) {
-              draft.errors = [...draft.errors.filter((error) => error.setting !== name), { setting: name, error: "invalid" }];
+              draft.errors = [...draft.errors.filter((error) => error.setting !== name), { setting: name, error: "invalid", local: true }];
+              if (draft.kind === "bill") this._dropCheck(draft);
             } else {
               draft.set(name, entered === null ? null : Number((entered / factor).toPrecision(12)));
               this._changed(draft);
@@ -654,7 +671,7 @@
         draft.message && h("span", { class: `message${draft.message.bad ? " bad" : ""}`, role: draft.message.bad ? "alert" : "status", tabindex: "-1" }, draft.message.text),
         n > 0 && h("span", { class: "dim" }, this._n("changes", n)),
         (n > 0 || draft.isNew) && h("button", { class: "btn", "data-focus": `${draft.key}:discard`, onclick: () => { this._drafts.delete(draft.key); if (draft.isNew) this._open.delete(draft.key); this._render(); } }, this._t(draft.isNew ? "cancel" : "discard")),
-        h("button", { class: "btn full", "data-focus": `${draft.key}:save`, disabled: draft.saving || !n || draft.errors.some((error) => error.error === "invalid") || !this._checked(draft), onclick: save }, this._t(draft.saving ? "saving" : create ? "create" : "save")));
+        h("button", { class: "btn full", "data-focus": `${draft.key}:save`, disabled: draft.saving || !n || draft.errors.some((error) => error.local) || !this._checked(draft), onclick: save }, this._t(draft.saving ? "saving" : create ? "create" : "save")));
     }
 
     /** A bill is saved only after its check has said where it goes, for what is typed now. */
@@ -794,17 +811,17 @@
       const conversion = draft.get("conversion");
       const bills = this._data.gas.bills;
       const fields = [
-        this._field(draft, "valid_from", this._label("valid_from"), this._dateInput(draft, "valid_from")),
-        this._field(draft, "price", this._label("price"), this._numberInput(draft, "price", { factor, unit })),
-        this._field(draft, "standing_charge", this._label("standing_charge"), this._numberInput(draft, "standing_charge", { unit: this._t("per_year_unit", { currency: this._data.currency }) })),
+        this._field(draft, "valid_from", this._label(draft, "valid_from"), this._dateInput(draft, "valid_from")),
+        this._field(draft, "price", this._label(draft, "price"), this._numberInput(draft, "price", { factor, unit })),
+        this._field(draft, "standing_charge", this._label(draft, "standing_charge"), this._numberInput(draft, "standing_charge", { unit: this._t("per_year_unit", { currency: this._data.currency }) })),
       ];
       if (this._converts) {
         fields.push(this._field(draft, "conversion", this._t("conversion"),
           [this._choice(draft, "conversion", [["bill", this._t("by_bill")], ["calorific", this._t("by_calorific")]], conversion),
             conversion === "bill" && h("div", { class: "explain" }, bills.length ? this._t("by_bill_text") : this._t("no_bill_yet"))], null));
         if (conversion === "calorific") {
-          fields.push(this._field(draft, "calorific_value", this._label("calorific_value"), this._numberInput(draft, "calorific_value", { unit: "kWh/m³" })));
-          fields.push(this._field(draft, "z_number", this._label("z_number"), this._numberInput(draft, "z_number")));
+          fields.push(this._field(draft, "calorific_value", this._label(draft, "calorific_value"), this._numberInput(draft, "calorific_value", { unit: "kWh/m³" })));
+          fields.push(this._field(draft, "z_number", this._label(draft, "z_number"), this._numberInput(draft, "z_number")));
         }
       }
       const remove = draft.isNew ? null : this._ask(draft, this._t("delete_tariff_text"), this._t("delete_tariff"), () => this._deleteTariff(draft));
@@ -846,7 +863,7 @@
     _billForm(draft) {
       const fields = [
         this._field(draft, "from", this._t("period"), [this._dateInput(draft, "from"), h("span", { class: "dim" }, this._t("until")), this._dateInput(draft, "to")]),
-        this._field(draft, "kwh", this._label("kwh"), this._numberInput(draft, "kwh", { unit: "kWh", width: 110, grouping: true })),
+        this._field(draft, "kwh", this._label(draft, "kwh"), this._numberInput(draft, "kwh", { unit: "kWh", width: 110, grouping: true })),
         h("div", { class: "field" }, h("div", { class: "label" }), h("div", { class: "control" }, this._billResult(draft))),
       ];
       const remove = draft.isNew ? null : this._ask(draft, this._deleteBillText(draft.id), this._t("delete_bill"), () => this._deleteBill(draft));
@@ -877,9 +894,18 @@
       return h("div", { ...result, class: "res", role: "status" }, lines);
     }
 
+    /** What was checked no longer holds: a later answer is not taken. */
+    _dropCheck(draft) {
+      clearTimeout(this._timers.get(draft.key));
+      this._timers.delete(draft.key);
+      draft.asks = (draft.asks || 0) + 1;
+      draft.check = { incomplete: true };
+    }
+
     _checkBillSoon(draft, delay = 400) {
       clearTimeout(this._timers.get(draft.key));
       this._timers.delete(draft.key);
+      const asked = draft.asks = (draft.asks || 0) + 1;
       const bill = { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") };
       if (bill.kwh === null || !bill.from || !bill.to) {
         draft.check = { incomplete: true };
@@ -898,8 +924,8 @@
           // Asked again when ViCare Extras answers again.
           check = { error: err?.message || String(err), failed: true };
         }
-        // Only if nothing was typed in the meantime.
-        if (!same(bill, { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") })) return;
+        // Only the newest, and only if nothing was typed in the meantime.
+        if (draft.asks !== asked || !same(bill, { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") })) return;
         draft.check = check;
         this._render();
       }, delay));
@@ -951,7 +977,12 @@
       return [
         devices.length > 1 && h("div", { class: "card" }, h("div", { class: "row top" }, h("div", { class: "n" }, h("b", null, this._t("device"))),
           (() => {
-            const select = h("select", { "data-focus": "device", onchange: (event) => { this._deviceId = event.target.value; this._render(); } },
+            const select = h("select", { "data-focus": "device", "aria-label": this._t("device"), onchange: (event) => {
+              this._deviceId = event.target.value;
+              // A check was for the device before.
+              if (this._paste) this._paste.check = null;
+              this._render();
+            } },
               devices.map((device) => h("option", { value: device.id }, device.name)));
             select.value = this._device.id;
             return select;
@@ -962,19 +993,31 @@
     }
 
     _pasteCard() {
-      const paste = this._paste || (this._paste = { text: "", table: null, check: null, busy: false });
-      const draft = this._draft("months", this._device.id);
+      const paste = this._paste || (this._paste = { text: "", table: null, check: null, busy: false, reading: 0 });
+      const device = this._device;
+      const draft = this._draft("import", device.id);
       const table = paste.table;
       const area = h("textarea", {
         rows: 5, "data-focus": "paste", "aria-label": this._t("paste_title"), placeholder: "2021-08\t12,4\t31,6", value: paste.text,
         oninput: (event) => {
           paste.text = event.target.value;
+          // What was read and checked was another text.
           paste.check = null;
+          const reading = paste.reading = (paste.reading || 0) + 1;
           clearTimeout(this._timers.get("paste"));
           this._timers.set("paste", setTimeout(async () => {
-            paste.table = paste.text.trim() ? await this._hass.callWS({ type: `${DOMAIN}/settings/read_table`, text: paste.text }) : null;
+            let read = null;
+            try {
+              read = paste.text.trim() ? await this._hass.callWS({ type: `${DOMAIN}/settings/read_table`, text: paste.text }) : null;
+            } catch (err) {
+              read = { months: [], problems: [], error: err?.message || String(err) };
+            }
+            if (paste.reading !== reading || this._paste !== paste) return;
+            paste.table = read;
+            paste.reading = 0;
             this._render();
           }, 300));
+          this._redrawSoon();
         },
       });
       const found = table ? this._n("months_found", table.months.length) : "";
@@ -984,33 +1027,44 @@
         h("div", { class: "form", "data-form": draft.key }, area,
           h("div", { class: "foot" },
             h("span", { class: "l dim" }, found),
-            h("button", { class: "btn full", "data-focus": "paste:check", disabled: paste.busy || !table?.months.length, onclick: () => this._checkMonths() }, this._t("check"))),
-          problems),
-        paste.check && this._checkResult(paste));
+            h("button", { class: "btn full", "data-focus": "paste:check", disabled: paste.busy || paste.reading || !table?.months.length, onclick: () => this._checkMonths() }, this._t("check"))),
+          table?.error && h("div", { class: "error", role: "alert" }, this._errorText({ error: table.error })),
+          problems,
+          paste.check?.device === device.id && this._checkResult(paste, draft)));
     }
 
+    /** The check is of these months for this device; an answer for anything else is not taken. */
     async _checkMonths() {
       const paste = this._paste;
+      if (!paste || paste.reading || !paste.table?.months.length) return;
+      const asked = { device: this._device.id, months: paste.table.months, text: paste.text };
       paste.busy = true;
+      paste.asked = asked;
       this._render();
+      let check;
       try {
-        paste.check = await this._hass.callWS({ type: `${DOMAIN}/settings/check_months`, device_id: this._device.id, months: paste.table.months });
+        check = await this._hass.callWS({ type: `${DOMAIN}/settings/check_months`, device_id: asked.device, months: asked.months });
       } catch (err) {
-        paste.check = { errors: [{ error: err?.message || String(err) }] };
+        check = { errors: [{ error: err?.message || String(err) }] };
       }
       paste.busy = false;
+      if (this._paste === paste && paste.asked === asked && paste.text === asked.text && this._device.id === asked.device) {
+        paste.check = { ...check, device: asked.device, entered: asked.months };
+      }
       this._render();
     }
 
-    _checkResult(paste) {
+    _checkResult(paste, draft) {
       const check = paste.check;
-      if (check.errors) return h("div", { class: "row" }, h("span", { class: "dot w" }), h("div", { class: "n error", role: "alert" }, this._errorText(check.errors[0])));
+      const errors = [...draft.errors, ...(check.errors || [])];
+      const shown = errors.map((error) => h("div", { class: "row" }, h("span", { class: "dot w" }), h("div", { class: "n error", role: "alert" }, this._errorText(error))));
+      if (check.errors) return shown;
       const counts = { whole_month: 0, missing_days: 0, not_needed: 0 };
       for (const month of check.months) {
         const uses = ["heating", "hot_water"].map((circuit) => month[circuit]?.use).filter(Boolean);
         counts[uses.includes("whole_month") ? "whole_month" : uses.includes("missing_days") ? "missing_days" : "not_needed"] += 1;
       }
-      const rows = [
+      return [
         this._row(h("span", { class: "dot" }), this._n("months_checked", check.months.length),
           this._t("months_use", { whole: counts.whole_month, rest: counts.missing_days, known: counts.not_needed })),
         ...check.differences.map((difference) => this._row(h("span", { class: "dot w" }),
@@ -1018,21 +1072,39 @@
           this._t(difference.viessmann !== null ? "difference_viessmann" : "difference_measured", {
             value: this._number(difference.value, 1), known: this._number(difference.viessmann ?? difference.measured, 1),
           }))),
+        ...shown,
+        draft.message && h("div", { class: `message${draft.message.bad ? " bad" : ""}`, role: draft.message.bad ? "alert" : "status" }, draft.message.text),
         h("div", { class: "row end" },
-          h("button", { class: "btn", "data-focus": "paste:discard", onclick: () => { this._paste = null; this._render(); } }, this._t("discard")),
-          h("button", { class: "btn full", "data-focus": "paste:save", disabled: paste.busy, onclick: () => this._saveMonths(paste.table.months, {}, () => { this._paste = null; }) }, this._t("enter_months"))),
+          h("button", { class: "btn", "data-focus": "paste:discard", onclick: () => { this._paste = null; this._drafts.delete(draft.key); this._render(); } }, this._t("discard")),
+          h("button", { class: "btn full", "data-focus": "paste:save", disabled: paste.busy || draft.saving, onclick: () => this._enterPasted(draft) }, this._t("enter_months"))),
       ];
-      return rows;
     }
 
-    async _saveMonths(months, removed, done) {
-      const draft = this._draft("months", this._device.id);
-      const message = { type: `${DOMAIN}/settings/save_months`, device_id: this._device.id, revision: draft.revision, months, removed };
-      if (this._paste) this._paste.busy = true;
-      const saved = await this._store(draft, message);
-      if (this._paste) this._paste.busy = false;
-      if (saved) done?.();
+    /** Exactly the months that were checked, for the device they were checked for. */
+    async _enterPasted(draft) {
+      const paste = this._paste;
+      const check = paste?.check;
+      if (!check || check.errors || check.device !== draft.id) return;
+      paste.busy = true;
+      const message = { type: `${DOMAIN}/settings/save_months`, device_id: check.device, revision: draft.revision, months: check.entered, removed: {} };
+      // The months typed into the table of the same device stay as they are.
+      const saved = await this._store(draft, message, [`months:${check.device}`]);
+      paste.busy = false;
+      if (saved && this._paste === paste) this._paste = null;
       this._render();
+    }
+
+    /** What was changed in the table of known months, as it is when Save is pressed. */
+    async _saveKnown(draft) {
+      const removed = {};
+      const months = {};
+      for (const [cell, value] of draft.draft) {
+        const [month, circuit] = cell.split(":");
+        if (value === null) (removed[month] ||= []).push(circuit);
+        else (months[month] ||= { month })[circuit] = value;
+      }
+      const message = { type: `${DOMAIN}/settings/save_months`, device_id: draft.id, revision: draft.revision, months: Object.values(months), removed };
+      await this._store(draft, message);
     }
 
     _knownCard() {
@@ -1049,7 +1121,7 @@
           viessmann.length ? this._t("viessmann_year", { value: this._number(viessmann.reduce((a, b) => a + b, 0), 1) }) : null,
         ].filter(Boolean).join(" · ");
         return [
-          h("div", { class: "row" },
+          h("div", { class: `row${this._yearWrong(draft, year) ? " wrong" : ""}` },
             h("button", { class: "head", "aria-expanded": String(open), "data-focus": key, onclick: () => this._toggle(key) },
               h("div", { class: "n" }, h("b", null, year.year), h("span", null, text)),
               year.missing_days > 0 && h("span", { class: "badge bad" }, this._n("missing_days", year.missing_days)),
@@ -1057,17 +1129,27 @@
           open && this._monthsTable(device, draft, year),
         ];
       });
-      const removed = {};
-      const months = {};
-      for (const [cell, value] of draft.draft) {
-        const [month, circuit] = cell.split(":");
-        if (value === null) (removed[month] ||= []).push(circuit);
-        else (months[month] ||= { month })[circuit] = value;
-      }
-      return this._card(this._t("known_months"), this._t("known_months_text", { unit }), years,
-        h("div", { "data-form": draft.key }, draft.changes > 0 || draft.message
-          ? this._foot(draft, () => this._saveMonths(Object.values(months), removed))
-          : null));
+      // Errors of the whole table, or of a month that is not unfolded, are said below it.
+      const general = draft.errors.filter((error) => !this._cellOf(draft, error));
+      return this._card(this._t("known_months"), this._t("known_months_text", { unit }),
+        h("div", { "data-form": draft.key }, years,
+          general.map((error) => h("div", { class: "error", role: "alert" }, this._errorText(error))),
+          draft.changes > 0 || draft.message ? this._foot(draft, () => this._saveKnown(draft)) : null));
+    }
+
+    /** The cell an error belongs to, if it is shown: a typed one, or a month ViCare Extras names. */
+    _cellOf(draft, error) {
+      const [month] = (error.setting || "").split(":");
+      const named = /^\d{4}-\d\d$/.test(month) ? month : error.placeholders?.month;
+      if (!named) return null;
+      return this._open.has(`year:${draft.id}:${named.slice(0, 4)}`) ? named : null;
+    }
+
+    _yearWrong(draft, year) {
+      return draft.errors.some((error) => {
+        const [month] = (error.setting || "").split(":");
+        return (/^\d{4}-\d\d$/.test(month) ? month : error.placeholders?.month || "").startsWith(year.year);
+      });
     }
 
     _monthsTable(device, draft, year) {
@@ -1075,18 +1157,27 @@
       return h("table", null,
         h("tr", null, h("th", null, this._t("month")), circuits.map((circuit) => h("th", null, this._t(circuit)))),
         year.months.map((month) => h("tr", null,
-          h("td", null, this._month(month.month), month.missing_days > 0 && h("span", { class: "badge bad" }, this._n("missing_days", month.missing_days))),
+          (() => {
+            // What ViCare Extras says about the month as a whole is said at its name.
+            const errors = draft.errors.filter((error) => !error.setting?.includes(":") && this._cellOf(draft, error) === month.month);
+            return h("td", { class: errors.length ? "wrong" : "" }, this._month(month.month), month.missing_days > 0 && h("span", { class: "badge bad" }, this._n("missing_days", month.missing_days)),
+              errors.map((error) => h("div", { class: "error", role: "alert" }, this._errorText(error))));
+          })(),
           circuits.map((circuit) => {
             const cell = month[circuit] || {};
             const value = cell.value === null || cell.value === undefined ? "–" : this._number(cell.value, 1);
             const badge = cell.source && h("span", { class: "badge" }, this._t(`source_${cell.source}`));
             if (cell.entered === null || cell.entered === undefined || circuit === "total") return h("td", null, value, badge);
             const name = `${month.month}:${circuit}`;
-            const gone = draft.draft.has(name) && draft.get(name) === null;
-            return h("td", { class: gone ? "gone" : "" },
-              gone ? h("s", null, this._number(cell.entered, 1)) : this._numberInput(draft, name, { width: 80, grouping: true }),
+            const gone = draft.draft.has(name) && draft.get(name) === null && !draft.typed.has(name);
+            const error = draft.errors.find((other) => other.setting === name);
+            const input = gone ? null : this._numberInput(draft, name, { width: 80, grouping: true });
+            if (input) input[0].setAttribute("aria-label", `${this._month(month.month, true)} ${this._t(circuit)}`);
+            return h("td", { class: [gone ? "gone" : "", error ? "wrong" : ""].join(" ").trim() },
+              gone ? h("s", null, this._number(cell.entered, 1)) : input,
               badge,
-              h("button", { class: "x", "aria-label": this._t(gone ? "keep" : "remove"), "data-focus": `${name}:remove`, onclick: () => { draft.set(name, gone ? cell.entered : null); this._render(); } }, gone ? "↺" : "×"));
+              h("button", { class: "x", "aria-label": this._t(gone ? "keep" : "remove"), "data-focus": `${name}:remove`, onclick: () => { draft.typed.delete(name); draft.set(name, gone ? cell.entered : null); this._render(); } }, gone ? "↺" : "×"),
+              error && h("div", { class: "error" }, this._errorText(error)));
           }))));
     }
 
@@ -1096,12 +1187,12 @@
       const draft = this._draft("options", null);
       return [
         this._card(this._t("statistics"), null, h("div", { class: "form", "data-form": draft.key },
-          this._field(draft, "import_gas_statistics", this._label("import_gas_statistics"), this._switch("import_gas_statistics", draft.get("import_gas_statistics"), () => draft.set("import_gas_statistics", !draft.get("import_gas_statistics")), this._label("import_gas_statistics"))),
-          this._field(draft, "import_electricity_statistics", this._label("import_electricity_statistics"), this._switch("import_electricity_statistics", draft.get("import_electricity_statistics"), () => draft.set("import_electricity_statistics", !draft.get("import_electricity_statistics")), this._label("import_electricity_statistics"))))),
+          this._field(draft, "import_gas_statistics", this._label(draft, "import_gas_statistics"), this._switch("import_gas_statistics", draft.get("import_gas_statistics"), () => draft.set("import_gas_statistics", !draft.get("import_gas_statistics")), this._label(draft, "import_gas_statistics"))),
+          this._field(draft, "import_electricity_statistics", this._label(draft, "import_electricity_statistics"), this._switch("import_electricity_statistics", draft.get("import_electricity_statistics"), () => draft.set("import_electricity_statistics", !draft.get("import_electricity_statistics")), this._label(draft, "import_electricity_statistics"))))),
         this._card(this._t("gas_energy"), null, h("div", { class: "form" },
-          this._field(draft, "calorific_value", this._label("calorific_value"), this._numberInput(draft, "calorific_value", { unit: "kWh/m³" })))),
+          this._field(draft, "calorific_value", this._label(draft, "calorific_value"), this._numberInput(draft, "calorific_value", { unit: "kWh/m³" })))),
         this._card(this._t("advanced"), null, h("div", { class: "form" },
-          this._field(draft, "allow_raw_commands", this._label("allow_raw_commands"), this._switch("allow_raw_commands", draft.get("allow_raw_commands"), () => draft.set("allow_raw_commands", !draft.get("allow_raw_commands")), this._label("allow_raw_commands")))),
+          this._field(draft, "allow_raw_commands", this._label(draft, "allow_raw_commands"), this._switch("allow_raw_commands", draft.get("allow_raw_commands"), () => draft.set("allow_raw_commands", !draft.get("allow_raw_commands")), this._label(draft, "allow_raw_commands")))),
           this._row(null, this._t("diagnostics"), this._t("diagnostics_text"), h("button", { class: "btn", "data-focus": "diagnostics", onclick: () => this._diagnostics() }, this._t("download")))),
         h("p", { class: "note" }, this._t("dialog_note")),
         h("p", { class: "note" }, `ViCare Extras · ${this._t("page_version", { version: PAGE_VERSION })}`),
@@ -1179,7 +1270,7 @@
         .control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 36px; min-width: 0; }
         .help { all: unset; cursor: pointer; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; font-size: 12px; color: var(--dim); flex: none; }
         .explain { flex-basis: 100%; color: var(--dim); font-size: 12.5px; max-width: 62ch; }
-        .error { flex-basis: 100%; color: var(--bad); } .field.wrong input { border-color: var(--bad); }
+        .error { flex-basis: 100%; color: var(--bad); } .field.wrong input, td.wrong input { border-color: var(--bad); } td .error { font-size: 12px; }
         .dim, .unit { color: var(--dim); } .note { color: var(--dim); font-size: 12.5px; margin: 4px 4px 14px; }
         input, select, textarea { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; min-height: 38px; max-width: 100%; }
         .form input, .form textarea, .form select { background: var(--soft); border-color: transparent; }
