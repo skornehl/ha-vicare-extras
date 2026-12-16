@@ -53,7 +53,12 @@ from .hygiene import hygiene_keys
 from .power_check import ELECTRICITY, GAS, Family
 from .programs import program_switch_keys
 from .services import async_register_services
-from .settings_page import async_setup_settings_page
+from .settings_page import (
+    async_hide_page,
+    async_serve_page,
+    async_setup_settings_page,
+    async_show_page,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -77,6 +82,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services once; they look up the loaded entry per call."""
     async_register_services(hass)
     async_setup_settings_page(hass)
+    if "frontend" in hass.config.components:
+        try:
+            await async_serve_page(hass)
+        except Exception:  # noqa: BLE001 - ViCare Extras works without its page
+            _LOGGER.exception("Could not set up the settings page")
     return True
 
 
@@ -120,6 +130,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     ]
     if families:
         _async_start_statistics_import(hass, entry, coordinator, families)
+    try:
+        await async_show_page(hass)
+    except Exception:  # noqa: BLE001 - ViCare Extras works without its page
+        _LOGGER.exception("Could not set up the settings page")
     return True
 
 
@@ -269,7 +283,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> None:
-    """Clean up the repair issues and stored state when the integration is removed."""
+    """Clean up the repair issues, the stored state and the settings page when the integration is removed."""
+    async_hide_page(hass)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
