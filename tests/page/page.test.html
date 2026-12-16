@@ -203,6 +203,8 @@ async function tests() {
   check("and shows its factor and tariffs", page.text.includes("kWh je m³") && page.text.includes("Sie kommt in die Tarife ab"), page.text.slice(0, 1500));
   is("kWh without grouping", page.at(`bill:${bill.key}:kwh`).value, String(bill.kwh));
   await page.date(`bill:${bill.key}:from`, "2023-05-13");
+  is("no saving before the check has answered", page.at(`bill:${bill.key}:save`).disabled, true);
+  await page.settle(500);
   await page.press(`bill:${bill.key}:save`);
   is("only a date changed: the kWh stay", page.sent("save_bill").map((m) => m.bill.kwh), [bill.kwh]);
   page.close();
@@ -215,6 +217,84 @@ async function tests() {
   is("and 0.500 no thousands", page.node._drafts.get(`bill:${bill.key}`).get("kwh"), 0.5);
   await page.type(`bill:${bill.key}:kwh`, "5,5");
   is("and 5,5 is five and a half", page.node._drafts.get(`bill:${bill.key}`).get("kwh"), 5.5);
+  page.close();
+  page = await Page.open({ language: "de" });
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`);
+  await page.type(`tariff:${tariff.id}:price`, "13.457");
+  is("a price has no thousands: 13.457 ct", page.node._drafts.get(`tariff:${tariff.id}`).get("price"), 0.13457);
+  page.close();
+
+  // A new bill: saved only once its check has said where it goes
+  server = new Server();
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  check("without kWh it asks for them, and does not wait", page.text.includes("Enter the period and the kWh") && !page.text.includes("Checking"), page.text.slice(0, 1200));
+  await page.type("bill:new:kwh", "6000");
+  is("not before the check", page.at("bill:new:save").disabled, true);
+  await page.settle(500);
+  check("the new tariff is said", page.text.includes("a new tariff with the same prices"), page.text.slice(0, 1500));
+  is("then it can be saved", page.at("bill:new:save").disabled, false);
+  page.close();
+
+  // A check that met ViCare Extras loading again is made again once it is back
+  server = new Server();
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  server.error = Object.assign(new Error("ViCare Extras is loading again"), { code: "home_assistant_error" });
+  await page.type("bill:new:kwh", "6000", 500);
+  is("it could not be checked", page.at("bill:new:save").disabled, true);
+  server.error = null;
+  page.node._accept(server.get());
+  await page.settle(500);
+  is("asked again", page.sent("check_bill").length, 2);
+  is("and can be saved", page.at("bill:new:save").disabled, false);
+  page.close();
+
+  // A date being typed keeps its field: the page follows when it is left
+  page = await Page.open();
+  await page.go("gas");
+  await page.press("bill:add");
+  const field = page.at("bill:new:from");
+  field.focus();
+  page.node._render();
+  check("the same field, still typed in", page.at("bill:new:from") === field && page.root.activeElement === field);
+  field.blur();
+  await page.settle(700);
+  check("built again once left", page.at("bill:new:from") !== field);
+  page.close();
+
+  // Saving while ViCare Extras loads again keeps the other changes and the tab
+  server = new Server();
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`);
+  await page.type(`tariff:${tariff.id}:price`, "12,5", 700);
+  await page.press("tariff:add");
+  await page.date("tariff:new:valid_from", "2026-03-01");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "6000", 500);
+  // Stored: all tariffs together have another revision now.
+  const after = copy(ANSWER);
+  after.gas.revision = "after the bill";
+  let loading = 3;
+  server.get = () => (loading-- > 0 ? { ...copy(after), loaded: false, ready: false, gas: null } : { ...copy(after), ready: true });
+  server.result = { saved: true, ...copy(after), ready: false };
+  await page.press("bill:new:save");
+  server.result = null;
+  await page.settle(2500);
+  is("the tab stays", page.node._shownTab, "gas");
+  is("the price that was not saved stays", page.node._drafts.get(`tariff:${tariff.id}`)?.get("price"), 0.125);
+  is("the new tariff stays", page.node._drafts.get("tariff:new")?.get("valid_from"), "2026-03-01");
+  check("and it says nothing of somebody else", !page.text.includes("Somebody else"), page.text.slice(0, 1500));
   page.close();
 
   // Numbers that ViCare Extras puts into an error, in German
@@ -310,7 +390,7 @@ async function tests() {
   server = new Server();
   server.ready = false;
   page = await Page.open({ server });
-  check("it says it is working", page.text.includes("worked out again"));
+  check("it says it is working, and nothing about saving", page.text.includes("working the costs out") && !page.text.includes("Saved"), page.text.slice(0, 300));
   server.ready = true;
   await page.settle(600);
   check("and stops once they are", !page.text.includes("worked out again"), page.text.slice(0, 200));

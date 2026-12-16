@@ -116,7 +116,7 @@ _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # browser keeps a page under its name until it loads everything again, so after
 # an update only a new name brings the new page. The file takes the version from
 # its address.
-PAGE_VERSION = "2"
+PAGE_VERSION = "3"
 PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
 PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
 PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"

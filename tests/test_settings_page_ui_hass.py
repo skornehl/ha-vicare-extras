@@ -28,6 +28,7 @@ from .test_settings_page_hass import Page, page  # noqa: F401 - fixtures
 VERSIONS = {
     "1": "09d2835d770ef7257bce00fc3c803d78472dfee01bc724dfd2ae2ef9e24f867b",
     "2": "61647e5544d9115e618d4a157b26c5ba068d08bd93d268a7ef38e85eb71105b6",
+    "3": "2bfc2b531362a4d4c5957b2e9871770dd6a978acc19bcb06782ae01ee351e94c",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -70,6 +71,19 @@ def test_every_text_of_the_page_is_there_and_used() -> None:
         assert other.keys() == english.keys()
         for key, text in english.items():
             assert set(re.findall(r"\{(\w+)\}", other[key])) == set(re.findall(r"\{(\w+)\}", text)), (language, key)
+
+
+def test_every_error_of_vicare_extras_has_a_text() -> None:
+    """What the commands answer, said in words on the page and not as a key."""
+    code = "".join((PAGE_FILE.parent.parent / name).read_text("utf-8") for name in ("settings_page.py", "tariffs.py", "months_table.py"))
+    problems = set(re.findall(r'"(table_[a-z]+)"', code))
+    errors = set(re.findall(r'_Wrong\([^,]+, "([a-z_]+)"', code)) | set(re.findall(r'BillAnswer\(error="([a-z_]+)"', code))
+    assert {"bill_no_tariff", "bill_days_missing", "table_ambiguous", "table_columns"} <= errors | problems
+    for language in ("en", "de", "nl"):
+        texts = read_page_texts(language)
+        assert not [p for p in problems if p not in texts["text"]], language
+        missing = [e for e in errors if f"error_{e}" not in texts["text"] and e not in texts["error"]]
+        assert not missing, (language, missing)
 
 
 def test_texts_in_the_language_of_the_user() -> None:

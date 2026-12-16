@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "2";
+  const PAGE_VERSION = "3";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "months", "more"];
@@ -49,11 +49,12 @@
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   /**
-   * A number as typed: "" is none, anything that is no number is wrong. The
-   * decimal mark is that of the language; the other mark before exactly three
-   * digits groups thousands (4.500 in German), otherwise it is a decimal mark too.
+   * A number as typed: "" is none, anything that is no number is wrong. With
+   * `grouping`, for amounts that reach the thousands, the mark that is not the
+   * decimal mark of the language groups thousands before exactly three digits
+   * (4.500 in German). Elsewhere a single mark is a decimal mark: 13.457 ct.
    */
-  function parse(text, decimal = ".") {
+  function parse(text, decimal = ".", grouping = false) {
     const cleaned = String(text).trim().replace(/[\s\u00a0']/g, "");
     if (cleaned === "") return null;
     const other = decimal === "," ? "." : ",";
@@ -61,7 +62,7 @@
     if (cleaned.includes(",") && cleaned.includes(".")) {
       const mark = cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".") ? "," : ".";
       normal = cleaned.split(mark === "," ? "." : ",").join("").replace(mark, ".");
-    } else if (cleaned.includes(other) && /^-?[1-9]\d{0,2}([.,]\d{3})+$/.test(cleaned)) {
+    } else if (grouping && cleaned.includes(other) && /^-?[1-9]\d{0,2}([.,]\d{3})+$/.test(cleaned)) {
       normal = cleaned.split(other).join("");
     } else {
       normal = cleaned.replace(",", ".");
@@ -69,6 +70,9 @@
     const value = Number(normal);
     return /^-?\d*\.?\d+$/.test(normal) && Number.isFinite(value) ? value : NaN;
   }
+
+  /** Answers of a check that only say ViCare Extras is loading: asked again when it is back. */
+  const RETRY = new Set(["reloaded", "entry_not_loaded"]);
 
   /** Placeholders that are no amount, such as a version or the line of a table. */
   const AS_IS = new Set(["version", "line", "cell", "param", "params", "command", "commands", "device_id", "entry", "name", "text"]);
@@ -155,6 +159,10 @@
       this._warnBeforeLeaving = (event) => {
         if (this._unsaved()) event.preventDefault();
       };
+      // A date that was being typed is left: now the page can follow.
+      this.shadowRoot.addEventListener("focusout", (event) => {
+        if (this._putOff && event.target?.type === "date") this._redrawSoon();
+      });
     }
 
     _unsaved() {
@@ -168,6 +176,9 @@
 
     disconnectedCallback() {
       window.removeEventListener("beforeunload", this._warnBeforeLeaving);
+      clearTimeout(this._redraw);
+      for (const timer of this._timers.values()) clearTimeout(timer);
+      this._timers.clear();
       if (this._unsaved()) {
         window[KEPT] = {
           drafts: [...this._drafts.values()].map((draft) => ({ ...draft, draft: [...draft.draft], typed: [...draft.typed] })),
@@ -219,18 +230,30 @@
 
     /** Take over what is stored now, and keep what was entered. */
     _accept(data) {
+      if (!data.loaded) {
+        // Loading again: what was shown and entered stays until it is back.
+        this._data = this._data ? { ...this._data, loaded: false, ready: false } : data;
+        return;
+      }
       this._data = data;
-      if (!this._visible().includes(this._tab)) this._tab = this._visible()[0];
       for (const [key, draft] of this._drafts) {
         const now = this._storedOf(draft);
         if (!now) {
           this._drafts.delete(key);
           continue;
         }
-        if (draft.rebase(now.stored, now.revision) && draft.changes) {
+        // A new one has nothing that somebody else could have changed.
+        if (draft.rebase(now.stored, now.revision) && draft.changes && !draft.isNew) {
           draft.message = { text: this._t("conflict"), bad: true };
         }
+        // A check that could not be made, as while loading: again, now that it can.
+        if (draft.kind === "bill" && draft.check?.failed) this._checkBillSoon(draft);
       }
+    }
+
+    /** The tab that is shown; the one chosen stays while ViCare Extras loads again. */
+    get _shownTab() {
+      return this._visible().includes(this._tab) ? this._tab : this._visible()[0];
     }
 
     /** What is stored of something on the page, and its revision; null if it is gone. */
@@ -290,6 +313,7 @@
         const result = await this._hass.callWS(message);
         if (result.saved) {
           saved = true;
+          this._savedHere = true;
           this._drafts.delete(draft.key);
           if (result.split) this._notice = { text: this._t("split_done", { date: this._date(result.split) }) };
           this._accept(result);
@@ -428,6 +452,14 @@
 
     _render() {
       const root = this.shadowRoot;
+      if (root.activeElement?.type === "date" && this._data && this._texts) {
+        // A date being typed: built again, its cursor would go back to its first part.
+        // Until it is left only the buttons and the check of the forms follow.
+        this._putOff = true;
+        for (const draft of this._drafts.values()) this._refreshFoot(draft);
+        return;
+      }
+      this._putOff = false;
       this.toggleAttribute("bare", this.getBoundingClientRect().top + window.scrollY < 1);
       const active = root.activeElement;
       const focus = active?.dataset?.focus;
@@ -448,11 +480,12 @@
 
     _page() {
       const tabs = this._visible();
+      const shown = this._shownTab;
       const wrong = this._wrongTabs();
       const nav = h("nav", { role: "tablist", "aria-label": "ViCare Extras", onkeydown: (event) => this._arrow(event, tabs) },
         tabs.map((tab) => h("button", {
-          role: "tab", id: `tab-${tab}`, "data-focus": `tab:${tab}`, "aria-selected": String(tab === this._tab), "aria-controls": "panel",
-          tabindex: tab === this._tab ? "0" : "-1", class: wrong.includes(tab) ? "wrong" : "", onclick: () => this._go(tab),
+          role: "tab", id: `tab-${tab}`, "data-focus": `tab:${tab}`, "aria-selected": String(tab === shown), "aria-controls": "panel",
+          tabindex: tab === shown ? "0" : "-1", class: wrong.includes(tab) ? "wrong" : "", onclick: () => this._go(tab),
         }, this._t(`tab_${tab}`))));
       return [
         h("header", null,
@@ -461,10 +494,10 @@
           h("h1", null, "ViCare Extras")),
         ...(this._data.page_version === PAGE_VERSION ? [] : [this._outdated()]),
         nav,
-        h("main", { id: "panel", role: "tabpanel", "aria-labelledby": `tab-${this._tab}` },
-          this._waiting && h("p", { class: "note", role: "status" }, this._t("working_out")),
+        h("main", { id: "panel", role: "tabpanel", "aria-labelledby": `tab-${shown}` },
+          this._waiting && h("p", { class: "note", role: "status" }, this._t(this._savedHere ? "working_out" : "busy")),
           this._notice && h("div", { class: "card note-card", role: "status" }, h("p", null, this._notice.text)),
-          this[`_tab_${this._tab}`]()),
+          this[`_tab_${shown}`]()),
         this._optionsBar(),
       ];
     }
@@ -507,7 +540,7 @@
       const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      const tab = tabs[(tabs.indexOf(this._tab) + step + tabs.length) % tabs.length];
+      const tab = tabs[(tabs.indexOf(this._shownTab) + step + tabs.length) % tabs.length];
       this._go(tab);
       this.shadowRoot.querySelector(`#tab-${tab}`).focus();
     }
@@ -545,7 +578,7 @@
     }
 
     /** A number field; `factor` turns the stored value into the one that is typed. */
-    _numberInput(draft, name, { factor = 1, unit = "", width = 92 } = {}) {
+    _numberInput(draft, name, { factor = 1, unit = "", width = 92, grouping = false } = {}) {
       const value = draft.get(name);
       const typed = draft.typed.get(name);
       // Without grouping: what is shown has to be read back the same way.
@@ -554,7 +587,7 @@
         h("input", {
           type: "text", inputmode: "decimal", value: shown, style: `width:${width}px`, "data-focus": `${draft.key}:${name}`,
           oninput: (event) => {
-            const entered = parse(event.target.value, this._decimal);
+            const entered = parse(event.target.value, this._decimal, grouping);
             draft.typed.set(name, event.target.value);
             if (Number.isNaN(entered)) {
               draft.errors = [...draft.errors.filter((error) => error.setting !== name), { setting: name, error: "invalid" }];
@@ -603,6 +636,7 @@
       const foot = this.shadowRoot.querySelector(`[data-foot="${CSS.escape(draft.key)}"]`);
       const args = this._feet?.get(draft.key);
       if (foot && args) foot.replaceWith(this._foot(draft, ...args));
+      if (draft.kind === "bill") this.shadowRoot.querySelector(`[data-result="${CSS.escape(draft.key)}"]`)?.replaceWith(this._billResult(draft));
     }
 
     /** Something was changed: a bill is checked again while it is typed. */
@@ -620,7 +654,12 @@
         draft.message && h("span", { class: `message${draft.message.bad ? " bad" : ""}`, role: draft.message.bad ? "alert" : "status", tabindex: "-1" }, draft.message.text),
         n > 0 && h("span", { class: "dim" }, this._n("changes", n)),
         (n > 0 || draft.isNew) && h("button", { class: "btn", "data-focus": `${draft.key}:discard`, onclick: () => { this._drafts.delete(draft.key); if (draft.isNew) this._open.delete(draft.key); this._render(); } }, this._t(draft.isNew ? "cancel" : "discard")),
-        h("button", { class: "btn full", "data-focus": `${draft.key}:save`, disabled: draft.saving || !n || draft.errors.some((error) => error.error === "invalid"), onclick: save }, this._t(draft.saving ? "saving" : create ? "create" : "save")));
+        h("button", { class: "btn full", "data-focus": `${draft.key}:save`, disabled: draft.saving || !n || draft.errors.some((error) => error.error === "invalid") || !this._checked(draft), onclick: save }, this._t(draft.saving ? "saving" : create ? "create" : "save")));
+    }
+
+    /** A bill is saved only after its check has said where it goes, for what is typed now. */
+    _checked(draft) {
+      return draft.kind !== "bill" || Boolean(draft.check && !draft.check.error && !draft.check.incomplete);
     }
 
     _ask(draft, question, yes, action) {
@@ -807,7 +846,7 @@
     _billForm(draft) {
       const fields = [
         this._field(draft, "from", this._t("period"), [this._dateInput(draft, "from"), h("span", { class: "dim" }, this._t("until")), this._dateInput(draft, "to")]),
-        this._field(draft, "kwh", this._label("kwh"), this._numberInput(draft, "kwh", { unit: "kWh", width: 110 })),
+        this._field(draft, "kwh", this._label("kwh"), this._numberInput(draft, "kwh", { unit: "kWh", width: 110, grouping: true })),
         h("div", { class: "field" }, h("div", { class: "label" }), h("div", { class: "control" }, this._billResult(draft))),
       ];
       const remove = draft.isNew ? null : this._ask(draft, this._deleteBillText(draft.id), this._t("delete_bill"), () => this._deleteBill(draft));
@@ -819,13 +858,14 @@
     /** What the check says while a bill is typed; its place is kept, so nothing jumps. */
     _billResult(draft) {
       const check = draft.check;
+      const result = { "data-result": draft.key };
       if (!check && !draft.isNew && !draft.asked) {
         // A stored bill shows what it is now: the same check, with the bill in place of itself.
         draft.asked = true;
         this._checkBillSoon(draft, 0);
       }
-      if (!check) return h("div", { class: "res empty" }, this._t(draft.changes || !draft.isNew ? "checking" : "bill_enter"));
-      if (check.error) return h("div", { class: "res bad", role: "status" }, this._errorText({ error: check.error, placeholders: check.placeholders }));
+      if (!check || check.incomplete) return h("div", { ...result, class: "res empty" }, this._t(check?.incomplete || (!draft.changes && draft.isNew) ? "bill_enter" : "checking"));
+      if (check.error) return h("div", { ...result, class: "res bad", role: "status" }, this._errorText({ error: check.error, placeholders: check.placeholders }));
       const lines = [
         h("b", null, this._t("bill_factor", {
           kwh: this._number(Number(draft.get("kwh")), 0), gas: this._number(check.quantity, 1), factor: this._number(check.factor, 3, 3),
@@ -834,22 +874,33 @@
         check.tariffs?.length ? h("span", null, this._t("bill_tariffs", { dates: check.tariffs.map((date) => this._date(date)).join(", ") })) : null,
         check.split ? h("span", { class: "attention" }, this._t("bill_split", { date: this._date(check.split) })) : null,
       ];
-      return h("div", { class: "res", role: "status" }, lines);
+      return h("div", { ...result, class: "res", role: "status" }, lines);
     }
 
     _checkBillSoon(draft, delay = 400) {
       clearTimeout(this._timers.get(draft.key));
-      draft.check = null;
+      this._timers.delete(draft.key);
       const bill = { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") };
-      if (bill.kwh === null || !bill.from || !bill.to) return;
+      if (bill.kwh === null || !bill.from || !bill.to) {
+        draft.check = { incomplete: true };
+        return;
+      }
+      draft.check = null;
       this._timers.set(draft.key, setTimeout(async () => {
+        this._timers.delete(draft.key);
+        let check;
         try {
-          const check = await this._hass.callWS({ type: `${DOMAIN}/settings/check_bill`, bill, ...(draft.isNew ? {} : { replaces: draft.id }) });
-          // Only if nothing was typed in the meantime.
-          if (same(bill, { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") })) draft.check = check.errors ? { error: check.errors[0].error } : check;
+          const answer = await this._hass.callWS({ type: `${DOMAIN}/settings/check_bill`, bill, ...(draft.isNew ? {} : { replaces: draft.id }) });
+          check = answer.errors ? { error: answer.errors[0].error, placeholders: answer.errors[0].placeholders } : answer;
+          // Not running, or loading again: that passes.
+          if (RETRY.has(check.error)) check.failed = true;
         } catch (err) {
-          draft.check = { error: err?.message || String(err) };
+          // Asked again when ViCare Extras answers again.
+          check = { error: err?.message || String(err), failed: true };
         }
+        // Only if nothing was typed in the meantime.
+        if (!same(bill, { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") })) return;
+        draft.check = check;
         this._render();
       }, delay));
     }
@@ -1033,7 +1084,7 @@
             const name = `${month.month}:${circuit}`;
             const gone = draft.draft.has(name) && draft.get(name) === null;
             return h("td", { class: gone ? "gone" : "" },
-              gone ? h("s", null, this._number(cell.entered, 1)) : this._numberInput(draft, name, { width: 80 }),
+              gone ? h("s", null, this._number(cell.entered, 1)) : this._numberInput(draft, name, { width: 80, grouping: true }),
               badge,
               h("button", { class: "x", "aria-label": this._t(gone ? "keep" : "remove"), "data-focus": `${name}:remove`, onclick: () => { draft.set(name, gone ? cell.entered : null); this._render(); } }, gone ? "↺" : "×"));
           }))));
