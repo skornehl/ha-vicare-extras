@@ -364,7 +364,7 @@ LAST_YEAR = {"heating": {"2024": 900.0, "2025": 1200.0}, "dhw": {"2024": 100.0, 
 def _filled(tariffs, heating, years=LAST_YEAR, others=()):
     costs = daily_costs(heating, {}, None, M3, tariffs, others)
     periods = summarize(costs, TODAY)
-    fill_years(periods, years, M3, tariffs, TODAY, others)
+    fill_years(periods, {"heating": heating}, years, M3, tariffs, TODAY, others)
     return periods.year
 
 
@@ -391,8 +391,20 @@ def test_year_value_below_the_known_days_takes_nothing_away() -> None:
     tariff = Tariff(day(1, 1), 0.1, 10.0)
     quantities = {day(12, d): Quantity(50.0) for d in range(1, 32)}
     year = _filled([tariff], quantities)["2025"]
-    assert year.quantity == 31 * 50
-    assert year.energy >= year.heating + year.hot_water - 1e-9
+    # 1550 m³ of heating are known, Viessmann says 1200; hot water is 200.
+    assert (year.heating, year.hot_water) == (1550, 200)
+    # Gas, energy and cost speak of the same 1750 m³.
+    assert (year.quantity, year.kwh, year.energy) == (1750, 17500, 1750)
+
+
+def test_year_of_a_fuel_cell() -> None:
+    """All gas counts, not only heating and hot water; and never less than these two."""
+    tariff = Tariff(day(1, 1), 0.1, 10.0)
+    quantities = {day(12, 1): Quantity(5.0)}
+    year = _filled([tariff], quantities, {"total": {"2025": 3000.0}, **LAST_YEAR})["2025"]
+    assert (year.quantity, year.energy, year.heating, year.hot_water) == (3000, 3000, 1200, 200)
+    year = _filled([tariff], quantities, {"total": {"2025": 1000.0}, **LAST_YEAR})["2025"]
+    assert (year.quantity, year.energy) == (1400, 1400)
 
 
 def test_year_needs_every_circuit_and_a_factor() -> None:

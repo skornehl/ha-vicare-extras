@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 import json
 import logging
 import threading
-from types import MappingProxyType
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -24,6 +24,7 @@ from homeassistant.components.recorder.statistics import (
     list_statistic_ids,
 )
 from homeassistant.config_entries import ConfigEntryState, ConfigSubentry
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras import gas_tracker
@@ -31,6 +32,7 @@ from custom_components.vicare_extras.const import CONF_IMPORT_GAS
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 from custom_components.vicare_extras.gas_tracker import GasTracker
 
+from .common import feature, num
 from .gas_setup import (
     IDENT,
     Boiler,
@@ -420,6 +422,39 @@ async def test_tariff_changed_during_the_setup(setup, monkeypatch) -> None:
     await settle(hass)
     assert min(await changes(hass, TOTAL)) == "2025-11-16"
     assert [t.valid_from for t in setup.entry.runtime_data.gas.tariffs] == [date(2025, 11, 16)]
+
+
+async def test_reload_while_the_diary_is_being_written(setup, hass_storage) -> None:
+    """The delayed save has begun, but its file is not there yet: stopping waits for it."""
+    hass = setup.hass
+    await setup.start(tariff("2025-11-16"))
+    tracker = setup.entry.runtime_data.gas
+    setup.report(local(TODAY + timedelta(days=1), 13))
+    await setup.entry.runtime_data.async_refresh()
+    await hass.async_block_till_done(wait_background_tasks=True)
+    before = json.dumps(hass_storage[DIARY])
+    writing, go_on = asyncio.Event(), asyncio.Event()
+    real = Store._async_write_data
+
+    async def _slow(self, data):
+        if not writing.is_set():
+            data["data"] = data.pop("data_func")()  # asked for the data, not written yet
+            writing.set()
+            await go_on.wait()
+        await real(self, data)
+
+    with patch.object(Store, "_async_write_data", _slow):
+        write = hass.async_create_task(tracker._store._async_handle_write_data())
+        await writing.wait()
+        stop = hass.async_create_task(tracker.async_stop())
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert json.dumps(hass_storage[DIARY]) == before
+        assert not stop.done()
+        go_on.set()
+        await stop
+        assert "2025-12-10" in hass_storage[DIARY]["data"]["devices"][IDENT]["circuits"]["heating"]["days"]
+        await write
 
 
 async def test_diary_is_on_disk_before_a_statistic_is_cleared(setup, hass_storage, monkeypatch) -> None:
@@ -857,6 +892,67 @@ async def test_own_gas_statistic_is_used_for_older_days(setup) -> None:
 
 
 # ---------------------------------------------------------------- other installations
+
+
+async def test_year_of_a_device_that_only_lists_years(setup) -> None:
+    """Nothing else is known of 2024; one tariff covers it."""
+    house = setup.house
+
+    def _years(now: datetime, unit: str) -> list[dict[str, Any]]:
+        features = house.features(now, unit)
+        for feat in features:
+            feat["properties"] = {"year": feat["properties"]["year"]}
+        return features
+
+    setup.house = SimpleNamespace(features=_years)
+    await setup.start(tariff("2024-01-01"))
+    year = setup.state("gas_cost_previous_year")
+    assert year.state == str(366 * 4.0 + 365)  # 4 m³ a day, 1.00 a day for the meter
+    assert (year.attributes["gas"], year.attributes["estimated_days"]) == (1464.0, 366)
+
+
+async def test_fuel_cell_without_a_total_yet(setup) -> None:
+    """Heating and hot water are not all the gas: the days stay marked until the total is there."""
+    hass = setup.hass
+    house = setup.house
+    fuel_cell = feature("heating.fuelCell.statistics", {"operationHours": num(1)})
+
+    def _features(now: datetime, unit: str) -> list[dict[str, Any]]:
+        return [*house.features(now, unit), fuel_cell]
+
+    setup.house = SimpleNamespace(features=_features)
+    await setup.start(tariff("2024-01-01"))
+    state = setup.state("gas_cost_previous_day")
+    assert (state.state, state.attributes["missing_days"]) == ("7.0", 1)
+    # Nor is the year completed from heating and hot water alone.
+    assert setup.state("gas_cost_previous_year").attributes["missing_days"] == 366
+
+    def _with_total(now: datetime, unit: str) -> list[dict[str, Any]]:
+        heating, hot_water = house.features(now, unit)
+        total = {**heating, "feature": "heating.gas.consumption.total", "properties": {}}
+        for period, prop in heating["properties"].items():
+            values = [a + b + 10 for a, b in zip(prop["value"], hot_water["properties"][period]["value"], strict=True)]
+            total["properties"][period] = {**prop, "value": values}
+        return [heating, hot_water, total, fuel_cell]
+
+    setup.house = SimpleNamespace(features=_with_total)
+    await setup.poll(local(TODAY, 13))
+    await setup.poll(local(TODAY + timedelta(days=1), 12))
+    state = setup.state("gas_cost_previous_day")
+    assert (state.state, state.attributes["missing_days"]) == ("17.0", 0)
+    assert setup.state("gas_cost_previous_year").attributes["missing_days"] == 0
+    assert (await changes(hass, TOTAL))["2025-12-10"] == 17.0
+
+
+async def test_fuel_cell_seen_later_marks_the_days(setup) -> None:
+    """The same values, but now it is known that they are not all the gas."""
+    await setup.start(tariff("2025-11-16"))
+    assert setup.state("gas_cost_previous_day").attributes["missing_days"] == 0
+    now = local(TODAY)
+    cell = feature("heating.fuelCell.statistics", {"operationHours": num(1)})
+    setup.boiler.report([*setup.house.features(now), cell], now)
+    await setup.poll(local(TODAY, 12, 1), report=False)
+    assert setup.state("gas_cost_previous_day").attributes["missing_days"] == 1
 
 
 async def test_device_in_kwh(setup) -> None:

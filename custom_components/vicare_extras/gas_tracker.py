@@ -189,7 +189,7 @@ class GasTracker:
         self._unsaved = False
         self._listeners: list[Callable[[], None]] = []
         # What the costs were worked out from; None: work them out in any case
-        self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None]] | None = None
+        self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str]] | None = None
         self._quantities: dict[str, dict[str, dict[date, Quantity]]] = {}
         # Rows each cost statistic should have
         self._targets: dict[str, dict[str, Rows]] = {}
@@ -205,8 +205,13 @@ class GasTracker:
 
     # ------------------------------------------------------------ diary
     async def async_stop(self) -> None:
-        """Save what is not on disk yet; also cancels the delayed save."""
-        if self._unsaved:
+        """Save the diary; also cancels the delayed save.
+
+        Always, not only with something new: a delayed save may just be
+        writing. This one waits for it, so the next tracker, after a reload,
+        does not read the file of before.
+        """
+        if self.diary.devices:
             await self._async_save()
 
     async def _async_save(self) -> None:
@@ -326,9 +331,11 @@ class GasTracker:
             for identifier, device in self.diary.devices.items()
         }
         seen = {identifier: device.last_seen for identifier, device in self.diary.devices.items()}
-        if today == self.today and (basis, seen) == self._basis:
+        # Circuits without any value are not in the basis, so this says more.
+        needs_total = {identifier for identifier, device in self.diary.devices.items() if device.uses_total}
+        if today == self.today and (basis, seen, needs_total) == self._basis:
             return
-        self.today, self._basis = today, (basis, seen)
+        self.today, self._basis = today, (basis, seen, needs_total)
         if not self._unsaved:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {
@@ -348,11 +355,13 @@ class GasTracker:
     def _work_out_device(self, identifier: str, device: Device, others: list[Range]) -> None:
         quantities = self._quantities[identifier]
         heating, hot_water = quantities.get(HEATING, {}), quantities.get(HOT_WATER, {})
-        total = quantities.get(TOTAL) if device.uses_total else None
+        # Empty, not None: without a value yet the days are not complete.
+        total = quantities.get(TOTAL, {}) if device.uses_total else None
         costs = daily_costs(heating, hot_water, total, device.unit, self.tariffs, others)
         periods = summarize(costs, self.today)
-        years = {name: device.circuits[name].years for name in quantities}
-        fill_years(periods, years, device.unit, self.tariffs, self.today, others)
+        needed = quantities.keys() | ({TOTAL} if device.uses_total else set())
+        years = {name: device.circuit(name).years for name in needed}
+        fill_years(periods, quantities, years, device.unit, self.tariffs, self.today, others)
         self.periods[identifier] = periods
         targets = {
             "heating": {day: cost.heating for day, cost in costs.items() if day in heating},
@@ -516,7 +525,8 @@ class GasTracker:
         target = self._with_latest(target, rows)
         gone = rows.keys() - target.keys()
         changed = {start: row for start, row in target.items() if rows.get(start) != row}
-        if gone and self._unsaved:
+        if gone:
+            # Waits for a save that is just being written, too.
             await self._async_save()
         # From here to the end without `await`: nothing can stop between the
         # clearing and the writing.

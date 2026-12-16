@@ -223,6 +223,15 @@ def test_changed_unit_is_not_mixed(caplog) -> None:
     assert caplog.text.count("now reports kWh") == 1
 
 
+def test_circuit_with_nothing_but_years_counts() -> None:
+    diary = Diary()
+    now = _at(TODAY)
+    assert not Circuit()
+    diary.read(_device([_feature({"year": [320.0, 1200.0]}, now)], now, year=OK), TODAY)
+    assert _heating(diary).years == {"2025": 1200.0}
+    assert _heating(diary)
+
+
 def test_saved_and_loaded() -> None:
     diary = Diary()
     now = _at(TODAY)

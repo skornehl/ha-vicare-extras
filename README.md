@@ -462,6 +462,10 @@ tariff.
   it would count twice. This works with the core integration's gas sensors
   and with [our daily gas statistic](#daily-gas-in-the-long-term-statistics-opt-in).
   The cost of a day is one bar at midnight.
+  - The **standing charge is not in** heating and hot water, so the dashboard
+    shows the cost of the gas alone.
+  - A device that reports only its total gas has nothing in these two. Use
+    `…_gas_cost_total` there; it includes the standing charge.
 
 **Where the quantities come from.** With the first tariff ViCare Extras starts
 a diary of the gas per day, month and year, so nothing is lost when
@@ -474,14 +478,17 @@ counts, the first one that has it:
    sensors, found even if they were renamed
 
 The statistics of other integrations are only read, never changed. A day on
-which such a sensor jumped or stood still is ignored, and so is one without
-data around midnight. What is missing then comes from Viessmann's month value: the gas of
-the month that no day accounts for is spread evenly over the missing days.
-These days are `estimated`. Days of the core sensors are often a little low,
-because the last reading before midnight is missing; they are scaled to the
-month value. They only count as estimated when they are off by more than 5 %
-and more than 0.1 m³ (1 kWh) per day. Without a month value missing days stay
+which such a sensor jumped or stood still is ignored. A day without data around
+midnight is incomplete. What is missing comes from Viessmann's month value: the
+gas of the month that no day accounts for is spread evenly over the missing and
+incomplete days. These days are `estimated`. Without a month value incomplete
+days count with what was measured, also as `estimated`, and missing days stay
 empty.
+
+Days of the core sensors are often a little low, because the last reading
+before midnight is missing; they are scaled to the month value. They only count
+as estimated when they are off by more than 5 % and more than 0.1 m³ (1 kWh)
+per day.
 
 Good to know:
 
@@ -497,6 +504,9 @@ Good to know:
 - If you delete all tariffs, the sensors and the cost statistics go, the diary
   stays. Removing ViCare Extras deletes the diary and leaves the cost
   statistics.
+- If the diary is lost, costs of days it can no longer work out are taken over
+  from the statistics. They stay as they are and do not follow later tariff
+  changes; `kept_cost_days` in the diagnostics says how many there are.
 
 ## Actions
 

@@ -388,6 +388,7 @@ def summarize(costs: Mapping[date, DayCost], today: date) -> Periods:
 
 def fill_years(
     periods: Periods,
+    quantities: Mapping[str, Mapping[date, Quantity]],
     years: Mapping[str, Mapping[str, float]],
     unit: str,
     tariffs: list[Tariff],
@@ -396,8 +397,9 @@ def fill_years(
 ) -> None:
     """Complete a closed year from Viessmann's year values, only for the sensor.
 
-    `years` holds the year values by circuit. Only with one tariff for the
-    whole year: the rest cannot be split between two prices. It is not written
+    `quantities` and `years` hold the known days and the year values by
+    circuit. A year value below the days known counts as much as the days.
+    Only with one tariff for the whole year: the rest cannot be split between two prices. It is not written
     to the daily statistics, nobody knows on which days the gas was used.
     """
     others = list(others)
@@ -413,16 +415,20 @@ def fill_years(
         values = {circuit: v[label] for circuit, v in years.items() if label in v}
         if factor is None or not period.missing_days or len(values) < len(years):
             continue
+        used = {
+            circuit: max(value, sum(q.value for day, q in quantities.get(circuit, {}).items() if day.year == year))
+            for circuit, value in values.items()
+        }
+        # A fuel cell burns gas that is neither heating nor hot water.
+        parts = used.get("heating", 0.0) + used.get("dhw", 0.0)
+        quantity = max(used.get("total", 0.0), parts)
         per_unit = factor * tariff.price
-        quantity = max(values.get("total", sum(values.values())), period.quantity)
-        heating = max(values.get("heating", 0.0) * per_unit, period.heating)
-        hot_water = max(values.get("dhw", 0.0) * per_unit, period.hot_water)
         periods.year[label] = Period(
             quantity=quantity,
             kwh=quantity * factor,
-            heating=heating,
-            hot_water=hot_water,
-            energy=max(quantity * per_unit, heating + hot_water),
+            heating=used.get("heating", 0.0) * per_unit,
+            hot_water=used.get("dhw", 0.0) * per_unit,
+            energy=quantity * per_unit,
             standing=sum(
                 standing_charge(tariff, first + timedelta(days=i), others) for i in range(length)
             ),

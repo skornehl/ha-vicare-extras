@@ -229,7 +229,7 @@ class Circuit:
         return {**self.days, today: Measured(self.running_day[1], RUNNING)}
 
     def __bool__(self) -> bool:
-        return bool(self.days or self.months or self.running_day or self.running_months)
+        return bool(self.days or self.months or self.years or self.running_day or self.running_months)
 
     def dump(self) -> dict[str, Any]:
         return {
