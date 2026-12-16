@@ -312,6 +312,16 @@ async def test_new_tariff_with_the_bill_of_another_one(december) -> None:
     assert result["errors"] == {"base": "bill_days_missing"}
 
 
+async def test_bill_that_no_longer_fits_is_not_taken_from_another_tariff(december) -> None:
+    """Its days are known and say something else, so the old factor is no help."""
+    hass = december
+    old = {**BILL, "kwh": 1200.0, "factor": 10.5}
+    entry = await _setup(hass, {**tariff("2025-01-08"), "data": {"valid_from": "2025-01-08", "price": 0.1, "bill": old}})
+    bill = {key: old[key] for key in ("kwh", "from", "to")}
+    result = await _send(hass, await _open(hass, entry), {"valid_from": "2025-07-01", "price": 0.2, "bill": bill})
+    assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"base": "bill_factor_out_of_range"})
+
+
 async def test_change_from_the_bill_to_the_calorific_value(december) -> None:
     hass = december
     entry = await _setup(hass)

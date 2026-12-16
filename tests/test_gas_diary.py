@@ -12,7 +12,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.coordinator import ExtrasDevice
 from custom_components.vicare_extras.gas_costs import CORE_LIST, LIST, RUNNING, Measured
-from custom_components.vicare_extras.gas_diary import Circuit, Diary, gas_unit
+from custom_components.vicare_extras.gas_diary import Circuit, Device, Diary, gas_unit
 from custom_components.vicare_extras.power_check import FROZEN, INCONSISTENT, OK, UNVERIFIED
 
 from .common import feature, num
@@ -267,6 +267,27 @@ def test_entered_months_are_kept_apart() -> None:
     assert device.removed["heating"] == set()
     assert list(device.remove_months(None, None)) == ["2021-08", "2021-09", "2021-10"]
     assert _heating(diary).months  # measured values stay
+
+
+@pytest.mark.parametrize("saved", [True, False])
+@pytest.mark.parametrize(
+    ("circuits", "left"), [((), {"heating", "dhw", "total"}), (("heating",), {"dhw"}), (("heating", "dhw"), set())]
+)
+def test_month_it_was_connected_is_replaced_by_circuit(circuits, left, saved) -> None:
+    """September has only the gas since then, August none at all. October is a whole month."""
+    device = Device("Boiler", "m³")
+    for name, value in (("heating", 60.0), ("dhw", 20.0), ("total", 80.0)):
+        device.circuit(name).months = {"2025-08": 0.0, "2025-09": value, "2025-10": value}
+    if saved:
+        for name in circuits:
+            device.import_month(name, "2025-09", 90.0)
+            device.import_month(name, "2025-08", 90.0)
+    labels = () if saved or not circuits else ("2025-08", "2025-09")
+    entering = {label: dict.fromkeys(circuits, 90.0) for label in labels}
+    months = device.closed_months(entering)
+    assert {name for name in months if "2025-09" in months[name]} == left
+    assert {name for name in months if "2025-08" in months[name]} == (set() if circuits else set(months))
+    assert all("2025-10" in values for values in months.values())
 
 
 def test_diary_without_entered_months_still_loads() -> None:

@@ -337,7 +337,7 @@ class GasTariffFlow(ConfigSubentryFlow):
             check = await tracker.async_check_bill(coordinator.data, bill)
         except TrackerStopped:
             return {"base": "reloaded"}
-        if check.factor is None:
+        if check.missing and not check.mixed:
             for other in tracker.current_tariffs:
                 if other.bill == bill and other.factor is not None:
                     # Another tariff has the same bill: its last factor is as good here.

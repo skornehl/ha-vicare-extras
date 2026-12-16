@@ -333,19 +333,28 @@ class Device:
         before = any(label < used for c in self.circuits.values() for label in c.months)
         return used, used if before else None
 
-    def closed_months(self, entered: Collection[str]) -> dict[str, dict[str, float]]:
+    def closed_months(self, entering: Mapping[str, Collection[str]] | None = None) -> dict[str, dict[str, float]]:
         """Viessmann's months by circuit.
 
-        Where the user entered a month (`entered`), neither the 0 from before
-        the device was connected nor the part of the month since then counts.
+        Where the user entered a month, also for the other circuit, the 0 from
+        before the device was connected does not count. Of the month it was
+        connected Viessmann has a part: it counts for a circuit that was not
+        entered, and as the total if none was. `entering` holds months
+        ({month: circuits}) that are only being checked.
         """
         first, partly = self.connected()
+        entering = entering or {}
+        entered = self.entered_months() | entering.keys()
+        replaced = {name for name, circuit in self.circuits.items() if partly in circuit.imported}
+        replaced.update(entering.get(partly or "", ()))
+
+        def counts(name: str, label: str, value: float) -> bool:
+            if label == partly:
+                return not replaced if name == TOTAL else name not in replaced
+            return bool(value) or label >= first or label not in entered
+
         return {
-            name: {
-                label: value
-                for label, value in circuit.months.items()
-                if label not in entered or (label != partly and (value or label >= first))
-            }
+            name: {label: value for label, value in circuit.months.items() if counts(name, label, value)}
             for name, circuit in self.circuits.items()
         }
 
@@ -354,11 +363,13 @@ class Device:
 
         Not those before the device was connected, which Viessmann lists as 0,
         and in the month it was connected only the measured ones. Entered
-        months are known.
+        months are known, that one only if no circuit is left out.
         """
         first, partly = self.connected()
         entered = self.entered_months()
         counted = [c for name, c in self.circuits.items() if c.own and (name == TOTAL) is self.uses_total]
+        if partly and not all(partly in c.imported for c in counted):
+            entered.discard(partly)
 
         def known(day: date) -> bool:
             label = month_label(day)

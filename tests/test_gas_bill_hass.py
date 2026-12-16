@@ -151,6 +151,9 @@ async def test_boiler_connected_after_the_bill_began(setup) -> None:
     )
     await _act(setup, "import_gas_months", months=[january], dry_run=False)
     assert tracker_missing(setup) == 28
+    # ... nor is only its heating: the hot water before the 10th is still unknown.
+    await _act(setup, "import_gas_months", months=[{"month": "2025-02", "heating": 84.0}], dry_run=False)
+    assert tracker_missing(setup) == 28
     # ... and the whole February counts, not Viessmann's part of it.
     answer = await _act(setup, "import_gas_months", months=[february], dry_run=False)
     assert answer["months"][0]["heating"]["use"] == "whole_month"
