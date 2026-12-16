@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
 
+from custom_components.vicare_extras.config_flow import _day_ranges
 from custom_components.vicare_extras.const import SUBENTRY_GAS_TARIFF
 
 from .common import feature, num
@@ -49,8 +50,8 @@ async def test_add_a_tariff(extras_hass) -> None:
     entry = await _setup(hass)
     result = await _open(hass, entry)
     assert (result["type"], result["step_id"], result["errors"]) == (FlowResultType.FORM, "user", {})
-    assert result["description_placeholders"] == {"currency": "EUR"}
-    assert _fields(result) == dict.fromkeys(NEW)
+    assert result["description_placeholders"]["currency"] == "EUR"
+    assert _fields(result) == dict.fromkeys([*NEW, "bill"])
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], NEW)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
@@ -73,7 +74,7 @@ async def test_date_is_stored_in_iso_format(extras_hass) -> None:
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done(wait_background_tasks=True)
     subentry, = entry.subentries.values()
-    assert (subentry.data["valid_from"], subentry.unique_id) == ("2026-01-05", "2026-01-05")
+    assert (subentry.data["valid_from"], subentry.unique_id) == ("2026-01-05", "gas_tariff_2026-01-05")
     assert entry.state is ConfigEntryState.LOADED
 
 
@@ -90,7 +91,7 @@ async def test_the_same_date_twice_is_an_error_in_the_form(extras_hass) -> None:
     result = await _open(hass, entry)
     result = await hass.config_entries.subentries.async_configure(result["flow_id"], NEW)
     assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"valid_from": "date_exists"})
-    assert _fields(result) == NEW  # nothing to type again
+    assert _fields(result) == {**NEW, "bill": None}  # nothing to type again
     result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {**NEW, "valid_from": "2026-02-01"}
     )
@@ -137,7 +138,7 @@ async def test_change_a_tariff(extras_hass) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
     subentry = entry.subentries["tariff_2025-11-16"]
     assert dict(subentry.data) == data  # the emptied standing charge is gone
-    assert (subentry.unique_id, subentry.title) == ("2025-11-17", "2025-11-17: 0.2 EUR/kWh")
+    assert (subentry.unique_id, subentry.title) == ("gas_tariff_2025-11-17", "2025-11-17: 0.2 EUR/kWh")
     assert [t.valid_from.isoformat() for t in entry.runtime_data.gas.tariffs] == ["2025-01-01", "2025-11-17"]
 
 
@@ -173,3 +174,163 @@ async def test_no_form_without_current_data(extras_hass, freezer) -> None:
     await hass.config_entries.async_unload(entry.entry_id)
     result = await _open(hass, entry)
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "entry_not_loaded")
+
+
+# ------------------------------------------------------------- factor from the bill
+
+BILL = {"kwh": 12000.0, "from": "2025-01-08", "to": "2025-11-14"}
+WITH_BILL = {"valid_from": "2025-01-01", "price": 0.1, "bill": BILL}
+
+
+@pytest.fixture
+async def december(extras_hass, freezer):
+    """10 December 2025; the lists know every day since December 2024: 5 m³ each."""
+    await extras_hass.config.async_set_time_zone("Europe/Berlin")
+    freezer.move_to(local(TODAY))
+    return extras_hass
+
+
+async def _send(hass, result, data):
+    return await hass.config_entries.subentries.async_configure(result["flow_id"], data)
+
+
+def _bill_fields(result) -> dict[str, Any]:
+    part, = (value for marker, value in result["data_schema"].schema.items() if marker == "bill")
+    return {str(m): (m.description or {}).get("suggested_value") for m in part.schema.schema} | {
+        "collapsed": part.options["collapsed"]
+    }
+
+
+async def test_factor_is_shown_before_it_is_saved(december, hass_storage) -> None:
+    hass = december
+    entry = await _setup(hass)
+    result = await _open(hass, entry)
+    assert _bill_fields(result) == {"kwh": None, "from": None, "to": None, "collapsed": True}
+    result = await _send(hass, result, WITH_BILL)
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "bill")
+    # 8 January to 14 November: 311 days with 5 m³, from the months of the list
+    assert result["description_placeholders"] == {
+        "kwh": "12000", "gas": "1555.0", "factor": "7.717", "days": "311", "estimated": "311"
+    }
+    assert entry.subentries == {}
+    assert not [key for key in hass_storage if "gas_diary" in key]  # nothing kept from looking
+    result = await _send(hass, result, {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done(wait_background_tasks=True)
+    subentry, = entry.subentries.values()
+    assert subentry.data["bill"] == {**BILL, "factor": pytest.approx(12000 / 1555)}
+    assert "calorific_value" not in subentry.data
+    tariff, = entry.runtime_data.gas.current_tariffs
+    assert tariff.factor == pytest.approx(12000 / 1555)
+
+
+async def test_next_tariff_can_use_the_same_bill(december) -> None:
+    """It is filled in already."""
+    hass = december
+    entry = await _setup(hass)
+    result = await _send(hass, await _open(hass, entry), WITH_BILL)
+    await _send(hass, result, {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    result = await _open(hass, entry)
+    assert _bill_fields(result) == {**BILL, "collapsed": False}
+    result = await _send(hass, result, {"valid_from": "2025-07-01", "price": 0.2, "bill": BILL})
+    assert result["step_id"] == "bill"
+    await _send(hass, result, {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    first, second = entry.runtime_data.gas.current_tariffs
+    assert first.bill == second.bill
+    assert first.factor == second.factor
+
+
+@pytest.mark.parametrize(
+    ("data", "errors", "placeholders"),
+    [
+        ({"bill": {}}, {"calorific_value": "conversion_missing"}, {}),
+        ({"calorific_value": 11.0}, {"calorific_value": "choose_one"}, {}),
+        ({"bill": {"from": BILL["from"], "to": BILL["to"]}}, {"calorific_value": "conversion_missing"}, {}),
+        ({"bill": {"kwh": 12000.0}}, {"base": "bill_incomplete"}, {}),
+        ({"bill": {**BILL, "to": "2025-01-07"}}, {"base": "bill_period"}, {}),
+        ({"bill": {**BILL, "to": "2025-12-10"}}, {"base": "bill_not_over"}, {}),
+        (
+            {"bill": {**BILL, "from": "2024-11-08"}},
+            {"base": "bill_days_missing"},
+            {"missing": "2024-11-08 – 2024-11-30"},
+        ),
+        ({"bill": {**BILL, "kwh": 1200.0}}, {"base": "bill_factor_out_of_range"}, {"factor": "0.77", "gas": "1555.0"}),
+    ],
+)
+async def test_what_can_be_wrong_with_a_bill(december, data, errors, placeholders) -> None:
+    hass = december
+    entry = await _setup(hass)
+    result = await _send(hass, await _open(hass, entry), {**WITH_BILL, **data})
+    assert (result["type"], result["errors"]) == (FlowResultType.FORM, errors)
+    assert placeholders.items() <= result["description_placeholders"].items()
+    # And it can be put right.
+    result = await _send(hass, result, WITH_BILL)
+    assert result["step_id"] == "bill"
+
+
+async def test_state_number_goes_with_the_calorific_value(december) -> None:
+    """Left over in the form when only the calorific value was emptied."""
+    hass = december
+    entry = await _setup(hass)
+    result = await _send(hass, await _open(hass, entry), {**WITH_BILL, "z_number": 0.96})
+    await _send(hass, result, {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    subentry, = entry.subentries.values()
+    assert "z_number" not in subentry.data
+
+
+async def test_price_can_be_corrected_when_the_days_of_the_bill_are_gone(december) -> None:
+    hass = december
+    old = {"kwh": 15000.0, "from": "2022-01-01", "to": "2022-12-31", "factor": 10.5}
+    data = {"valid_from": "2022-01-01", "price": 0.1, "bill": old}
+    entry = await _setup(hass, {**tariff("2022-01-01"), "data": data})
+    assert entry.runtime_data.gas.current_tariffs[0].factor == 10.5
+    result = await _open(hass, entry, "tariff_2022-01-01")
+    shown = {key: old[key] for key in ("kwh", "from", "to")}
+    result = await _send(hass, result, {"valid_from": "2022-01-01", "price": 0.2, "bill": shown})
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert dict(entry.subentries["tariff_2022-01-01"].data) == {**data, "price": 0.2}
+
+
+async def test_new_tariff_with_the_bill_of_another_one(december) -> None:
+    """Its days are gone, but the other tariff still has the factor."""
+    hass = december
+    old = {"kwh": 15000.0, "from": "2022-01-01", "to": "2022-12-31", "factor": 10.5}
+    entry = await _setup(hass, {**tariff("2022-01-01"), "data": {"valid_from": "2022-01-01", "price": 0.1, "bill": old}})
+    result = await _open(hass, entry)
+    shown = {key: old[key] for key in ("kwh", "from", "to")}
+    result = await _send(hass, result, {"valid_from": "2022-07-01", "price": 0.2, "bill": shown})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert [t.factor for t in entry.runtime_data.gas.current_tariffs] == [10.5, 10.5]
+    # Another bill of that year is refused.
+    result = await _open(hass, entry)
+    result = await _send(hass, result, {"valid_from": "2022-08-01", "price": 0.2, "bill": {**shown, "kwh": 15001.0}})
+    assert result["errors"] == {"base": "bill_days_missing"}
+
+
+async def test_change_from_the_bill_to_the_calorific_value(december) -> None:
+    hass = december
+    entry = await _setup(hass)
+    await _send(hass, await _send(hass, await _open(hass, entry), WITH_BILL), {})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    subentry, = entry.subentries.values()
+    result = await _open(hass, entry, subentry.subentry_id)
+    # The form of Home Assistant can empty the kWh, but not a date.
+    dates = {"from": BILL["from"], "to": BILL["to"]}
+    data = {"valid_from": "2025-01-01", "price": 0.1, "calorific_value": 11.0, "bill": dates}
+    result = await _send(hass, result, data)
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert "bill" not in entry.subentries[subentry.subentry_id].data
+    assert entry.runtime_data.gas.current_tariffs[0].factor == 11.0
+
+
+def test_missing_days_are_named_as_ranges() -> None:
+    first = date(2025, 1, 30)
+    days = [first + timedelta(days=i) for i in (0, 1, 2, 5, 9, 10, 20)]
+    assert _day_ranges(days) == "2025-01-30 – 2025-02-01, 2025-02-04, 2025-02-08 – 2025-02-09, …"
+    assert _day_ranges(days[:1]) == "2025-01-30"

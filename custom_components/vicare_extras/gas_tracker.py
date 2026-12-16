@@ -68,13 +68,18 @@ from .gas_costs import (
     CORE_SUMMARY,
     OWN,
     STEP,
+    Bill,
+    BillCheck,
+    DayGas,
     Measured,
     Periods,
     Quantity,
     Range,
     Tariff,
+    check_bill,
     check_month,
     daily_costs,
+    daily_gas,
     daily_quantities,
     fill_years,
     month_label,
@@ -235,6 +240,8 @@ class GasTracker:
     ) -> None:
         self.hass = hass
         self.tariffs = tariffs
+        # The same with the factor of today, see _work_out_factors
+        self.current_tariffs = tariffs
         self.diary = diary or Diary()
         # False if there is a diary that cannot be read: nothing may run then.
         self.readable = readable
@@ -252,6 +259,8 @@ class GasTracker:
         # What the costs were worked out from; None: work them out in any case
         self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str]] | None = None
         self._quantities: dict[str, dict[str, dict[date, Quantity]]] = {}
+        # For check_bill, from the same quantities; None: not worked out yet
+        self._billable: list[tuple[dict[date, DayGas], Range | None, str]] | None = None
         # What each day of a statistic should have, and its rows
         self._values: dict[str, dict[str, dict[date, float]]] = {}
         self._targets: dict[str, dict[str, Rows]] = {}
@@ -309,6 +318,10 @@ class GasTracker:
         periods = self.periods.get(identifier, Periods())
         return {
             "tariffs": len(self.tariffs),
+            "tariffs_with_a_bill": sum(tariff.bill is not None for tariff in self.tariffs),
+            "bills_without_a_factor": sum(
+                tariff.bill is not None and self.check_bill(tariff.bill).factor is None for tariff in self.tariffs
+            ),
             "unit": device.unit,
             "recorder_read": device.recorder_read,
             "circuits": {
@@ -406,6 +419,12 @@ class GasTracker:
             if device.removed and self._tidy.issuperset(part_statistic_id(identifier, p) for p in GAS_PARTS):
                 device.removed.clear()
                 self._save_later()
+
+    async def async_check_bill(self, devices: dict[str, ExtrasDevice], bill: Bill) -> BillCheck:
+        """The gas of a billing period, for the form."""
+        async with self._lock:
+            await self._async_collect(devices)
+            return self.check_bill(bill)
 
     # ------------------------------------------------------------ entered months
     async def async_import_months(
@@ -536,11 +555,61 @@ class GasTracker:
                 for name, (days, _, _, running, imported) in basis[identifier].items()
             }
         used = {key: used_range(circuits.values(), seen[key]) for key, circuits in self._quantities.items()}
+        self._billable = None
+        self._work_out_factors()
         for identifier, device in self.diary.devices.items():
             others = [r for key, r in used.items() if key != identifier and r is not None]
             self._work_out_device(identifier, device, others)
         for listener in list(self._listeners):
             listener()
+
+    def check_bill(self, bill: Bill) -> BillCheck:
+        """The gas of a billing period, from the same quantities as the costs."""
+        if self._billable is None:
+            self._billable = [
+                self._billable_gas(device, self._quantities.get(identifier, {}))
+                for identifier, device in self.diary.devices.items()
+            ]
+        return check_bill(bill, self._billable)
+
+    def _billable_gas(
+        self, device: Device, quantities: dict[str, dict[date, Quantity]]
+    ) -> tuple[dict[date, DayGas], Range | None, str]:
+        """Gas of each day that is really known, the days the device was in use, and its unit."""
+        gas = daily_gas(
+            quantities.get(HEATING, {}),
+            quantities.get(HOT_WATER, {}),
+            quantities.get(TOTAL, {}) if device.uses_total else None,
+            {name for name in (HEATING, HOT_WATER) if not device.circuit(name).own},
+            strict=True,
+        )
+        known = device.known_days(gas)
+        # A device that is gone was in use until its last gas.
+        seen = self.today if device.last_seen == self.today else None
+        return {day: gas[day] for day in known}, used_range(quantities.values(), seen), device.unit
+
+    def factor(self, check: BillCheck) -> float | None:
+        """The factor that applies to a bill: the one worked out, or the last one it had.
+
+        Days estimated from the running month change with every poll: then the
+        first factor stays until the month is over.
+        """
+        last = self.diary.factors.get(check.bill.key)
+        if last is not None and (check.factor is None or check.estimated_until >= month_label(self.today)):
+            return last
+        return check.factor
+
+    def _work_out_factors(self) -> None:
+        """The factor of every tariff with a bill; without any the one it was saved with."""
+        self.current_tariffs = []
+        for tariff in self.tariffs:
+            if (bill := tariff.bill) is not None and (factor := self.factor(self.check_bill(bill))) is not None:
+                if factor != self.diary.factors.get(bill.key):
+                    self.diary.factors[bill.key] = factor
+                    if not self._unsaved:
+                        self._save_later()
+                tariff = replace(tariff, factor=factor)
+            self.current_tariffs.append(tariff)
 
     def _work_out_device(self, identifier: str, device: Device, others: list[Range]) -> None:
         quantities = self._quantities[identifier]
@@ -550,12 +619,20 @@ class GasTracker:
         # What the device itself reports; the user may have entered more.
         own = {name for name, circuit in device.circuits.items() if circuit.own}
         entered_only = {HEATING, HOT_WATER} - own
-        costs = daily_costs(heating, hot_water, total, device.unit, self.tariffs, others, entered_only)
+        costs = daily_costs(
+            heating,
+            hot_water,
+            total,
+            device.unit,
+            self.current_tariffs,
+            others,
+            entered_only,
+        )
         periods = summarize(costs, self.today)
         counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}
         needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else set())
         years = {name: device.circuit(name).years for name in needed}
-        fill_years(periods, counted, years, device.unit, self.tariffs, self.today, others)
+        fill_years(periods, counted, years, device.unit, self.current_tariffs, self.today, others)
         self.periods[identifier] = periods
         values = {
             "heating": {day: cost.heating for day, cost in costs.items() if day in heating},

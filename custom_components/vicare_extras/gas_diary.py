@@ -14,7 +14,7 @@ complete one arrives.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 import logging
@@ -314,11 +314,12 @@ class Device:
         """Months the user entered for any circuit."""
         return {label for circuit in self.circuits.values() for label in circuit.imported}
 
-    def closed_months(self, entered: Collection[str]) -> dict[str, dict[str, float]]:
-        """Viessmann's months by circuit.
+    def connected(self) -> tuple[str, str | None]:
+        """First month with gas, and that month again if it is not a whole one.
 
-        The lists also have the months before the device was connected, as 0.
-        Where the user entered such a month (`entered`), that 0 is not a value.
+        Viessmann's lists also have the months before the device was
+        connected, as 0. If there are any, it was connected during the first
+        month with gas, and the list only has the gas since then.
         """
         first = [label for c in self.circuits.values() for label, value in c.months.items() if value]
         first += [
@@ -329,14 +330,45 @@ class Device:
         # Without any gas yet, for example after a change of the boiler in
         # summer, all of them are from before.
         used = min(first, default="9999")
+        before = any(label < used for c in self.circuits.values() for label in c.months)
+        return used, used if before else None
+
+    def closed_months(self, entered: Collection[str]) -> dict[str, dict[str, float]]:
+        """Viessmann's months by circuit.
+
+        Where the user entered a month (`entered`), neither the 0 from before
+        the device was connected nor the part of the month since then counts.
+        """
+        first, partly = self.connected()
         return {
             name: {
                 label: value
                 for label, value in circuit.months.items()
-                if value or label >= used or label not in entered
+                if label not in entered or (label != partly and (value or label >= first))
             }
             for name, circuit in self.circuits.items()
         }
+
+    def known_days(self, days: Iterable[date]) -> set[date]:
+        """Days whose gas is really known, for a bill.
+
+        Not those before the device was connected, which Viessmann lists as 0,
+        and in the month it was connected only the measured ones. Entered
+        months are known.
+        """
+        first, partly = self.connected()
+        entered = self.entered_months()
+        counted = [c for name, c in self.circuits.items() if c.own and (name == TOTAL) is self.uses_total]
+
+        def known(day: date) -> bool:
+            label = month_label(day)
+            if label in entered or label > first:
+                return True
+            if label < first or partly is None:
+                return label == first
+            return all((day in c.days and c.days[day].complete) for c in counted)
+
+        return {day for day in days if known(day)}
 
     def import_month(self, name: str, label: str, value: float) -> None:
         """Enter the gas of a closed month; replaces an earlier entry."""
@@ -391,6 +423,8 @@ class Diary:
 
     def __init__(self) -> None:
         self.devices: dict[str, Device] = {}
+        # Last factor of each bill (Bill.key), for when its days are missing
+        self.factors: dict[str, float] = {}
 
     @classmethod
     def load(cls, data: dict[str, Any]) -> Diary:
@@ -401,10 +435,14 @@ class Diary:
         """
         diary = cls()
         diary.devices = {str(key): Device.load(item) for key, item in data["devices"].items()}
+        diary.factors = {str(key): float(factor) for key, factor in data.get("factors", {}).items()}
         return diary
 
     def dump(self) -> dict[str, Any]:
-        return {"devices": {key: device.dump() for key, device in self.devices.items()}}
+        return {
+            "devices": {key: device.dump() for key, device in self.devices.items()},
+            "factors": dict(self.factors),
+        }
 
     def close_days(self, today: date) -> bool:
         """Carry over the running day of every circuit once it is past."""

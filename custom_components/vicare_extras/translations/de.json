@@ -57,10 +57,26 @@
           },
           "data_description": {
             "valid_from": "Erster Tag des Tarifs.",
-            "calorific_value": "Steht auf der Gasrechnung. Wer nur den fertigen Faktor von m³ in kWh kennt, trägt ihn hier ein und lässt die Zustandszahl leer.",
+            "calorific_value": "Steht auf der Gasrechnung. Wer nur den fertigen Faktor von m³ in kWh kennt, trägt ihn hier ein und lässt die Zustandszahl leer. Beides leer lassen, um unten eine Rechnung zu verwenden.",
             "z_number": "Steht auf der Gasrechnung, zum Beispiel 0,96.",
             "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,12, nicht 12 Cent.",
             "standing_charge": "Brutto, in {currency}. Zählt taggenau und nur bei den Gesamtkosten, nicht bei Heizung und Warmwasser."
+          },
+          "sections": {
+            "bill": {
+              "name": "Faktor aus einer Gasrechnung",
+              "description": "Statt des Brennwerts: die kWh einer Rechnung, geteilt durch die m³, die ViCare Extras für diesen Zeitraum kennt. Dann stimmen die kWh mit der Rechnung überein, auch wenn Viessmann die m³ nur schätzt. Zwei Tarife können dieselbe Rechnung nutzen. Die kWh leer lassen, um den Brennwert zu verwenden.",
+              "data": {
+                "kwh": "Energie laut Rechnung",
+                "from": "Rechnung von",
+                "to": "Rechnung bis"
+              },
+              "data_description": {
+                "kwh": "Alle kWh des Rechnungszeitraums.",
+                "from": "Erster Tag des Rechnungszeitraums.",
+                "to": "Letzter Tag des Rechnungszeitraums."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -75,16 +91,46 @@
           },
           "data_description": {
             "valid_from": "Erster Tag des Tarifs.",
-            "calorific_value": "Steht auf der Gasrechnung. Wer nur den fertigen Faktor von m³ in kWh kennt, trägt ihn hier ein und lässt die Zustandszahl leer.",
+            "calorific_value": "Steht auf der Gasrechnung. Wer nur den fertigen Faktor von m³ in kWh kennt, trägt ihn hier ein und lässt die Zustandszahl leer. Beides leer lassen, um unten eine Rechnung zu verwenden.",
             "z_number": "Steht auf der Gasrechnung, zum Beispiel 0,96.",
             "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,12, nicht 12 Cent.",
             "standing_charge": "Brutto, in {currency}. Zählt taggenau und nur bei den Gesamtkosten, nicht bei Heizung und Warmwasser."
+          },
+          "sections": {
+            "bill": {
+              "name": "Faktor aus einer Gasrechnung",
+              "description": "Statt des Brennwerts: die kWh einer Rechnung, geteilt durch die m³, die ViCare Extras für diesen Zeitraum kennt. Dann stimmen die kWh mit der Rechnung überein, auch wenn Viessmann die m³ nur schätzt. Zwei Tarife können dieselbe Rechnung nutzen. Die kWh leer lassen, um den Brennwert zu verwenden.",
+              "data": {
+                "kwh": "Energie laut Rechnung",
+                "from": "Rechnung von",
+                "to": "Rechnung bis"
+              },
+              "data_description": {
+                "kwh": "Alle kWh des Rechnungszeitraums.",
+                "from": "Erster Tag des Rechnungszeitraums.",
+                "to": "Letzter Tag des Rechnungszeitraums."
+              }
+            }
           }
+        },
+        "bill": {
+          "title": "Faktor aus der Rechnung",
+          "description": "{kwh} kWh ÷ {gas} m³ = **{factor} kWh je m³**\n\n{estimated} von {days} Tagen sind geschätzt. Der Faktor passt sich an, wenn später bessere Mengen dazukommen."
         }
       },
       "error": {
         "date_exists": "Es gibt schon einen Tarif ab diesem Datum.",
-        "factor_out_of_range": "Brennwert × Zustandszahl muss zwischen 5 und 15 kWh je m³ liegen."
+        "factor_out_of_range": "Brennwert × Zustandszahl muss zwischen 5 und 15 kWh je m³ liegen.",
+        "choose_one": "Bitte entweder den Brennwert oder die kWh einer Rechnung eintragen und das andere Feld leeren.",
+        "conversion_missing": "Bitte den Brennwert eintragen oder unten die Rechnung.",
+        "bill_incomplete": "Für die Rechnung fehlen Angaben: kWh, erster Tag und letzter Tag.",
+        "bill_period": "Die Rechnung endet, bevor sie beginnt.",
+        "bill_not_over": "Der Rechnungszeitraum ist noch nicht vorbei.",
+        "bill_mixed_units": "In diesem Zeitraum hat auch ein Gerät Gas verbraucht, das kWh meldet. Sein Anteil an der Rechnung ist deshalb nicht bekannt. Bitte den Brennwert eintragen.",
+        "bill_days_missing": "Für diese Tage gibt es keinen Gaswert: {missing}. Bitte zuerst die Monate mit der Aktion import_gas_months nachtragen oder eine andere Rechnung nehmen.",
+        "bill_factor_out_of_range": "Für diesen Zeitraum sind {gas} m³ bekannt. Der Faktor wäre {factor} kWh je m³, er muss zwischen 5 und 15 liegen. Bitte kWh, Zeitraum und nachgetragene Monate prüfen.",
+        "gas_diary_unreadable": "Das gespeicherte Gas-Tagebuch lässt sich nicht lesen.",
+        "reloaded": "ViCare Extras wurde gleichzeitig neu geladen. Bitte das Formular noch einmal absenden."
       },
       "abort": {
         "already_configured": "Es gibt schon einen Tarif ab diesem Datum.",
