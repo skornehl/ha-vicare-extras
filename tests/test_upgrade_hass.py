@@ -135,6 +135,11 @@ async def _history(setup: Setup) -> list[Any]:
         ] + [{"month": "2025-10", "heating": 40.0}]}),
         ("remove_imported_gas_months", {"first_month": "2024-07", "last_month": "2024-12"}),
     ):
+        if action == "remove_imported_gas_months":
+            # Days the diary knows nothing of, for example from a restored database.
+            add_gas_statistic(
+                hass, f"{DOMAIN}:{IDENT}_gas_heating", {date(2021, 5, 1): 2.5, date(2021, 5, 2): 2.6}
+            )
         answers.append(
             await hass.services.async_call(
                 DOMAIN, action, {**data, "device_id": device}, blocking=True, return_response=True
