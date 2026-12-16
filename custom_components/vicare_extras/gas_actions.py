@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, Supp
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .commands import command_error, validation_error
 from .const import DOMAIN
@@ -70,7 +71,7 @@ SCHEMA_REMOVE = vol.Schema(
 )
 
 
-def _months(entered: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
+def read_months(entered: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
     """{month: {circuit: gas}}; only closed months, each one once."""
     now = month_label(dt_util.now().date())
     months: dict[str, dict[str, float]] = {}
@@ -84,16 +85,27 @@ def _months(entered: list[dict[str, Any]]) -> dict[str, dict[str, float]]:
     return months
 
 
+# One change of entered months at a time, with its reload: two of them would
+# otherwise each start from the diary as it was before the other. The settings
+# page takes it, too.
+_LOCK: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_gas_months")
+
+
+def months_lock(hass: HomeAssistant) -> asyncio.Lock:
+    if (lock := hass.data.get(_LOCK)) is None:
+        lock = hass.data[_LOCK] = asyncio.Lock()
+    return lock
+
+
+def still_loaded(coordinator: ViCareExtrasCoordinator) -> bool:
+    """Whether the entry was not reloaded meanwhile, for example after a tariff was changed."""
+    entry: ViCareExtrasConfigEntry = coordinator.config_entry
+    return entry.state is ConfigEntryState.LOADED and entry.runtime_data is coordinator
+
+
 def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) -> None:
     """Register the actions for entered months. Admin only: they rewrite statistics."""
-    # One action at a time, with its reload: two of them would otherwise each
-    # start from the diary as it was before the other.
-    lock = asyncio.Lock()
-
-    def _still_loaded(coordinator: ViCareExtrasCoordinator) -> bool:
-        """Whether the entry was not reloaded meanwhile, for example after a tariff was changed."""
-        entry: ViCareExtrasConfigEntry = coordinator.config_entry
-        return entry.state is ConfigEntryState.LOADED and entry.runtime_data is coordinator
+    lock = months_lock(hass)
 
     def _resolve(call: ServiceCall) -> tuple[ViCareExtrasCoordinator, str]:
         coordinator = helpers.coordinator(hass)
@@ -112,7 +124,7 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
         # Imported here: it needs the recorder.
         from .cost_tracker import CostTracker, TrackerStopped
 
-        months, dry_run = _months(call.data["months"]), call.data["dry_run"]
+        months, dry_run = read_months(call.data["months"]), call.data["dry_run"]
         async with lock:
             coordinator, identifier = _resolve(call)
             tracker = coordinator.gas or CostTracker(
@@ -125,7 +137,7 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
             if answer is None:
                 raise validation_error("no_current_data", device=coordinator.data[identifier].model)
             if not dry_run:
-                if not _still_loaded(coordinator):
+                if not still_loaded(coordinator):
                     raise command_error("gas_entry_reloaded")
                 await hass.config_entries.async_reload(coordinator.config_entry.entry_id)
             return {"dry_run": dry_run, **answer}
@@ -144,7 +156,7 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
                 except TrackerStopped as err:
                     raise command_error("gas_entry_reloaded") from err
             if removed:
-                if not _still_loaded(coordinator):
+                if not still_loaded(coordinator):
                     raise command_error("gas_entry_reloaded")
                 await hass.config_entries.async_reload(coordinator.config_entry.entry_id)
         shown = {circuit: key for key, circuit in CIRCUITS.items()}

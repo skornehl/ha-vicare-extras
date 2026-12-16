@@ -348,6 +348,11 @@ class Device:
         self.circuit(name).imported[label] = value
         self.removed.get(name, set()).discard(label)
 
+    def remove_month(self, name: str, label: str) -> None:
+        """Take one entered month of one circuit out again."""
+        if self.circuit(name).imported.pop(label, None) is not None:
+            self.removed.setdefault(name, set()).add(label)
+
     def remove_months(self, first: str | None, last: str | None) -> dict[str, dict[str, float]]:
         """Take entered months out again; returns them as {month: {circuit: value}}."""
         out: dict[str, dict[str, float]] = {}

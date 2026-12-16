@@ -416,6 +416,9 @@ class CostTracker:
         """The quantity of a billing period, for the form."""
         async with self._lock:
             await self._async_collect(devices)
+            if self._stopped:
+                # Reloaded while it waited: another tracker has the diary now.
+                raise TrackerStopped
             return self.check_bill(bill)
 
     # ------------------------------------------------------------ entered months
@@ -463,6 +466,49 @@ class CostTracker:
             if removed:
                 await self._async_save()
             return removed
+
+    async def async_change_months(
+        self,
+        devices: dict[str, ExtrasDevice],
+        identifier: str,
+        entered: dict[str, dict[str, float]],
+        removed: dict[str, set[str]],
+    ) -> bool | None:
+        """Enter months and take others out in one step, for the settings page.
+
+        The same rules as async_import_months. `removed` holds {month: circuits}.
+        Whether anything changed, None if nothing is known of the device; the
+        caller reloads the entry then, as after the actions.
+        """
+        async with self._lock:
+            await self._async_collect(devices)
+            if self._stopped:
+                raise TrackerStopped
+            device = self.diary.devices.get(identifier)
+            if device is None:
+                return None
+            if device.other_unit:
+                raise validation_error("gas_unit_changed", unit=device.unit)
+            before = {name: dict(circuit.imported) for name, circuit in device.circuits.items()}
+            for label, names in removed.items():
+                for name in names:
+                    device.remove_month(name, label)
+            for label, values in entered.items():
+                for name, value in values.items():
+                    device.import_month(name, label, value)
+            if before == {name: circuit.imported for name, circuit in device.circuits.items()}:
+                return False
+            await self._async_save()
+            return True
+
+    @property
+    def ready(self) -> bool:
+        """Whether the costs were worked out since the start."""
+        return self._basis is not None
+
+    def quantities(self, identifier: str) -> dict[str, dict[date, Quantity]]:
+        """What counts on each day by circuit, as the costs use it."""
+        return self._quantities.get(identifier, {})
 
     def _check_months(self, device: Device, months: dict[str, dict[str, float]]) -> dict[str, Any]:
         """How every entered month is used, and the closed years with them."""

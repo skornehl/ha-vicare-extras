@@ -11,7 +11,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
 
-from custom_components.vicare_extras.config_flow import _day_ranges
+from custom_components.vicare_extras.tariffs import day_ranges as _day_ranges
 from custom_components.vicare_extras.const import SUBENTRY_GAS_TARIFF
 
 from .common import feature, num

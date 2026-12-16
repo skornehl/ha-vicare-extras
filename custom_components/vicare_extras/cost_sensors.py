@@ -48,7 +48,7 @@ def cost_sensors(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> 
             yield CostSensor(coordinator, device, tracker, suffix, period, running)
 
 
-def _label(period: str, running: bool, today: date) -> str:
+def period_label(period: str, running: bool, today: date) -> str:
     """Name of the running or the previous period, as in the history sensors."""
     if period == "day":
         return (today if running else today - timedelta(days=1)).isoformat()
@@ -93,7 +93,7 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
         return values
 
     def _current_label(self) -> str:
-        return _label(self._period, self._running, self._tracker.today)
+        return period_label(self._period, self._running, self._tracker.today)
 
     @property
     def native_value(self) -> float | None:

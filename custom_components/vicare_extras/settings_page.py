@@ -1,0 +1,924 @@
+"""The commands of the settings page: what it reads and how it stores changes.
+
+Only for administrators. Everything is stored as the dialogs and actions store
+it: the options of the entry, gas tariffs as subentries with a bill in every
+tariff that takes its factor from it, entered months in the gas diary. The
+rules are the same, too (tariffs.py, gas_actions.py).
+
+The page sends what was changed and the revision it has seen. If somebody else
+changed it in the meantime, nothing is stored and the page has to say so. All
+subentries of one change are stored without an await in between, so the entry
+loads once (see __init__.py). Until the costs are worked out again `ready` is
+false, and the page asks again.
+
+The log only names what was changed: no prices, bills or quantities.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from datetime import date, timedelta
+import hashlib
+import json
+import logging
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any
+
+
+
+from homeassistant.components.websocket_api import async_register_command
+from homeassistant.components.websocket_api.connection import ActiveConnection
+from homeassistant.components.websocket_api.const import ERR_NOT_FOUND
+from homeassistant.components.websocket_api.decorators import (
+    async_response,
+    require_admin,
+    websocket_command,
+)
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
+
+from .const import (
+    CONF_ALLOW_RAW_COMMANDS,
+    CONF_CALORIFIC_VALUE,
+    CONF_IMPORT_ELECTRICITY,
+    CONF_IMPORT_GAS,
+    DOMAIN,
+    SUBENTRY_GAS_TARIFF,
+    VICARE_DOMAIN,
+)
+from .cost_kinds import GAS_COSTS
+from .cost_sensors import period_label
+from .costs import (
+    CONF_BILL,
+    CONF_BILL_FACTOR,
+    CONF_BILL_FROM,
+    CONF_BILL_KWH,
+    CONF_BILL_TO,
+    CONF_CALORIFIC,
+    CONF_PRICE,
+    CONF_STANDING_CHARGE,
+    CONF_VALID_FROM,
+    CONF_Z_NUMBER,
+    HEATING,
+    HOT_WATER,
+    TOTAL,
+    Bill,
+    month_days,
+    month_label,
+    read_bill,
+)
+from .gas_actions import CIRCUITS, SCHEMA_IMPORT, months_lock, read_months, still_loaded
+from .months_table import read_table
+from .schema import vol
+from .tariffs import (
+    BillPlan,
+    Span,
+    async_check_bill,
+    best_bill,
+    check_conversion,
+    gas_tariffs,
+    boolean,
+    finite,
+    gas_units,
+    plan_bill,
+    ranges,
+    spans,
+    tariff_title,
+    tariff_unique_id,
+)
+
+if TYPE_CHECKING:
+    from .coordinator import ViCareExtrasCoordinator
+    from .cost_tracker import CostTracker
+
+_LOGGER = logging.getLogger(__name__)
+
+# Somebody else changed it since the page read it.
+ERR_CHANGED = "changed"
+# The coordinator that was loaded when something was stored: its costs are those
+# from before until the entry has loaded again, so the page is not ready.
+_BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
+# How a tariff gets from m³ to kWh on the page.
+CONF_CONVERSION = "conversion"
+BY_BILL, BY_CALORIFIC = "bill", "calorific"
+
+OPTION_FIELDS: Mapping[str, Callable[[Any], Any]] = {
+    CONF_CALORIFIC_VALUE: finite(5, 15),
+    CONF_ALLOW_RAW_COMMANDS: boolean,
+    CONF_IMPORT_ELECTRICITY: boolean,
+    CONF_IMPORT_GAS: boolean,
+}
+# Fields of a tariff; None takes an optional one out. Checked like in the dialog.
+TARIFF_FIELDS: Mapping[str, Callable[[Any], Any]] = {
+    CONF_VALID_FROM: lambda value: cv.date(value).isoformat(),
+    CONF_PRICE: finite(),
+    CONF_STANDING_CHARGE: finite(),
+    CONF_CALORIFIC: finite(),
+    CONF_Z_NUMBER: finite(0.5, 1.2),
+    CONF_CONVERSION: vol.In([BY_BILL, BY_CALORIFIC]),
+}
+OPTIONAL = {CONF_STANDING_CHARGE, CONF_CALORIFIC, CONF_Z_NUMBER}
+BILL_FIELDS: Mapping[str, Callable[[Any], Any]] = {
+    CONF_BILL_KWH: finite(),
+    CONF_BILL_FROM: lambda value: cv.date(value).isoformat(),
+    CONF_BILL_TO: lambda value: cv.date(value).isoformat(),
+}
+# The circuits of a device as the page calls them
+PAGE_CIRCUITS = {HEATING: "heating", HOT_WATER: "hot_water", TOTAL: "total"}
+# The sensors of the costs: on the overview without the running month
+SUMMARY = {
+    "previous_day": ("day", False),
+    "previous_month": ("month", False),
+    "current_year": ("year", True),
+    "previous_year": ("year", False),
+}
+
+
+@callback
+def async_setup_settings_page(hass: HomeAssistant) -> None:
+    """Register the commands of the page, once per run."""
+    for command in (
+        websocket_get,
+        websocket_save_options,
+        websocket_save_tariff,
+        websocket_delete_tariff,
+        websocket_check_bill,
+        websocket_save_bill,
+        websocket_delete_bill,
+        websocket_read_table,
+        websocket_check_months,
+        websocket_save_months,
+    ):
+        async_register_command(hass, command)
+
+
+class _Refused(Exception):
+    """Nothing is stored, and the page has to read again."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class _Wrong(Exception):
+    """What was sent cannot be stored; the page shows it at the field."""
+
+    def __init__(self, setting: str, error: str, placeholders: Mapping[str, str] | None = None) -> None:
+        super().__init__(error)
+        self.answer = {"saved": False, "errors": [{"setting": setting, "error": error, "placeholders": dict(placeholders or {})}]}
+
+
+def _entry(hass: HomeAssistant) -> ConfigEntry:
+    entries = hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+    if not entries:
+        raise _Refused(ERR_NOT_FOUND, "ViCare Extras is not set up")
+    return entries[0]
+
+
+def _loaded(entry: ConfigEntry) -> ViCareExtrasCoordinator:
+    if entry.state is not ConfigEntryState.LOADED:
+        raise _Wrong("base", "entry_not_loaded")
+    coordinator: ViCareExtrasCoordinator = entry.runtime_data
+    return coordinator
+
+
+def _revision(shown: Any) -> str:
+    return hashlib.sha256(json.dumps(shown, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _shown_options(entry: ConfigEntry) -> dict[str, Any]:
+    options = entry.options
+    return {
+        CONF_CALORIFIC_VALUE: options.get(CONF_CALORIFIC_VALUE),
+        **{key: bool(options.get(key, False)) for key in (CONF_ALLOW_RAW_COMMANDS, CONF_IMPORT_ELECTRICITY, CONF_IMPORT_GAS)},
+    }
+
+
+def _tariffs_revision(entry: ConfigEntry) -> str:
+    return _revision([[t.subentry_id, dict(t.data)] for t in gas_tariffs(entry)])
+
+
+def _months_revision(tracker: CostTracker | None, identifier: str) -> str:
+    device = tracker.diary.devices.get(identifier) if tracker else None
+    return _revision({name: c.imported for name, c in device.circuits.items()} if device else {})
+
+
+def _check(seen: Any, now: str, what: str) -> None:
+    if seen != now:
+        raise _Refused(ERR_CHANGED, f"The {what} changed in the meantime")
+
+
+def _send(connection: ActiveConnection, msg: dict[str, Any], work: Callable[[], dict[str, Any]]) -> None:
+    try:
+        connection.send_result(msg["id"], work())
+    except _Wrong as wrong:
+        connection.send_result(msg["id"], wrong.answer)
+    except _Refused as err:
+        connection.send_error(msg["id"], err.code, str(err))
+
+
+async def _async_send(connection: ActiveConnection, msg: dict[str, Any], work: Any) -> None:
+    try:
+        connection.send_result(msg["id"], await work)
+    except _Wrong as wrong:
+        connection.send_result(msg["id"], wrong.answer)
+    except _Refused as err:
+        connection.send_error(msg["id"], err.code, str(err))
+
+
+# ---------------------------------------------------------------- reading
+
+
+@require_admin
+@websocket_command({vol.Required("type"): f"{DOMAIN}/settings/get"})
+@callback
+def websocket_get(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Send the settings, the tariffs and bills, and what the costs say about them."""
+    _send(connection, msg, lambda: answer(hass, _entry(hass)))
+
+
+def answer(hass: HomeAssistant, entry: ConfigEntry, *, stored: bool = False) -> dict[str, Any]:
+    """What the page shows. Right after storing, the entry loads again: not ready yet."""
+    coordinator = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
+    tracker = coordinator.gas if coordinator is not None else None
+    before = hass.data.get(_BEFORE, {})
+    if before.get(entry.entry_id) is not None and before[entry.entry_id] is not coordinator and coordinator is not None:
+        del before[entry.entry_id]  # loaded again
+    # An unreadable diary never works anything out: there is nothing to wait for.
+    worked_out = entry.entry_id not in before and (tracker is None or not tracker.readable or tracker.ready)
+    return {
+        # Not loaded: ViCare Extras is not running, the page cannot change much.
+        "loaded": coordinator is not None,
+        "ready": not stored and coordinator is not None and worked_out,
+        "revision": _revision(_shown_options(entry)),
+        "options": _shown_options(entry),
+        "currency": hass.config.currency,
+        "gas": _gas(hass, entry, coordinator) if coordinator is not None else None,
+    }
+
+
+def _gas(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExtrasCoordinator) -> dict[str, Any] | None:
+    units, subentries, tracker = gas_units(coordinator), gas_tariffs(entry), coordinator.gas
+    if not units and not subentries:
+        return None
+    # The day the costs were worked out for, as the sensors use it.
+    today = tracker.today if tracker else dt_util.now().date()
+    known = spans(subentries, today)
+    applied = {t.valid_from: t.factor for t in tracker.current_tariffs} if tracker else {}
+    tariffs = []
+    for i, (subentry, span) in enumerate(zip(subentries, known, strict=True)):
+        missing = _missing(tracker, span.first, span.last, today) if tracker and span.first < today else []
+        tariffs.append(
+            {
+                "id": subentry.subentry_id,
+                "revision": _revision(dict(subentry.data)),
+                "data": dict(subentry.data),
+                "until": span.last.isoformat() if i + 1 < len(known) else None,
+                "factor": applied.get(span.first),
+                "bill": span.bill.key if span.bill else None,
+                "missing": missing,
+                **_costs(tracker, span.first, span.last),
+            }
+        )
+    return {
+        "units": sorted(units),
+        "readable": tracker.readable if tracker else True,
+        "revision": _tariffs_revision(entry),
+        "tariffs": tariffs,
+        "bills": _bills(tracker, subentries, known, applied),
+        "devices": _devices(hass, entry, tracker, today) if tracker else [],
+    }
+
+
+def _missing(tracker: CostTracker, first: date, last: date, today: date) -> list[list[str]]:
+    """Runs of days without gas, as the bill check finds them."""
+    check = tracker.check_bill(Bill(0.0, first, min(last, today - timedelta(days=1))))
+    return [[a.isoformat(), b.isoformat()] for a, b in ranges(check.missing)]
+
+
+def _costs(tracker: CostTracker | None, first: date, last: date) -> dict[str, Any]:
+    """Cost of a tariff so far, all devices together, from the days the sensors use."""
+    if tracker is None:
+        return {"cost": None, "days": 0, "estimated_days": 0}
+    low, high = first.isoformat(), last.isoformat()
+    days = [(label, p) for periods in tracker.periods.values() for label, p in periods.day.items() if low <= label <= high]
+    return {
+        "cost": round(sum(p.cost for _, p in days), 2) if days else None,
+        "days": len({label for label, _ in days}),
+        "estimated_days": len({label for label, p in days if p.estimated_days}),
+    }
+
+
+def _bills(
+    tracker: CostTracker | None,
+    subentries: list[ConfigSubentry],
+    known: list[Span],
+    applied: Mapping[date, float | None],
+) -> list[dict[str, Any]]:
+    """Every bill once, with the tariffs that use it and whether it still gives a factor."""
+    bills: dict[str, dict[str, Any]] = {}
+    for subentry, span in zip(subentries, known, strict=True):
+        if span.bill is None:
+            continue
+        stored = subentry.data[CONF_BILL]
+        item = bills.setdefault(
+            span.bill.key,
+            {
+                "key": span.bill.key,
+                **{k: stored[k] for k in (CONF_BILL_KWH, CONF_BILL_FROM, CONF_BILL_TO)},
+                # The one that applies: worked out, or the last one it had.
+                "factor": applied.get(span.first, stored.get(CONF_BILL_FACTOR)),
+                "tariffs": [],
+            },
+        )
+        item["tariffs"].append(subentry.subentry_id)
+        if tracker is not None and "gives_factor" not in item:
+            check = tracker.check_bill(span.bill)
+            item |= {
+                "gives_factor": check.factor is not None,
+                "estimated_days": check.estimated_days,
+                "missing": [[a.isoformat(), b.isoformat()] for a, b in ranges(check.missing)],
+                "mixed": check.mixed,
+            }
+    return sorted(bills.values(), key=lambda item: item[CONF_BILL_FROM], reverse=True)
+
+
+def _devices(hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, today: date) -> list[dict[str, Any]]:
+    # By the entries of ViCare Extras: looking a device up by its identifier
+    # changed in Home Assistant 2026.10, in a way 2026.1 does not have yet.
+    ours = {
+        identifier: device
+        for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        for domain, identifier in device.identifiers
+        if domain == VICARE_DOMAIN
+    }
+    out = []
+    for identifier, device in tracker.diary.devices.items():
+        registered = ours.get(identifier)
+        periods = tracker.periods.get(identifier)
+        summary = {}
+        for key, (period, running) in SUMMARY.items():
+            label = period_label(period, running, today)
+            value = getattr(periods, period).get(label) if periods else None
+            summary[key] = None if value is None else {
+                "period": label,
+                "cost": round(value.cost, 2),
+                "quantity": round(value.quantity, 3),
+                "heating": round(value.heating, 2),
+                "hot_water": round(value.hot_water, 2),
+                "estimated_days": value.estimated_days,
+                "missing_days": value.missing_days,
+            }
+        out.append(
+            {
+                "id": registered.id if registered else None,
+                "name": (registered.name_by_user or registered.name) if registered else device.model,
+                "unit": device.unit,
+                "total": device.uses_total,
+                "revision": _months_revision(tracker, identifier),
+                "summary": summary,
+                "years": _years(tracker, identifier, today),
+            }
+        )
+    return out
+
+
+def _years(tracker: CostTracker, identifier: str, today: date) -> list[dict[str, Any]]:
+    """Every known month by year, with where it comes from."""
+    device = tracker.diary.devices[identifier]
+    quantities = tracker.quantities(identifier)
+    viessmann = device.closed_months()
+    names = [TOTAL] if device.uses_total else [HEATING, HOT_WATER]
+    shown = [name for name in (HEATING, HOT_WATER, *([TOTAL] if device.uses_total else [])) if name in device.circuits]
+    labels = {month_label(day) for days in quantities.values() for day in days}
+    labels |= {label for circuit in device.circuits.values() for label in circuit.imported}
+    now, yesterday = month_label(today), today - timedelta(days=1)
+    years: dict[str, dict[str, Any]] = {}
+    for label in sorted(labels, reverse=True):
+        if label > now:
+            continue
+        first, last = month_days(label)
+        days = [first + timedelta(days=i) for i in range((min(last, yesterday) - first).days + 1)]
+        row: dict[str, Any] = {"month": label}
+        for name in shown:
+            circuit, known = device.circuits[name], quantities.get(name, {})
+            values = [known[day] for day in days if day in known]
+            source: str | None
+            if label in viessmann.get(name, {}):
+                source = "viessmann"
+            elif label in circuit.imported:
+                source = "entered"
+            else:
+                source = "running" if label == now else "measured" if values else None
+            row[PAGE_CIRCUITS[name]] = {
+                "value": round(sum(q.value for q in values), 3) if values else None,
+                "source": source,
+                "entered": circuit.imported.get(label),
+                "estimated_days": sum(q.estimated for q in values),
+            }
+        row["missing_days"] = sum(
+            not all(day in quantities.get(name, {}) for name in names if device.circuit(name).own or device.circuit(name).imported)
+            for day in days
+        )
+        year = years.setdefault(label[:4], {"year": label[:4], "months": [], "viessmann": {}})
+        year["months"].append(row)
+    # Days without a value since the first month known, also of months not listed.
+    first_known = month_days(min(labels))[0] if labels else today
+    for year in years.values():
+        start = max(date(int(year["year"]), 1, 1), first_known)
+        end = min(date(int(year["year"]), 12, 31), yesterday)
+        year["missing_days"] = sum(
+            not all(
+                day in quantities.get(name, {})
+                for name in names
+                if device.circuit(name).own or device.circuit(name).imported
+            )
+            for day in (start + timedelta(days=i) for i in range((end - start).days + 1))
+        )
+        for name in shown:
+            month_values = [
+                m[PAGE_CIRCUITS[name]]["value"] for m in year["months"] if m[PAGE_CIRCUITS[name]]["value"] is not None
+            ]
+            year[PAGE_CIRCUITS[name]] = round(sum(month_values), 3) if month_values else None
+            year["viessmann"][PAGE_CIRCUITS[name]] = device.circuits[name].years.get(year["year"])
+    return list(years.values())
+
+
+# ---------------------------------------------------------------- options
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/save_options",
+        vol.Required("revision"): str,
+        vol.Required("changes"): {str: object},
+    }
+)
+@callback
+def websocket_save_options(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Store changed options; the update listener loads the entry again."""
+
+    def work() -> dict[str, Any]:
+        entry = _entry(hass)
+        _check(msg["revision"], _revision(_shown_options(entry)), "settings")
+        _loaded(entry)
+        options = dict(entry.options)
+        for key, value in msg["changes"].items():
+            if key not in OPTION_FIELDS:
+                raise _Wrong(key, "unknown")
+            if value is None and key == CONF_CALORIFIC_VALUE:
+                # No value: no gas energy sensors.
+                options.pop(key, None)
+                continue
+            try:
+                options[key] = OPTION_FIELDS[key](value)
+            except vol.Invalid:
+                raise _Wrong(key, "invalid") from None
+        changed = sorted(k for k in options.keys() | entry.options.keys() if options.get(k) != entry.options.get(k))
+        if changed:
+            _LOGGER.info("Changed on the settings page: %s", ", ".join(changed))
+            if hass.config_entries.async_update_entry(entry, options=options):
+                _loads_again(hass, entry)
+        return {"saved": True, "changed": changed, **answer(hass, entry, stored=bool(changed))}
+
+    _send(connection, msg, work)
+
+
+# ---------------------------------------------------------------- tariffs
+
+
+def _tariff(entry: ConfigEntry, key: str) -> ConfigSubentry:
+    subentry = entry.subentries.get(key)
+    if subentry is None or subentry.subentry_type != SUBENTRY_GAS_TARIFF:
+        raise _Refused(ERR_NOT_FOUND, "There is no such tariff")
+    return subentry
+
+
+def _stored_bills(entry: ConfigEntry) -> dict[str, dict[str, Any]]:
+    """The bills as they are stored, with their factor, by key."""
+    return {read_bill(t.data[CONF_BILL]).key: dict(t.data[CONF_BILL]) for t in gas_tariffs(entry) if t.data.get(CONF_BILL)}
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/save_tariff",
+        # Without one it is a new tariff.
+        vol.Optional("tariff"): str,
+        vol.Required("revision"): str,
+        vol.Required("changes"): {str: object},
+    }
+)
+@callback
+def websocket_save_tariff(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Add a tariff or store a changed one, as the dialog does."""
+
+    def work() -> dict[str, Any]:
+        entry = _entry(hass)
+        key = msg.get("tariff")
+        current = _tariff(entry, key) if key else None
+        _check(msg["revision"], _revision(dict(current.data)) if current else _tariffs_revision(entry), "tariff")
+        coordinator = _loaded(entry)
+        data = _changed_tariff(entry, current, msg["changes"], gas_units(coordinator))
+        _store_tariff(hass, entry, current, data)
+        _LOGGER.info("Changed on the settings page, gas tariff %s: %s", key or "new", ", ".join(sorted(msg["changes"])))
+        return {"saved": True, **answer(hass, entry, stored=True)}
+
+    _send(connection, msg, work)
+
+
+@callback
+def _loads_again(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Something was stored; the entry loads again, see answer()."""
+    if entry.state is ConfigEntryState.LOADED:
+        hass.data.setdefault(_BEFORE, {})[entry.entry_id] = entry.runtime_data
+
+
+def _changed_tariff(
+    entry: ConfigEntry, current: ConfigSubentry | None, changes: Mapping[str, Any], units: set[str]
+) -> dict[str, Any]:
+    """The tariff as it will be stored, checked like in the dialog."""
+    tariffs = gas_tariffs(entry)
+    if current is not None:
+        data = dict(current.data)
+    else:
+        # A new one starts with the values of the latest one; the date is what differs.
+        data = {k: v for k, v in (dict(tariffs[-1].data) if tariffs else {}).items() if k != CONF_VALID_FROM}
+    conversion = None
+    for name, value in changes.items():
+        if name not in TARIFF_FIELDS:
+            raise _Wrong(name, "unknown")
+        if value is None and name in OPTIONAL:
+            data.pop(name, None)
+            continue
+        try:
+            checked = TARIFF_FIELDS[name](value)
+        except (vol.Invalid, ValueError, TypeError):
+            raise _Wrong(name, "invalid") from None
+        if name == CONF_CONVERSION:
+            conversion = checked
+        else:
+            data[name] = checked
+    for required in (CONF_VALID_FROM, CONF_PRICE):
+        if required not in data:
+            raise _Wrong(required, "required")
+    valid_from = data[CONF_VALID_FROM]
+    if any(t.data[CONF_VALID_FROM] == valid_from for t in tariffs if current is None or t.subentry_id != current.subentry_id):
+        raise _Wrong(CONF_VALID_FROM, "date_exists")
+    if conversion == BY_CALORIFIC:
+        data.pop(CONF_BILL, None)
+    elif conversion == BY_BILL:
+        for name in (CONF_CALORIFIC, CONF_Z_NUMBER):
+            data.pop(name, None)
+    elif CONF_BILL in data and any(changes.get(name) is not None for name in (CONF_CALORIFIC, CONF_Z_NUMBER)):
+        # As in the dialog: one of the two, said with `conversion`.
+        raise _Wrong(CONF_CALORIFIC, "choose_one")
+    moved = current is not None and valid_from != current.data[CONF_VALID_FROM]
+    if CONF_BILL in data and (current is None or CONF_BILL not in current.data or (moved and conversion == BY_BILL)):
+        # A new tariff, or one that is to take a bill now: the one that fits its days.
+        data[CONF_BILL] = _best_stored(entry, current, valid_from)
+    elif conversion == BY_BILL and CONF_BILL not in data:
+        data[CONF_BILL] = _best_stored(entry, current, valid_from)
+    for setting, error in check_conversion(data, units).items():
+        raise _Wrong(setting, error)
+    return data
+
+
+def _best_stored(entry: ConfigEntry, current: ConfigSubentry | None, valid_from: str) -> dict[str, Any]:
+    """The stored bill that fits a tariff from this day best."""
+    others = [t for t in gas_tariffs(entry) if current is None or t.subentry_id != current.subentry_id]
+    starts = sorted([date.fromisoformat(str(t.data[CONF_VALID_FROM])) for t in others])
+    first = date.fromisoformat(valid_from)
+    following = [start for start in starts if start > first]
+    last = following[0] - timedelta(days=1) if following else max(first, dt_util.now().date() - timedelta(days=1))
+    stored = _stored_bills(entry)
+    best = best_bill(first, last, (read_bill(bill) for bill in stored.values()))
+    if best is None:
+        raise _Wrong(CONF_CONVERSION, "no_bill")
+    return stored[best.key]
+
+
+@callback
+def _store_tariff(
+    hass: HomeAssistant, entry: ConfigEntry, current: ConfigSubentry | None, data: dict[str, Any]
+) -> None:
+    title, unique_id = tariff_title(data, hass.config.currency), tariff_unique_id(data)
+    if current is None:
+        changed = hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(data=MappingProxyType(data), subentry_type=SUBENTRY_GAS_TARIFF, title=title, unique_id=unique_id),
+        )
+    else:
+        changed = hass.config_entries.async_update_subentry(
+            entry, current, title=title, data=data, unique_id=unique_id
+        )
+    if changed:
+        _loads_again(hass, entry)
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/delete_tariff",
+        vol.Required("tariff"): str,
+        vol.Required("revision"): str,
+    }
+)
+@callback
+def websocket_delete_tariff(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    def work() -> dict[str, Any]:
+        entry = _entry(hass)
+        current = _tariff(entry, msg["tariff"])
+        _check(msg["revision"], _revision(dict(current.data)), "tariff")
+        _loaded(entry)
+        if hass.config_entries.async_remove_subentry(entry, current.subentry_id):
+            _loads_again(hass, entry)
+        _LOGGER.info("Deleted on the settings page: gas tariff %s", current.subentry_id)
+        return {"saved": True, **answer(hass, entry, stored=True)}
+
+    _send(connection, msg, work)
+
+
+# ---------------------------------------------------------------- bills
+
+BILL_SCHEMA = {vol.Required(CONF_BILL_KWH): object, vol.Required(CONF_BILL_FROM): object, vol.Required(CONF_BILL_TO): object}
+
+
+def _entered_bill(sent: Mapping[str, Any]) -> dict[str, Any]:
+    out = {}
+    for name, check in BILL_FIELDS.items():
+        try:
+            out[name] = check(sent[name])
+        except (vol.Invalid, ValueError, TypeError):
+            raise _Wrong(name, "invalid") from None
+    return out
+
+
+def _plan(entry: ConfigEntry, new: Bill | None, replaces: str | None) -> tuple[BillPlan, dict[str, ConfigSubentry]]:
+    tariffs = gas_tariffs(entry)
+    stored = _stored_bills(entry)
+    if replaces is not None and replaces not in stored:
+        raise _Refused(ERR_NOT_FOUND, "There is no such bill")
+    old = read_bill(stored[replaces]) if replaces else None
+    plan = plan_bill(spans(tariffs, dt_util.now().date()), new, old)
+    return plan, {t.subentry_id: t for t in tariffs}
+
+
+def _shown_plan(plan: BillPlan, tariffs: Mapping[str, ConfigSubentry], new: Bill | None) -> dict[str, Any]:
+    """Which tariffs get the bill, and which another one, by the day they begin."""
+
+    def begins(key: str) -> str:
+        return str(tariffs[key].data[CONF_VALID_FROM])
+
+    return {
+        "tariffs": sorted(begins(key) for key, bill in plan.changed.items() if bill == new),
+        "others": sorted(
+            ({"tariff": begins(key), "from": bill.first.isoformat(), "to": bill.last.isoformat()}
+             for key, bill in plan.changed.items() if bill != new),
+            key=lambda item: item["tariff"],
+        ),
+        "split": plan.split[1].isoformat() if plan.split else None,
+        "refused": sorted(begins(key) for key in plan.refused),
+    }
+
+
+def _nowhere(plan: BillPlan, new: Bill) -> bool:
+    """Whether a bill would be in no tariff at all."""
+    return new not in plan.changed.values() and plan.split is None
+
+
+async def _async_checked_bill(
+    hass: HomeAssistant, entry: ConfigEntry, sent: Mapping[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The bill as it would be stored, and what the check says; raises _Wrong if it cannot be."""
+    coordinator = _loaded(entry)
+    entered = _entered_bill(sent)
+    result = await async_check_bill(hass, coordinator, entry, dict(entered))
+    check = result.check
+    shown = {
+        "error": result.error,
+        "placeholders": result.placeholders,
+        "quantity": round(check.quantity, 3) if check else None,
+        "days": check.days if check else None,
+        "estimated_days": check.estimated_days if check else None,
+        "missing": [[a.isoformat(), b.isoformat()] for a, b in ranges(check.missing)] if check else [],
+        "factor": result.stored["factor"] if result.stored else None,
+    }
+    return (result.stored or {}), shown
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/check_bill",
+        vol.Required("bill"): BILL_SCHEMA,
+        vol.Optional("replaces"): str,
+    }
+)
+@async_response
+async def websocket_check_bill(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """The factor of a bill while it is typed, and which tariffs would take it."""
+
+    async def work() -> dict[str, Any]:
+        entry = _entry(hass)
+        stored, shown = await _async_checked_bill(hass, entry, msg["bill"])
+        if stored:
+            new = read_bill(stored)
+            plan, tariffs = _plan(entry, new, msg.get("replaces"))
+            shown |= _shown_plan(plan, tariffs, new)
+            if _nowhere(plan, new):
+                shown["error"] = "bill_no_tariff"
+        return shown
+
+    await _async_send(connection, msg, work())
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/save_bill",
+        vol.Required("revision"): str,
+        vol.Required("bill"): BILL_SCHEMA,
+        vol.Optional("replaces"): str,
+    }
+)
+@async_response
+async def websocket_save_bill(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Store a bill in every tariff it belongs to, and nothing if it cannot be."""
+
+    async def work() -> dict[str, Any]:
+        entry = _entry(hass)
+        _check(msg["revision"], _tariffs_revision(entry), "tariffs")
+        stored, shown = await _async_checked_bill(hass, entry, msg["bill"])
+        if not stored:
+            raise _Wrong("base", shown["error"] or "invalid", shown["placeholders"])
+        # The check took a moment, in which somebody else can have changed something.
+        _check(msg["revision"], _tariffs_revision(entry), "tariffs")
+        new = read_bill(stored)
+        plan, tariffs = _plan(entry, new, msg.get("replaces"))
+        if _nowhere(plan, new):
+            raise _Wrong("base", "bill_no_tariff")
+        _store_plan(hass, entry, plan, tariffs, stored)
+        return {"saved": True, **_shown_plan(plan, tariffs, new), **answer(hass, entry, stored=True)}
+
+    await _async_send(connection, msg, work())
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/delete_bill",
+        vol.Required("revision"): str,
+        vol.Required("bill"): str,
+    }
+)
+@callback
+def websocket_delete_bill(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Take a bill out of its tariffs; they take their next best one."""
+
+    def work() -> dict[str, Any]:
+        entry = _entry(hass)
+        _check(msg["revision"], _tariffs_revision(entry), "tariffs")
+        _loaded(entry)
+        plan, tariffs = _plan(entry, None, msg["bill"])
+        if plan.refused:
+            raise _Wrong("base", "bill_needed", {"tariffs": ", ".join(_shown_plan(plan, tariffs, None)["refused"])})
+        _store_plan(hass, entry, plan, tariffs, None)
+        return {"saved": True, **_shown_plan(plan, tariffs, None), **answer(hass, entry, stored=True)}
+
+    _send(connection, msg, work)
+
+
+@callback
+def _store_plan(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    plan: BillPlan,
+    tariffs: Mapping[str, ConfigSubentry],
+    new: dict[str, Any] | None,
+) -> None:
+    """Store all tariffs of a bill in one go: no await in between, so the entry loads once."""
+    stored = _stored_bills(entry)
+    if new is not None:
+        stored[read_bill(new).key] = new
+    for key, bill in plan.changed.items():
+        data = {k: v for k, v in tariffs[key].data.items() if k not in (CONF_CALORIFIC, CONF_Z_NUMBER)}
+        _store_tariff(hass, entry, tariffs[key], {**data, CONF_BILL: stored[bill.key]})
+    if plan.split is not None and new is not None:
+        key, first = plan.split
+        data = {**tariffs[key].data, CONF_VALID_FROM: first.isoformat(), CONF_BILL: new}
+        _store_tariff(hass, entry, None, data)
+    _LOGGER.info(
+        "Changed on the settings page: the bill of %s gas tariff(s)%s",
+        len(plan.changed),
+        ", and a new one" if plan.split else "",
+    )
+
+
+# ---------------------------------------------------------------- months
+
+
+def _device(hass: HomeAssistant, coordinator: ViCareExtrasCoordinator, device_id: str) -> str:
+    device = dr.async_get(hass).async_get(device_id)
+    for domain, identifier in device.identifiers if device else ():
+        if domain == VICARE_DOMAIN and identifier in coordinator.data:
+            return identifier
+    raise _Refused(ERR_NOT_FOUND, "There is no such device")
+
+
+@require_admin
+@websocket_command({vol.Required("type"): f"{DOMAIN}/settings/read_table", vol.Required("text"): str})
+@callback
+def websocket_read_table(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Months from a pasted table, while it is pasted; nothing is checked against the diary yet."""
+    table = read_table(msg["text"][:200_000])
+    connection.send_result(
+        msg["id"],
+        {
+            "months": table.months,
+            "problems": [{"line": line, "error": error, "cell": cell} for line, error, cell in table.problems],
+            "columns": table.columns,
+        },
+    )
+
+
+async def _async_months(
+    hass: HomeAssistant, device_id: str, months: list[dict[str, Any]], removed: dict[str, set[str]], dry_run: bool, revision: str | None
+) -> dict[str, Any]:
+    """Check months or store them with the action's rules; one reload afterwards."""
+    from .cost_tracker import CostTracker, TrackerStopped
+
+    entry = _entry(hass)
+    async with months_lock(hass):
+        coordinator = _loaded(entry)
+        identifier = _device(hass, coordinator, device_id)
+        if coordinator.gas is not None and not coordinator.gas.readable:
+            raise _Wrong("base", "gas_diary_unreadable")
+        if revision is not None:
+            _check(revision, _months_revision(coordinator.gas, identifier), "months")
+        try:
+            entered = read_months(SCHEMA_IMPORT({"months": months})["months"]) if months else {}
+        except vol.Invalid:
+            raise _Wrong("months", "invalid") from None
+        except HomeAssistantError as err:
+            raise _Wrong("months", err.translation_key or "invalid", err.translation_placeholders) from None
+        # Without a diary yet, as the action: entering starts one.
+        tracker = coordinator.gas or CostTracker(hass, entry, GAS_COSTS, [], None, preview=True)
+        try:
+            if dry_run:
+                checked = await tracker.async_import_months(coordinator.data, identifier, entered, True)
+                if checked is None:
+                    raise _Wrong("months", "no_current_data", {"device": coordinator.data[identifier].model})
+                return {"saved": False, **checked}
+            changed = await tracker.async_change_months(coordinator.data, identifier, entered, removed)
+            if changed is None:
+                raise _Wrong("months", "no_current_data", {"device": coordinator.data[identifier].model})
+        except TrackerStopped:
+            raise _Wrong("base", "reloaded") from None
+        except HomeAssistantError as err:
+            raise _Wrong("months", err.translation_key or "invalid", err.translation_placeholders) from None
+        if changed:
+            if not still_loaded(coordinator):
+                raise _Wrong("base", "reloaded")
+            _LOGGER.info("Changed on the settings page: %s entered month(s), %s taken out", len(entered), len(removed))
+            await hass.config_entries.async_reload(entry.entry_id)
+    return {"saved": True, **answer(hass, entry)}
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/check_months",
+        vol.Required("device_id"): str,
+        vol.Required("months"): [dict],
+    }
+)
+@async_response
+async def websocket_check_months(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """What the action import_gas_months would answer; nothing is stored."""
+    await _async_send(connection, msg, _async_months(hass, msg["device_id"], msg["months"], {}, True, None))
+
+
+@require_admin
+@websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/settings/save_months",
+        vol.Required("device_id"): str,
+        vol.Required("revision"): str,
+        vol.Optional("months", default=[]): [dict],
+        # {month: [heating, hot_water]}: entered values to take out again
+        vol.Optional("removed", default={}): {str: [vol.In(list(CIRCUITS))]},
+    }
+)
+@async_response
+async def websocket_save_months(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Enter months, change entered ones or take them out, in one step."""
+    removed = {label: {CIRCUITS[name] for name in names} for label, names in msg["removed"].items()}
+    await _async_send(
+        connection, msg, _async_months(hass, msg["device_id"], msg["months"], removed, False, msg["revision"])
+    )
