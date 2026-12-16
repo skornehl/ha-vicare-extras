@@ -581,26 +581,34 @@ class GasTracker:
             quantities.get(HOT_WATER, {}),
             quantities.get(TOTAL, {}) if device.uses_total else None,
             {name for name in (HEATING, HOT_WATER) if not device.circuit(name).own},
+            strict=True,
         )
         known = device.known_days(gas)
         # A device that is gone was in use until its last gas.
         seen = self.today if device.last_seen == self.today else None
         return {day: gas[day] for day in known}, used_range(quantities.values(), seen), device.unit
 
+    def factor(self, check: BillCheck) -> float | None:
+        """The factor that applies to a bill: the one worked out, or the last one it had.
+
+        Days estimated from the running month change with every poll: then the
+        first factor stays until the month is over.
+        """
+        last = self.diary.factors.get(check.bill.key)
+        if last is not None and (check.factor is None or check.estimated_until >= month_label(self.today)):
+            return last
+        return check.factor
+
     def _work_out_factors(self) -> None:
-        """The factor of every tariff with a bill, or the last one it had."""
+        """The factor of every tariff with a bill; without any the one it was saved with."""
         self.current_tariffs = []
         for tariff in self.tariffs:
-            if (bill := tariff.bill) is not None:
-                check, last = self.check_bill(bill), self.diary.factors.get(bill.key)
-                # Days estimated from the running month change with every poll:
-                # then the first factor stays until the month is over.
-                settled = check.estimated_until < month_label(self.today)
-                if check.factor is not None and check.factor != last and (last is None or settled):
-                    self.diary.factors[bill.key] = check.factor
+            if (bill := tariff.bill) is not None and (factor := self.factor(self.check_bill(bill))) is not None:
+                if factor != self.diary.factors.get(bill.key):
+                    self.diary.factors[bill.key] = factor
                     if not self._unsaved:
                         self._save_later()
-                tariff = replace(tariff, factor=self.diary.factors.get(bill.key, tariff.factor))
+                tariff = replace(tariff, factor=factor)
             self.current_tariffs.append(tariff)
 
     def _work_out_device(self, identifier: str, device: Device, others: list[Range]) -> None:

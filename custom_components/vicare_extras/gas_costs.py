@@ -403,14 +403,22 @@ def daily_gas(
     hot_water: Mapping[date, Quantity],
     total: Mapping[date, Quantity] | None,
     entered_only: Collection[str] = (),
+    strict: bool = False,
 ) -> dict[date, DayGas]:
     """Gas of every day with any value.
 
     `total` is given for devices that burn more than heating + hot water.
     `entered_only` names the circuits the device itself knows nothing of: they
     count where the user entered months, and are not missing anywhere else.
+    A circuit the device reports, but not for a single day (only a year value,
+    for example), is missing on every day if `strict`: for a bill. The costs
+    go without it, they would otherwise never be complete.
     """
-    parts = [part for name, part in (("heating", heating), ("dhw", hot_water)) if part and name not in entered_only]
+    parts = [
+        part
+        for name, part in (("heating", heating), ("dhw", hot_water))
+        if (part or strict) and name not in entered_only
+    ]
     out: dict[date, DayGas] = {}
     for day in sorted(heating.keys() | hot_water.keys() | (total or {}).keys()):
         known = [part[day] for part in (heating, hot_water) if day in part]

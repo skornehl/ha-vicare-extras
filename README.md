@@ -518,7 +518,8 @@ hot water together. The form shows the factor before it is saved.
   connected as a whole.
 - The factor follows when quantities change, for example after entering a month
   again, and the kWh stay those of the bill. If days are missing later, the
-  last factor is used.
+  last factor is used. While a bill ends in the running month, the factor rests
+  until that month is over.
 - A factor outside 5 to 15 is refused: then the period or a quantity is wrong.
 - A gas stove on the same meter ends up in the factor, and so in heating and
   hot water.

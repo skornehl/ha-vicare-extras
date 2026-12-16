@@ -194,7 +194,7 @@ class GasTariffFlow(ConfigSubentryFlow):
     async def async_step_bill(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Show the factor that follows from the bill, before it is saved."""
         check = self._check
-        if user_input is not None or check is None or check.factor is None:
+        if user_input is not None or check is None:
             return self._save()
         return self.async_show_form(
             step_id="bill",
@@ -202,7 +202,7 @@ class GasTariffFlow(ConfigSubentryFlow):
             description_placeholders={
                 "kwh": f"{check.bill.kwh:g}",
                 "gas": f"{check.quantity:.1f}",
-                "factor": f"{check.factor:.3f}",
+                "factor": f"{self._data[CONF_BILL][CONF_BILL_FACTOR]:.3f}",
                 "days": str(check.days),
                 "estimated": str(check.estimated_days),
             },
@@ -352,6 +352,8 @@ class GasTariffFlow(ConfigSubentryFlow):
         if check.factor is None:
             placeholders["factor"] = f"{check.raw_factor:.2f}" if check.raw_factor is not None else "–"
             return {"base": "bill_factor_out_of_range"}
-        data[CONF_BILL] = {**entered, CONF_BILL_FACTOR: check.factor}
+        # While the bill ends in the running month, another tariff with it may
+        # have settled on a slightly different factor: that one applies.
+        data[CONF_BILL] = {**entered, CONF_BILL_FACTOR: tracker.factor(check)}
         self._check = check
         return {}

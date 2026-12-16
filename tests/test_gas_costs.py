@@ -488,6 +488,20 @@ def test_device_in_kwh_on_the_same_meter() -> None:
     assert check_bill(BILL, [(_gas_of(_year_2025()), ALWAYS, M3), (_gas_of(idle), None, KWH)]).factor
 
 
+def test_circuit_without_a_single_day() -> None:
+    """Hot water is reported, but only as a year value. The bill has its gas too, so every day is missing."""
+    october = {day(10, d): Quantity(3.0) for d in range(1, 32)}
+    bill = Bill(1240.0, day(10, 1), day(10, 31))
+    check = check_bill(bill, [(_gas_of(october, strict=True), ALWAYS, M3)])
+    assert (len(check.missing), check.factor) == (31, None)  # not 1240 / 93 = 13.3
+    # A circuit the device does not have is missing nowhere.
+    check = check_bill(bill, [(_gas_of(october, strict=True, entered_only={"dhw"}), ALWAYS, M3)])
+    assert (check.missing, check.factor) == ([], pytest.approx(1240 / 93))
+    # The costs stay as they were: nothing is marked because of it.
+    costs = daily_costs(october, {}, None, M3, [A, B])
+    assert not any(cost.incomplete for cost in costs.values())
+
+
 def test_fuel_cell_needs_its_total() -> None:
     """Also in entered months: heating and hot water are not all the gas of the bill."""
     heating = {day(11, 1): Quantity(3.0), day(12, 1): Quantity(3.0, True)}

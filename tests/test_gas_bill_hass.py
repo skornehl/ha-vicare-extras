@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 import json
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -233,6 +234,49 @@ async def test_factor_rests_while_the_month_runs(setup, writes) -> None:
     gas = 319 * 4 + 20 * 6
     assert _factors(setup) == [round(14000 / gas, 4)]
     assert hass.states.get("sensor.e3_vitodens_200_gas_cost_previous_month") is not None
+
+
+async def test_second_tariff_gets_the_factor_that_applies(setup) -> None:
+    """The bill ends in the running month. The first tariff keeps its factor; the form must not show another one."""
+    hass = setup.hass
+    first, last = date(2025, 1, 1), date(2025, 12, 2)
+    await setup.start(billed("2025-01-01", 0.10, 14000.0, first, last))
+    applied = setup.entry.runtime_data.gas.current_tariffs[0].factor
+    now = local(TODAY, 15)
+    features = setup.house.features(now)
+    for feat in features:
+        feat["properties"]["month"]["value"][0] += 3.0  # spread over 1 and 2 December
+    setup.boiler.report(features, now)
+    await setup.poll(now, report=False)
+    tracker = setup.entry.runtime_data.gas
+    fresh = tracker.check_bill(tracker.tariffs[0].bill).factor
+    assert round(fresh, 3) != round(applied, 3)
+    flow = hass.config_entries.subentries
+    result = await flow.async_init((setup.entry.entry_id, "gas_tariff"), context={"source": "user"})
+    bill = {"kwh": 14000.0, "from": first.isoformat(), "to": last.isoformat()}
+    result = await flow.async_configure(result["flow_id"], {"valid_from": "2025-07-01", "price": 0.2, "bill": bill})
+    assert result["description_placeholders"]["factor"] == f"{applied:.3f}"
+    await flow.async_configure(result["flow_id"], {})
+    await settle(hass)
+    saved = [s.data["bill"]["factor"] for s in setup.entry.subentries.values() if s.data["valid_from"] == "2025-07-01"]
+    assert saved == [applied]
+    assert [t.factor for t in setup.entry.runtime_data.gas.current_tariffs] == [applied, applied]
+
+
+async def test_hot_water_known_only_as_a_year(setup) -> None:
+    """There is gas in the bill nobody knows the days of: no factor, but the costs go on as before."""
+    house = setup.house
+
+    def _features(now, unit="cubicMeter"):
+        heating, hot_water = house.features(now, unit)
+        hot_water["properties"] = {"year": hot_water["properties"]["year"]}
+        return [heating, hot_water]
+
+    setup.house = SimpleNamespace(features=_features)
+    await setup.start(billed("2025-11-01", 0.10, 1650.0, date(2025, 11, 1), date(2025, 11, 30)))
+    assert tracker_missing(setup) == 30
+    assert _factors(setup) == [9.9]
+    assert setup.state("gas_cost_previous_month").attributes["missing_days"] == 0
 
 
 async def test_fuel_cell_with_entered_months(setup) -> None:
