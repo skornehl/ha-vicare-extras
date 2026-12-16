@@ -353,3 +353,36 @@ async def test_storing_needs_an_administrator(page, hass_ws_client, hass_read_on
     )
     assert (await reader.receive_json())["error"]["code"] == "unauthorized"
     assert "allow_raw_commands" not in view.setup.entry.options
+
+
+async def test_not_ready_before_the_entry_loads_again(page) -> None:
+    """Right after storing, the costs are still those of before: the page must wait.
+
+    Asked before the entry has loaded again, without a pass of the event loop.
+    """
+    from custom_components.vicare_extras import settings_page
+
+    view = await page(tariff("2025-01-01", 0.1))
+    hass, entry = view.setup.hass, view.setup.entry
+    subentry, = entry.subentries.values()
+    settings_page._store_tariff(hass, entry, subentry, {**subentry.data, "price": 0.2})
+    right_away = settings_page.answer(hass, entry)
+    assert (right_away["ready"], right_away["gas"]["tariffs"][0]["data"]["price"]) == (False, 0.2)
+    await settle(hass)
+    assert settings_page.answer(hass, entry)["ready"] is True
+    # Storing the same again changes nothing, and nothing has to load.
+    subentry, = entry.subentries.values()
+    settings_page._store_tariff(hass, entry, subentry, dict(subentry.data))
+    assert settings_page.answer(hass, entry)["ready"] is True
+
+
+async def test_bill_check_while_the_entry_loads_again(page) -> None:
+    """The tracker of before must not answer: another one has the diary now."""
+    from custom_components.vicare_extras.cost_tracker import TrackerStopped
+    from custom_components.vicare_extras.costs import Bill
+
+    view = await page(tariff("2025-01-01", 0.1))
+    tracker = view.setup.entry.runtime_data.gas
+    await tracker.async_stop()
+    with pytest.raises(TrackerStopped):
+        await tracker.async_check_bill(view.setup.entry.runtime_data.data, Bill(6000.0, date(2025, 6, 1), date(2025, 11, 30)))

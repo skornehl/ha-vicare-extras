@@ -71,3 +71,21 @@ def test_nothing_is_guessed() -> None:
 
 def test_cells_in_quotes() -> None:
     assert read_table('"2021-08";"12,4";"31,6"').months == [{"month": "2021-08", "heating": 12.4, "hot_water": 31.6}]
+
+
+def test_an_empty_first_cell_keeps_the_columns() -> None:
+    """A table whose month is not first: the empty cell before it must not go."""
+    text = "Note\tMonth\tHeating\tHot water\n\t2021-08\t12,4\t31,6\nmoved\t2021-09\t27,3\t33,8\n"
+    assert read_table(text).months == [
+        {"month": "2021-08", "heating": 12.4, "hot_water": 31.6},
+        {"month": "2021-09", "heating": 27.3, "hot_water": 33.8},
+    ]
+
+
+def test_only_heating_and_hot_water_say_the_decimal_mark() -> None:
+    """A price with a decimal point next to values with a decimal comma: 1,234 is not a thousand."""
+    text = "Month;Heating;Hot water;Price\n2021-08;1,234;30,5;0.09\n2021-09;20;31;0.09\n"
+    assert read_table(text).months[0] == {"month": "2021-08", "heating": 1.234, "hot_water": 30.5}
+    # Without anything to go by it is a problem, not a guess.
+    unclear = "Month;Heating;Hot water;Price\n2021-08;1,234;30;0.09\n"
+    assert read_table(unclear).problems == [(2, "table_ambiguous", "1,234")]

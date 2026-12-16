@@ -39,6 +39,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.util import dt as dt_util
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_ALLOW_RAW_COMMANDS,
@@ -98,6 +99,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # Somebody else changed it since the page read it.
 ERR_CHANGED = "changed"
+# The coordinator that was loaded when something was stored: its costs are those
+# from before until the entry has loaded again, so the page is not ready.
+_BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # How a tariff gets from m³ to kWh on the page.
 CONF_CONVERSION = "conversion"
 BY_BILL, BY_CALORIFIC = "bill", "calorific"
@@ -241,8 +245,11 @@ def answer(hass: HomeAssistant, entry: ConfigEntry, *, stored: bool = False) -> 
     """What the page shows. Right after storing, the entry loads again: not ready yet."""
     coordinator = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
     tracker = coordinator.gas if coordinator is not None else None
+    before = hass.data.get(_BEFORE, {})
+    if before.get(entry.entry_id) is not None and before[entry.entry_id] is not coordinator and coordinator is not None:
+        del before[entry.entry_id]  # loaded again
     # An unreadable diary never works anything out: there is nothing to wait for.
-    worked_out = tracker is None or not tracker.readable or tracker.ready
+    worked_out = entry.entry_id not in before and (tracker is None or not tracker.readable or tracker.ready)
     return {
         # Not loaded: ViCare Extras is not running, the page cannot change much.
         "loaded": coordinator is not None,
@@ -475,7 +482,8 @@ def websocket_save_options(hass: HomeAssistant, connection: ActiveConnection, ms
         changed = sorted(k for k in options.keys() | entry.options.keys() if options.get(k) != entry.options.get(k))
         if changed:
             _LOGGER.info("Changed on the settings page: %s", ", ".join(changed))
-            hass.config_entries.async_update_entry(entry, options=options)
+            if hass.config_entries.async_update_entry(entry, options=options):
+                _loads_again(hass, entry)
         return {"saved": True, "changed": changed, **answer(hass, entry, stored=bool(changed))}
 
     _send(connection, msg, work)
@@ -522,6 +530,13 @@ def websocket_save_tariff(hass: HomeAssistant, connection: ActiveConnection, msg
         return {"saved": True, **answer(hass, entry, stored=True)}
 
     _send(connection, msg, work)
+
+
+@callback
+def _loads_again(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Something was stored; the entry loads again, see answer()."""
+    if entry.state is ConfigEntryState.LOADED:
+        hass.data.setdefault(_BEFORE, {})[entry.entry_id] = entry.runtime_data
 
 
 def _changed_tariff(
@@ -594,12 +609,16 @@ def _store_tariff(
 ) -> None:
     title, unique_id = tariff_title(data, hass.config.currency), tariff_unique_id(data)
     if current is None:
-        hass.config_entries.async_add_subentry(
+        changed = hass.config_entries.async_add_subentry(
             entry,
             ConfigSubentry(data=MappingProxyType(data), subentry_type=SUBENTRY_GAS_TARIFF, title=title, unique_id=unique_id),
         )
     else:
-        hass.config_entries.async_update_subentry(entry, current, title=title, data=data, unique_id=unique_id)
+        changed = hass.config_entries.async_update_subentry(
+            entry, current, title=title, data=data, unique_id=unique_id
+        )
+    if changed:
+        _loads_again(hass, entry)
 
 
 @require_admin
@@ -617,7 +636,8 @@ def websocket_delete_tariff(hass: HomeAssistant, connection: ActiveConnection, m
         current = _tariff(entry, msg["tariff"])
         _check(msg["revision"], _revision(dict(current.data)), "tariff")
         _loaded(entry)
-        hass.config_entries.async_remove_subentry(entry, current.subentry_id)
+        if hass.config_entries.async_remove_subentry(entry, current.subentry_id):
+            _loads_again(hass, entry)
         _LOGGER.info("Deleted on the settings page: gas tariff %s", current.subentry_id)
         return {"saved": True, **answer(hass, entry, stored=True)}
 

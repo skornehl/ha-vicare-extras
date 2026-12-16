@@ -416,6 +416,9 @@ class CostTracker:
         """The quantity of a billing period, for the form."""
         async with self._lock:
             await self._async_collect(devices)
+            if self._stopped:
+                # Reloaded while it waited: another tracker has the diary now.
+                raise TrackerStopped
             return self.check_bill(bill)
 
     # ------------------------------------------------------------ entered months

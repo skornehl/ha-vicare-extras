@@ -53,9 +53,13 @@ class Table:
 
 
 def _cells(line: str) -> tuple[list[str], bool]:
-    """The cells of a line, and whether they were lined up with spaces."""
+    """The cells of a line, and whether they were lined up with spaces.
+
+    A line with tabs or semicolons is not stripped first: an empty first cell
+    would go, and every column after it would move.
+    """
     spaces = not _SEPARATOR.search(line)
-    cells = (_SPACES if spaces else _SEPARATOR).split(line.strip())
+    cells = _SPACES.split(line.strip()) if spaces else _SEPARATOR.split(line.rstrip("\r\n"))
     return [cell.strip().strip('"').strip() for cell in cells], spaces
 
 
@@ -117,7 +121,12 @@ def read_table(text: str) -> Table:
     if lines and read_month(lines[0][1][0]) is None and (columns := _header(lines[0][1])) is not None:
         table.columns = columns
         lines = lines[1:]
-    marks = {mark for _, cells, _ in lines for cell in cells[1:] if (mark := decimal_mark(cell))}
+    # Only the cells of heating and hot water say which mark is the decimal one:
+    # a price or a note in another column may be written another way.
+    values = [table.columns[name] for name in (HEATING, HOT_WATER) if name in table.columns]
+    marks = {
+        mark for _, cells, _ in lines for index in values if index < len(cells) and (mark := decimal_mark(cells[index]))
+    }
     decimal = marks.pop() if len(marks) == 1 else None
     width = max(table.columns.values()) + 1
     seen: set[str] = set()
