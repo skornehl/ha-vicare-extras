@@ -14,11 +14,14 @@ from custom_components.vicare_extras.gas_costs import (
     M3,
     OWN,
     RUNNING,
+    Bill,
     Measured,
     Quantity,
     Tariff,
+    check_bill,
     check_month,
     daily_costs,
+    daily_gas,
     daily_quantities,
     fill_years,
     read_tariff,
@@ -403,6 +406,102 @@ def test_check_of_an_entered_month() -> None:
 )
 def test_one_source_per_day(new, old, wins) -> None:
     assert new.beats(old) is wins
+
+
+# ------------------------------------------------------------ factor from the bill
+
+BILL = Bill(12155.0, day(1, 1), day(11, 15))
+ALWAYS = (day(1, 1, 2000), day(1, 1, 2030))
+
+
+def _gas_of(quantities, **kw):
+    return daily_gas(quantities, {}, None, **kw)
+
+
+def test_factor_from_the_bill() -> None:
+    """12,155 kWh for 1105 m³: 11 kWh per m³, and the energy cost is that of the bill."""
+    check = check_bill(BILL, [(_gas_of(_year_2025()), ALWAYS, M3)])
+    assert check.factor == pytest.approx(11.0)
+    assert (check.days, check.estimated_days, check.missing, check.mixed) == (319, 0, [], False)
+    tariff = Tariff(day(1, 1), 0.10, check.factor, 146.0, BILL)
+    costs = daily_costs(_year_2025(), {}, None, M3, [tariff])
+    billed = [c for d, c in costs.items() if BILL.first <= d <= BILL.last]
+    assert sum(c.kwh for c in billed) == pytest.approx(12155)
+    assert round(sum(c.total for c in billed), 2) == 1343.10
+
+
+def test_bill_without_all_the_gas_has_no_factor() -> None:
+    quantities = {d: q for d, q in _year_2025().items() if d not in (day(3, 1), day(3, 2), day(7, 4))}
+    check = check_bill(BILL, [(_gas_of(quantities), ALWAYS, M3)])
+    assert check.missing == [day(3, 1), day(3, 2), day(7, 4)]
+    assert (check.factor, check.raw_factor) == (None, None)
+    # A day with heating but no hot water is missing something as well.
+    gas = daily_gas(_year_2025(), {day(1, 1): Quantity(1.0)}, None)
+    assert len(check_bill(BILL, [(gas, ALWAYS, M3)]).missing) == 318
+    assert check_bill(BILL, []).missing[0] == day(1, 1)
+
+
+def test_estimated_days_are_good_enough_for_a_bill() -> None:
+    """A billing year from 12 May to 11 May, known only from entered months."""
+    months = {f"{y}-{m:02d}": 310.0 for y, m in [(2023, n) for n in range(5, 13)] + [(2024, n) for n in range(1, 6)]}
+    quantities = daily_quantities({}, {}, M3, TODAY, imported=months)
+    bill = Bill(40000.0, day(5, 12, 2023), day(5, 11, 2024))
+    check = check_bill(bill, [(_gas_of(quantities), ALWAYS, M3)])
+    assert (check.days, check.estimated_days) == (366, 366)
+    # 20 of 31 days of the first May, 11 of 31 of the second one
+    assert check.quantity == pytest.approx(310 * (20 / 31 + 11 + 11 / 31))
+    assert check.factor == pytest.approx(40000 / 3720)
+
+
+@pytest.mark.parametrize(("kwh", "raw"), [(4000.0, 3.62), (30000.0, 27.15)])
+def test_factor_that_no_gas_has(kwh, raw) -> None:
+    check = check_bill(Bill(kwh, BILL.first, BILL.last), [(_gas_of(_year_2025()), ALWAYS, M3)])
+    assert (round(check.raw_factor, 2), check.factor) == (raw, None)
+    none = {d: Quantity(0.0) for d in _year_2025()}
+    assert check_bill(BILL, [(_gas_of(none), ALWAYS, M3)]).factor is None
+
+
+def test_bill_over_the_change_of_a_boiler() -> None:
+    """Both burned gas of the same meter. It does not matter which one, also while both are there."""
+    old = {d: q for d, q in _year_2025().items() if d < day(6, 1)}
+    new = {d: q if d >= day(6, 1) else Quantity(0.0) for d, q in _year_2025().items()}
+    first, second = (day(1, 1), day(5, 31)), (day(6, 1), day(12, 31))
+    check = check_bill(BILL, [(_gas_of(old), first, M3), (_gas_of(new), second, M3)])
+    assert check.factor == pytest.approx(11.0)
+    both = [(_gas_of(old), (day(1, 1), day(6, 10)), M3), (_gas_of(new), (day(5, 20), day(12, 31)), M3)]
+    assert check_bill(BILL, both).missing == [day(6, 1) + timedelta(days=i) for i in range(10)]
+    old |= {day(6, 1) + timedelta(days=i): Quantity(0.0) for i in range(10)}
+    both[0] = (_gas_of(old), both[0][1], M3)
+    assert check_bill(BILL, both).factor == pytest.approx(11.0)
+
+
+def test_device_in_kwh_on_the_same_meter() -> None:
+    """Its share of the bill is not known in m³, also if it was replaced by one in m³."""
+    old = {d: q for d, q in _year_2025().items() if d < day(6, 1)}
+    new = {d: q for d, q in _year_2025().items() if d >= day(6, 1)}
+    check = check_bill(
+        BILL, [(_gas_of(old), (day(1, 1), day(5, 31)), KWH), (_gas_of(new), (day(6, 1), day(12, 31)), M3)]
+    )
+    assert (check.mixed, check.missing, check.factor) == (True, [], None)
+    # One that burned nothing does not matter.
+    idle = {d: Quantity(0.0) for d in _year_2025()}
+    assert check_bill(BILL, [(_gas_of(_year_2025()), ALWAYS, M3), (_gas_of(idle), None, KWH)]).factor
+
+
+def test_fuel_cell_needs_its_total() -> None:
+    """Also in entered months: heating and hot water are not all the gas of the bill."""
+    heating = {day(11, 1): Quantity(3.0), day(12, 1): Quantity(3.0, True)}
+    assert [g.incomplete for g in daily_gas(heating, {}, {}).values()] == [True, True]
+    gas = daily_gas(heating, {}, {day(11, 1): Quantity(5.0)})
+    assert [(g.quantity, g.incomplete) for g in gas.values()] == [(5.0, False), (3.0, True)]
+
+
+def test_tariff_with_a_bill() -> None:
+    data = {"valid_from": "2025-01-01", "price": 0.1,
+            "bill": {"kwh": 12155, "from": "2025-01-01", "to": "2025-11-15", "factor": 11.0}}
+    tariff = read_tariff(data)
+    assert (tariff.bill, tariff.factor) == (BILL, 11.0)
+    assert read_tariff(TARIFF_A).bill is None
 
 
 # ----------------------------------------------------- circuits and several devices

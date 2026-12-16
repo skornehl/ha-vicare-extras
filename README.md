@@ -435,6 +435,7 @@ older ones too, then the costs go back as far as there are quantities.
 |---|---|
 | Valid from | first day of the tariff |
 | Calorific value, state number | *Brennwert* and *Zustandszahl* from the gas bill, for m³ → kWh. If you only know the finished factor, enter it as the calorific value. Not asked for devices that report kWh |
+| Factor from a gas bill | instead of the calorific value: the kWh of a bill, its first and its last day, see [below](#factor-from-the-gas-bill) |
 | Unit price | per kWh including tax, in the currency of Home Assistant |
 | Standing charge | per year including tax, optional. Counted per day: a 365th, in leap years a 366th |
 
@@ -494,6 +495,37 @@ before midnight is missing; they are scaled to the month value. They only count
 as estimated when they are off by more than 5 % and more than 0.1 m³ (1 kWh)
 per day.
 
+#### Factor from the gas bill
+
+Viessmann only estimates the m³, so calorific value × m³ rarely gives the kWh
+of the bill. With the kWh and the period of a bill the factor is worked out
+instead: kWh of the bill ÷ m³ ViCare Extras knows for that period, heating and
+hot water together. The form shows the factor before it is saved.
+
+- If every tariff of the billed period uses the bill, the kWh of that period
+  are exactly those of the bill.
+- The period can begin and end on any day. It does not have to be that of the
+  tariff: two tariffs of one billing year use the same bill. A new tariff is
+  filled in with the bill of the latest one; empty its kWh to use the calorific
+  value instead.
+- When the next bill arrives, add a new tariff from the first day of its
+  period, also if the price is the same. Putting the new bill into the old
+  tariff would change the years before as well.
+- Every day of the period needs a gas value; otherwise the form names the
+  missing days. Estimated days are fine, so enter old months first, then the
+  bill. The days before the boiler was connected to ViCare are missing too,
+  although Viessmann lists them as 0: enter those months, and the month it was
+  connected as a whole.
+- The factor follows when quantities change, for example after entering a month
+  again, and the kWh stay those of the bill. If days are missing later, the
+  last factor is used.
+- A factor outside 5 to 15 is refused: then the period or a quantity is wrong.
+- A gas stove on the same meter ends up in the factor, and so in heating and
+  hot water.
+- Several devices in m³ are added up, for example after a change of the boiler.
+  It does not work if one of them reports kWh, nor for a fuel cell in entered
+  months, because its own gas is missing there.
+
 #### Entering old months
 
 The lists reach back a year at most. Older months, for example from a table of
@@ -506,7 +538,8 @@ number per month for heating and hot water.
    compared with Viessmann's year value, as long as the device still has it.
    That is how you notice a table that slipped by a row.
 2. Run it again with `dry_run: false`.
-3. Enter the tariffs of that time.
+3. Enter the tariffs of that time, with the calorific value or a
+   [bill](#factor-from-the-gas-bill).
 
 A month is spread evenly over its days: week, month and year are right, the
 day view shows equal bars. A statistic cannot mark them as estimated. Entered
@@ -514,7 +547,9 @@ months never win against measured values: with days missing they fill the rest,
 and where Viessmann has the month they are not used. Only a difference small
 enough to be rounding (see above: 5 % or 0.1 m³ per day) is evened out, by
 scaling the days of the core sensors to the month. The zeros in Viessmann's
-list from before the boiler was connected do not count as a month it has.
+list from before the boiler was connected do not count as a month it has, and
+in the month it was connected the entered value counts, as Viessmann only has
+the rest of that month.
 
 [`vicare_extras.remove_imported_gas_months`](#vicare_extrasremove_imported_gas_months)
 takes them out again and leaves measured values alone.
@@ -533,8 +568,9 @@ them is only estimated, the total the device measured counts instead.
 
 Good to know:
 
-- The costs depend on Viessmann's gas quantities, which are estimated by the
-  boiler and not read from the meter.
+- With the calorific value the costs depend on Viessmann's gas quantities,
+  which are estimated by the boiler and not read from the meter. With the
+  factor from a bill that no longer matters for the billed period.
 - A closed year without days and months is completed from Viessmann's year
   value, if one tariff covers all of it. Only the *previous year* sensor shows
   that, not the statistics.

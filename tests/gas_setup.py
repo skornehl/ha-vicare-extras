@@ -259,7 +259,7 @@ def tariff(valid_from: str, price: float = 0.1, factor: float = 10.0, standing: 
     data = {"valid_from": valid_from, "calorific_value": factor, "price": price, "standing_charge": standing}
     return {
         "data": data, "subentry_type": SUBENTRY_GAS_TARIFF, "title": valid_from,
-        "unique_id": valid_from, "subentry_id": f"tariff_{valid_from}",
+        "unique_id": f"gas_tariff_{valid_from}", "subentry_id": f"tariff_{valid_from}",
     }
 
 

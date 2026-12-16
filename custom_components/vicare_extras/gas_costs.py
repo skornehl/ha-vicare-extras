@@ -35,6 +35,15 @@ CONF_CALORIFIC = "calorific_value"
 CONF_Z_NUMBER = "z_number"
 CONF_PRICE = "price"
 CONF_STANDING_CHARGE = "standing_charge"
+# The factor from the gas bill: {kwh, from, to, factor when it was entered}
+CONF_BILL = "bill"
+CONF_BILL_KWH = "kwh"
+CONF_BILL_FROM = "from"
+CONF_BILL_TO = "to"
+CONF_BILL_FACTOR = "factor"
+
+# kWh per m³ a gas can have; outside of it a number is wrong.
+FACTOR_MIN, FACTOR_MAX = 5, 15
 
 M3 = "m³"
 KWH = "kWh"
@@ -61,13 +70,29 @@ HISTORY = {"day": 31, "month": 24, "year": 10}
 
 
 @dataclass(frozen=True, slots=True)
+class Bill:
+    """Energy of a billing period, to work out the factor from it."""
+
+    kwh: float
+    first: date
+    last: date
+
+    @property
+    def key(self) -> str:
+        return f"{self.first}/{self.last}/{self.kwh}"
+
+
+@dataclass(frozen=True, slots=True)
 class Tariff:
     """Prices from a date on, until the next tariff starts."""
 
     valid_from: date
     price: float  # per kWh, gross
-    factor: float | None  # kWh per m³; None if it was entered for a device in kWh
+    # kWh per m³; None if it was entered for a device in kWh. With a bill the
+    # last one worked out.
+    factor: float | None
     standing_charge: float = 0.0  # per year, gross
+    bill: Bill | None = None
 
     def standing_per_day(self, day: date) -> float:
         return self.standing_charge / year_length(day.year)
@@ -81,13 +106,23 @@ def conversion_factor(data: Mapping[str, Any]) -> float | None:
     return float(calorific) * float(data.get(CONF_Z_NUMBER) or 1)
 
 
+def read_bill(data: Mapping[str, Any]) -> Bill:
+    return Bill(
+        float(data[CONF_BILL_KWH]),
+        date.fromisoformat(data[CONF_BILL_FROM]),
+        date.fromisoformat(data[CONF_BILL_TO]),
+    )
+
+
 def read_tariff(data: Mapping[str, Any]) -> Tariff:
     """The tariff stored in one config subentry."""
+    bill = data.get(CONF_BILL)
     return Tariff(
         date.fromisoformat(data[CONF_VALID_FROM]),
         float(data[CONF_PRICE]),
-        conversion_factor(data),
+        float(bill[CONF_BILL_FACTOR]) if bill else conversion_factor(data),
         float(data.get(CONF_STANDING_CHARGE) or 0),
+        read_bill(bill) if bill else None,
     )
 
 
@@ -354,6 +389,102 @@ def standing_charge(tariff: Tariff, day: date, others: Iterable[Range]) -> float
     return tariff.standing_per_day(day)
 
 
+@dataclass(frozen=True, slots=True)
+class DayGas:
+    """All gas of one device on one day, as the costs count it."""
+
+    quantity: float
+    estimated: bool
+    incomplete: bool  # a circuit has no value on this day
+
+
+def daily_gas(
+    heating: Mapping[date, Quantity],
+    hot_water: Mapping[date, Quantity],
+    total: Mapping[date, Quantity] | None,
+    entered_only: Collection[str] = (),
+) -> dict[date, DayGas]:
+    """Gas of every day with any value.
+
+    `total` is given for devices that burn more than heating + hot water.
+    `entered_only` names the circuits the device itself knows nothing of: they
+    count where the user entered months, and are not missing anywhere else.
+    """
+    parts = [part for name, part in (("heating", heating), ("dhw", hot_water)) if part and name not in entered_only]
+    out: dict[date, DayGas] = {}
+    for day in sorted(heating.keys() | hot_water.keys() | (total or {}).keys()):
+        known = [part[day] for part in (heating, hot_water) if day in part]
+        incomplete = any(day not in part for part in parts)
+        if total is not None:
+            incomplete = day not in total
+            if day in total:
+                known.append(total[day])
+        quantity = total[day].value if total and day in total else sum(q.value for q in known)
+        out[day] = DayGas(quantity, any(q.estimated for q in known), incomplete)
+    return out
+
+
+@dataclass(slots=True)
+class BillCheck:
+    """The gas of a billing period."""
+
+    bill: Bill
+    quantity: float = 0.0  # m³
+    estimated_days: int = 0
+    missing: list[date] = field(default_factory=list)
+    # A device that reports kWh burned gas too: its share of the bill is not known.
+    mixed: bool = False
+    # Last month with estimated days; while it runs they change with every poll.
+    estimated_until: str = ""
+
+    @property
+    def days(self) -> int:
+        return (self.bill.last - self.bill.first).days + 1
+
+    @property
+    def raw_factor(self) -> float | None:
+        """kWh per m³, plausible or not; None without all the gas."""
+        if self.missing or self.mixed or self.quantity <= 0:
+            return None
+        return self.bill.kwh / self.quantity
+
+    @property
+    def factor(self) -> float | None:
+        factor = self.raw_factor
+        return factor if factor is not None and FACTOR_MIN <= factor <= FACTOR_MAX else None
+
+
+def check_bill(bill: Bill, devices: Iterable[tuple[Mapping[date, DayGas], Range | None, str]]) -> BillCheck:
+    """Add up the gas of a billing period; `devices` holds (gas, days in use, unit).
+
+    It is the gas the costs are worked out from, so with this factor their kWh
+    are those of the bill. Several devices in m³ are one sum, whoever burned
+    it. Estimated days count; a day is missing if no device has a value for
+    it, or one that was in use has none.
+    """
+    devices = list(devices)
+    check = BillCheck(bill)
+    for i in range(check.days):
+        day = bill.first + timedelta(days=i)
+        values: list[DayGas] = []
+        complete = True
+        for gas, used, unit in devices:
+            value = gas.get(day)
+            if value is not None and not value.incomplete:
+                values.append(value)
+                check.mixed |= unit != M3 and value.quantity > 0
+            elif used is not None and used[0] <= day <= used[1]:
+                complete = False
+        if not values or not complete:
+            check.missing.append(day)
+            continue
+        check.quantity += sum(value.quantity for value in values)
+        if any(value.estimated for value in values):
+            check.estimated_days += 1
+            check.estimated_until = month_label(day)
+    return check
+
+
 def daily_costs(
     heating: Mapping[date, Quantity],
     hot_water: Mapping[date, Quantity],
@@ -363,38 +494,24 @@ def daily_costs(
     others: Iterable[Range] = (),
     entered_only: Collection[str] = (),
 ) -> dict[date, DayCost]:
-    """Cost of every day that has a tariff and any gas value.
-
-    `total` is given for devices that burn more than heating + hot water.
-    `entered_only` names the circuits the device itself knows nothing of: they
-    count where the user entered months, and are not missing anywhere else.
-    """
-    parts = [part for name, part in (("heating", heating), ("dhw", hot_water)) if part and name not in entered_only]
+    """Cost of every day that has a tariff and any gas value, see daily_gas."""
     others = list(others)
     out: dict[date, DayCost] = {}
-    for day in sorted(heating.keys() | hot_water.keys() | (total or {}).keys()):
+    for day, gas in daily_gas(heating, hot_water, total, entered_only).items():
         tariff = tariff_on(tariffs, day)
         factor = 1.0 if unit == KWH else tariff.factor if tariff else None
         if tariff is None or factor is None:
             continue
-        known = [part[day] for part in (heating, hot_water) if day in part]
-        everything = total.get(day) if total else None
-        if everything is not None:
-            quantity = everything.value
-            known.append(everything)
-        else:
-            quantity = sum(q.value for q in known)
         per_unit = factor * tariff.price
         out[day] = DayCost(
-            quantity=quantity,
-            kwh=quantity * factor,
+            quantity=gas.quantity,
+            kwh=gas.quantity * factor,
             heating=heating[day].value * per_unit if day in heating else 0.0,
             hot_water=hot_water[day].value * per_unit if day in hot_water else 0.0,
-            energy=quantity * per_unit,
+            energy=gas.quantity * per_unit,
             standing=standing_charge(tariff, day, others),
-            estimated=any(q.estimated for q in known),
-            incomplete=everything is None
-            and (total is not None or any(day not in part for part in parts)),
+            estimated=gas.estimated,
+            incomplete=gas.incomplete,
         )
     return out
 

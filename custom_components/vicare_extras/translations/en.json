@@ -57,10 +57,26 @@
           },
           "data_description": {
             "valid_from": "First day of the tariff.",
-            "calorific_value": "Brennwert on the gas bill. If you only know the finished factor from m³ to kWh, enter it here and leave the state number empty.",
+            "calorific_value": "Brennwert on the gas bill. If you only know the finished factor from m³ to kWh, enter it here and leave the state number empty. Leave both empty to use a bill, see below.",
             "z_number": "Zustandszahl on the gas bill, for example 0.96.",
             "price": "Per kWh including tax, in {currency}. For example 0.12, not 12 cents.",
             "standing_charge": "Including tax, in {currency}. Counted per day, and only in the total cost, not in heating or hot water."
+          },
+          "sections": {
+            "bill": {
+              "name": "Factor from a gas bill",
+              "description": "Instead of the calorific value: the kWh of a bill, divided by the m³ ViCare Extras knows for that period. Then the kWh match the bill, even though Viessmann only estimates the m³. Two tariffs can use the same bill. Leave the kWh empty to use the calorific value.",
+              "data": {
+                "kwh": "Energy on the bill",
+                "from": "Billed from",
+                "to": "Billed until"
+              },
+              "data_description": {
+                "kwh": "All kWh of the billing period.",
+                "from": "First day of the billing period.",
+                "to": "Last day of the billing period."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -75,16 +91,46 @@
           },
           "data_description": {
             "valid_from": "First day of the tariff.",
-            "calorific_value": "Brennwert on the gas bill. If you only know the finished factor from m³ to kWh, enter it here and leave the state number empty.",
+            "calorific_value": "Brennwert on the gas bill. If you only know the finished factor from m³ to kWh, enter it here and leave the state number empty. Leave both empty to use a bill, see below.",
             "z_number": "Zustandszahl on the gas bill, for example 0.96.",
             "price": "Per kWh including tax, in {currency}. For example 0.12, not 12 cents.",
             "standing_charge": "Including tax, in {currency}. Counted per day, and only in the total cost, not in heating or hot water."
+          },
+          "sections": {
+            "bill": {
+              "name": "Factor from a gas bill",
+              "description": "Instead of the calorific value: the kWh of a bill, divided by the m³ ViCare Extras knows for that period. Then the kWh match the bill, even though Viessmann only estimates the m³. Two tariffs can use the same bill. Leave the kWh empty to use the calorific value.",
+              "data": {
+                "kwh": "Energy on the bill",
+                "from": "Billed from",
+                "to": "Billed until"
+              },
+              "data_description": {
+                "kwh": "All kWh of the billing period.",
+                "from": "First day of the billing period.",
+                "to": "Last day of the billing period."
+              }
+            }
           }
+        },
+        "bill": {
+          "title": "Factor from the bill",
+          "description": "{kwh} kWh ÷ {gas} m³ = **{factor} kWh per m³**\n\n{estimated} of {days} days are estimated. The factor follows if better quantities are found later."
         }
       },
       "error": {
         "date_exists": "There is already a tariff from this date.",
-        "factor_out_of_range": "Calorific value × state number has to be between 5 and 15 kWh per m³."
+        "factor_out_of_range": "Calorific value × state number has to be between 5 and 15 kWh per m³.",
+        "choose_one": "Enter either the calorific value or the kWh of a bill, and empty the other one.",
+        "conversion_missing": "Enter the calorific value, or the bill below.",
+        "bill_incomplete": "The bill needs all three: kWh, first day and last day.",
+        "bill_period": "The bill ends before it begins.",
+        "bill_not_over": "The billing period is not over yet.",
+        "bill_mixed_units": "A device that reports kWh burned gas in this period too, so its share of the bill is not known. Please enter the calorific value.",
+        "bill_days_missing": "There is no gas value for these days: {missing}. Enter the months first with the action import_gas_months, or use another bill.",
+        "bill_factor_out_of_range": "{gas} m³ are known for this period. The factor would be {factor} kWh per m³, it has to be between 5 and 15. Please check the kWh, the period and the entered months.",
+        "gas_diary_unreadable": "The saved gas diary cannot be read.",
+        "reloaded": "ViCare Extras was reloaded at the same time. Please send the form again."
       },
       "abort": {
         "already_configured": "There is already a tariff from this date.",

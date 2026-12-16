@@ -57,10 +57,26 @@
           },
           "data_description": {
             "valid_from": "Eerste dag van het tarief.",
-            "calorific_value": "Volgens je gasrekening. Ken je alleen de omrekenfactor van m³ naar kWh, vul die dan hier in en laat het toestandsgetal leeg.",
+            "calorific_value": "Volgens je gasrekening. Ken je alleen de omrekenfactor van m³ naar kWh, vul die dan hier in en laat het toestandsgetal leeg. Laat beide leeg om hieronder een rekening te gebruiken.",
             "z_number": "Volgens je gasrekening, bijvoorbeeld 0,96.",
             "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,12, niet 12 cent.",
             "standing_charge": "Inclusief belasting, in {currency}. Telt per dag en alleen in de totale kosten, niet bij verwarming of SWW."
+          },
+          "sections": {
+            "bill": {
+              "name": "Factor uit een gasrekening",
+              "description": "In plaats van de calorische waarde: de kWh van een rekening, gedeeld door de m³ die ViCare Extras voor die periode kent. Dan kloppen de kWh met de rekening, ook al schat Viessmann de m³ alleen. Twee tarieven kunnen dezelfde rekening gebruiken. Laat de kWh leeg om de calorische waarde te gebruiken.",
+              "data": {
+                "kwh": "Energie op de rekening",
+                "from": "Rekening van",
+                "to": "Rekening tot en met"
+              },
+              "data_description": {
+                "kwh": "Alle kWh van de rekeningperiode.",
+                "from": "Eerste dag van de rekeningperiode.",
+                "to": "Laatste dag van de rekeningperiode."
+              }
+            }
           }
         },
         "reconfigure": {
@@ -75,16 +91,46 @@
           },
           "data_description": {
             "valid_from": "Eerste dag van het tarief.",
-            "calorific_value": "Volgens je gasrekening. Ken je alleen de omrekenfactor van m³ naar kWh, vul die dan hier in en laat het toestandsgetal leeg.",
+            "calorific_value": "Volgens je gasrekening. Ken je alleen de omrekenfactor van m³ naar kWh, vul die dan hier in en laat het toestandsgetal leeg. Laat beide leeg om hieronder een rekening te gebruiken.",
             "z_number": "Volgens je gasrekening, bijvoorbeeld 0,96.",
             "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,12, niet 12 cent.",
             "standing_charge": "Inclusief belasting, in {currency}. Telt per dag en alleen in de totale kosten, niet bij verwarming of SWW."
+          },
+          "sections": {
+            "bill": {
+              "name": "Factor uit een gasrekening",
+              "description": "In plaats van de calorische waarde: de kWh van een rekening, gedeeld door de m³ die ViCare Extras voor die periode kent. Dan kloppen de kWh met de rekening, ook al schat Viessmann de m³ alleen. Twee tarieven kunnen dezelfde rekening gebruiken. Laat de kWh leeg om de calorische waarde te gebruiken.",
+              "data": {
+                "kwh": "Energie op de rekening",
+                "from": "Rekening van",
+                "to": "Rekening tot en met"
+              },
+              "data_description": {
+                "kwh": "Alle kWh van de rekeningperiode.",
+                "from": "Eerste dag van de rekeningperiode.",
+                "to": "Laatste dag van de rekeningperiode."
+              }
+            }
           }
+        },
+        "bill": {
+          "title": "Factor uit de rekening",
+          "description": "{kwh} kWh ÷ {gas} m³ = **{factor} kWh per m³**\n\n{estimated} van {days} dagen zijn geschat. De factor past zich aan als er later betere hoeveelheden bekend zijn."
         }
       },
       "error": {
         "date_exists": "Er is al een tarief vanaf deze datum.",
-        "factor_out_of_range": "Calorische waarde × toestandsgetal moet tussen 5 en 15 kWh per m³ liggen."
+        "factor_out_of_range": "Calorische waarde × toestandsgetal moet tussen 5 en 15 kWh per m³ liggen.",
+        "choose_one": "Vul de calorische waarde of de kWh van een rekening in, en maak het andere veld leeg.",
+        "conversion_missing": "Vul de calorische waarde in, of hieronder de rekening.",
+        "bill_incomplete": "Voor de rekening zijn alle drie nodig: kWh, eerste dag en laatste dag.",
+        "bill_period": "De rekening eindigt voordat ze begint.",
+        "bill_not_over": "De rekeningperiode is nog niet voorbij.",
+        "bill_mixed_units": "In deze periode verbruikte ook een apparaat gas dat kWh meldt, dus zijn aandeel in de rekening is niet bekend. Vul de calorische waarde in.",
+        "bill_days_missing": "Voor deze dagen is er geen gaswaarde: {missing}. Voer eerst de maanden in met de actie import_gas_months, of gebruik een andere rekening.",
+        "bill_factor_out_of_range": "Voor deze periode zijn {gas} m³ bekend. De factor zou {factor} kWh per m³ zijn, hij moet tussen 5 en 15 liggen. Controleer de kWh, de periode en de ingevoerde maanden.",
+        "gas_diary_unreadable": "Het opgeslagen gasdagboek kan niet worden gelezen.",
+        "reloaded": "ViCare Extras is tegelijkertijd opnieuw geladen. Verstuur het formulier nog een keer."
       },
       "abort": {
         "already_configured": "Er is al een tarief vanaf deze datum.",
