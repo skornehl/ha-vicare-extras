@@ -15,6 +15,12 @@ How the days and the month value of one circuit go together:
   estimated. Days from Viessmann's own day list are never scaled.
 - No month value: the measured days count, the others stay empty.
 
+Viessmann stops its electricity lists for days now and then (issue #28), and
+what was recorded then is wrong. With `careful` such days only count as sure
+when Viessmann's own day list has them or its closed month agrees; until then
+they are estimated. So is everything the running month fills, and a closed
+month clearly below the days Viessmann listed itself is no value.
+
 Viessmann's value of a month counts first. A month the user entered
 (gas_actions.py) counts where Viessmann has none; it never wins against days
 that were measured, a real difference is only reported. Last comes what
@@ -60,6 +66,7 @@ RUNNING = "running"  # last value seen on the day itself
 SOURCES = (LIST, OWN, CORE_LIST, CORE_SUMMARY, RUNNING)
 _RANK = {source: rank for rank, source in enumerate(SOURCES)}
 _VIESSMANN = frozenset({LIST, OWN})
+_RECORDED = frozenset({OWN, CORE_LIST, CORE_SUMMARY})
 
 REAL_DEVIATION = 0.05
 
@@ -171,12 +178,14 @@ class Quantity:
     estimated: bool = False
 
 
-def _spread(days: list[date], measured: Mapping[date, Measured], rest: float) -> dict[date, Quantity]:
+def _spread(
+    days: list[date], measured: Mapping[date, Measured], rest: float, careful: bool = False
+) -> dict[date, Quantity]:
     """Spread `rest` evenly, but no day gets less than it has measured already.
 
-    If there is nothing left, a day without any is not an estimate.
+    If there is nothing left, a day without any is not an estimate, unless `careful`.
     """
-    nothing = abs(rest) < 1e-6
+    nothing = abs(rest) < 1e-6 and not careful
     floor = {day: measured[day].value if day in measured else 0.0 for day in days}
     out: dict[date, float] = {}
     while floor:
@@ -220,6 +229,7 @@ def merge_month(
     month: float | None,
     step: float,
     source: Source = Source.VIESSMANN,
+    careful: bool = False,
 ) -> dict[date, Quantity]:
     """Quantity of each day from `first` to `last`, see the module doc.
 
@@ -229,17 +239,29 @@ def merge_month(
     full = {day: measured[day].value for day in days if day in measured and measured[day].complete}
     # A 0 the user entered is a value, but takes nothing away from what was measured.
     reset = source is not Source.IMPORTED and was_reset(month, (measured[day] for day in full))
+    if careful and month is not None and source is Source.VIESSMANN:
+        listed = sum(value for day, value in full.items() if measured[day].source == LIST)
+        reset |= listed > month and really_differs(month, listed, len(days), step)
+
+    def unsure(day: date) -> bool:
+        return careful and measured[day].source in _RECORDED
+
     if month is None or reset:
         return {
-            day: Quantity(measured[day].value, not measured[day].complete) for day in days if day in measured
+            day: Quantity(measured[day].value, not measured[day].complete or unsure(day))
+            for day in days
+            if day in measured
         }
-    out = {day: Quantity(value) for day, value in full.items()}
+    out = {day: Quantity(value, unsure(day)) for day, value in full.items()}
     total = sum(full.values())
     if open_days := [day for day in days if day not in full]:
-        return out | _spread(open_days, measured, month - total)
-    core = {day: value for day, value in full.items() if measured[day].source not in _VIESSMANN}
-    if source is Source.RUNNING or month == 0 or not core or abs(month - total) < 1e-6:
+        return out | _spread(open_days, measured, month - total, careful)
+    exact = {LIST} if careful else _VIESSMANN
+    core = {day: value for day, value in full.items() if measured[day].source not in exact}
+    if source is Source.RUNNING or not core:
         return out
+    if month == 0 or abs(month - total) < 1e-6:
+        return {day: Quantity(value) for day, value in full.items()}
     real = really_differs(month, total, len(days), step)
     if real and source is Source.IMPORTED:
         return out
@@ -267,6 +289,7 @@ def daily_quantities(
     today: date,
     running_months: Mapping[str, tuple[float, date]] | None = None,
     imported: Mapping[str, float] | None = None,
+    careful: bool = False,
 ) -> dict[date, Quantity]:
     """Quantity of every known day up to today, one circuit.
 
@@ -291,15 +314,15 @@ def daily_quantities(
             # Without a value for today it is not missing, the day just started.
             last = today if today in days else today - timedelta(days=1)
         if label in months and not (label in imported and was_reset(months[label], days.values())):
-            out |= merge_month(days, first, last, months[label], step)
+            out |= merge_month(days, first, last, months[label], step, careful=careful)
             continue
         if label in imported:
             out |= merge_month(days, first, last, imported[label], step, Source.IMPORTED)
             continue
         running = running_months.get(label)
         until = min(running[1], last) if running else last
-        out |= merge_month(days, first, until, running[0] if running else None, step, Source.RUNNING)
-        out |= merge_month(days, until + timedelta(days=1), last, None, step)
+        out |= merge_month(days, first, until, running[0] if running else None, step, Source.RUNNING, careful)
+        out |= merge_month(days, until + timedelta(days=1), last, None, step, careful=careful)
     return dict(sorted(out.items()))
 
 

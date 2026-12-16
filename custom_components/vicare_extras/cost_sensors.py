@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 
 from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
-from .costs import HISTORY, Period, month_label
+from .costs import HISTORY, M3, Period, month_label
 from .entity import ViCareExtrasBaseEntity
 
 if TYPE_CHECKING:
@@ -58,7 +58,7 @@ def period_label(period: str, running: bool, today: date) -> str:
 
 
 class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
-    """Cost of all a device used in one period, including a standing charge."""
+    """Cost of all a device used in one period, including any standing charge."""
 
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_suggested_display_precision = 2
@@ -105,13 +105,19 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
         label, periods = self._current_label(), self._all()
         attrs: dict[str, Any] = {"period": label}
         if (value := periods.get(label)) is not None:
-            name = self._tracker.kind.name
+            kind = self._tracker.kind
+            if M3 in kind.steps:
+                attrs |= {
+                    kind.name: round(value.quantity, 2),
+                    f"{kind.name}_unit": self._tracker.diary.devices[self._identifier].unit,
+                }
+            attrs["energy_kwh"] = round(value.kwh, 1)
+            if kind.standing_charge:
+                attrs |= {
+                    "energy_cost": round(value.energy, 2),
+                    "standing_charge": round(value.standing, 2),
+                }
             attrs |= {
-                name: round(value.quantity, 2),
-                f"{name}_unit": self._tracker.diary.devices[self._identifier].unit,
-                "energy_kwh": round(value.kwh, 1),
-                "energy_cost": round(value.energy, 2),
-                "standing_charge": round(value.standing, 2),
                 "heating_cost": round(value.heating, 2),
                 "hot_water_cost": round(value.hot_water, 2),
                 "estimated_days": value.estimated_days,

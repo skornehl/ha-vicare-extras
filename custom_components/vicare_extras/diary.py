@@ -16,7 +16,7 @@ complete one arrives.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 import logging
 from typing import Any
@@ -28,9 +28,18 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN
 from .coordinator import ExtrasDevice, fetch_date
 from .cost_kinds import CostKind, Features, enabled
-from .costs import HEATING, HOT_WATER, LIST, OWN, RUNNING, SOURCES, TOTAL, Measured, month_label
+from .costs import HEATING, HOT_WATER, LIST, OWN, RUNNING, SOURCES, TOTAL, Measured, Quantity, month_label
 from .descriptions import prop
-from .power_check import OK, PERIODS, UNTRUSTED, period_anchor, period_label
+from .power_check import (
+    IMPLAUSIBLE,
+    OK,
+    PERIODS,
+    TOLERANCE,
+    TOLERANCE_SHARE,
+    UNTRUSTED,
+    period_anchor,
+    period_label,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -79,6 +88,8 @@ class Circuit:
     running_months: dict[str, tuple[float, date]] = field(default_factory=dict)
     # Last value of the day before, see _read_summary.
     last_running: float | None = None
+    # The value of today may be too low, see CostKind.careful.
+    doubtful: bool = False
 
     def set_day(self, day: date, value: Measured) -> bool:
         """Take a value if it is better than the stored one; whether anything changed."""
@@ -98,7 +109,13 @@ class Circuit:
         return self.set_day(day, Measured(value, RUNNING, complete=False))
 
     def read(
-        self, features: Features, prefix: str, name: str, status: Mapping[tuple[str, str], str], today: date
+        self,
+        features: Features,
+        prefix: str,
+        name: str,
+        status: Mapping[tuple[str, str], str],
+        today: date,
+        careful: bool = False,
     ) -> bool:
         """Take the values of one poll; whether a closed value changed."""
         feature = enabled(features, prefix + name)
@@ -108,11 +125,12 @@ class Circuit:
             if states["day"] == OK:
                 changed, listed = self._read_days(feature, today)
             if states["month"] is not None and states["month"] not in UNTRUSTED:
-                changed |= self._read_months(feature, today)
+                changed |= self._read_months(feature, today, careful)
             if states["year"] is not None and states["year"] not in UNTRUSTED:
                 changed |= bool(self._read_closed(feature, "year", today, self.years))
         if not listed:
             self._read_summary(enabled(features, f"{prefix}summary.{name}"), today)
+        self.doubtful = careful and (not listed or status.get((prefix + name, "day[0]")) == IMPLAUSIBLE)
         return changed
 
     def _read_days(self, feature: dict[str, Any], today: date) -> tuple[bool, bool]:
@@ -131,13 +149,17 @@ class Circuit:
                 changed |= self.set_day(day, Measured(value, LIST))
         return changed, values[0][0] == 0
 
-    def _read_months(self, feature: dict[str, Any], today: date) -> bool:
+    def _read_months(self, feature: dict[str, Any], today: date, careful: bool) -> bool:
         changed = self._read_closed(feature, "month", today, self.months)
         if changed is None:
             return False
         running = [value for index, value in self._values(feature, "month") if index == 0]
         if running:
-            self.running_months[period_label("month", today, 0)] = (running[0], today)
+            label, seen = period_label("month", today, 0), today
+            if careful and (before := self.running_months.get(label)) and before[0] == running[0]:
+                # It may have stopped: it says nothing about the days since it last changed.
+                seen = before[1]
+            self.running_months[label] = (running[0], seen)
         for label in self.running_months.keys() & self.months.keys():
             del self.running_months[label]
         return changed
@@ -190,7 +212,7 @@ class Circuit:
         """All days including the running one."""
         if self.running_day is None or self.running_day[0] != today:
             return self.days
-        return {**self.days, today: Measured(self.running_day[1], RUNNING)}
+        return {**self.days, today: Measured(self.running_day[1], RUNNING, complete=not self.doubtful)}
 
     @property
     def own(self) -> bool:
@@ -222,6 +244,7 @@ class Circuit:
                 label: [value, seen.isoformat()] for label, (value, seen) in sorted(self.running_months.items())
             },
             "last_running": self.last_running,
+            **({"doubtful": True} if self.doubtful else {}),
         }
 
     @classmethod
@@ -243,6 +266,7 @@ class Circuit:
                 for label, (value, seen) in data["running_months"].items()
             },
             last_running=None if last_running is None else float(last_running),
+            doubtful=bool(data.get("doubtful", False)),
         )
 
 
@@ -342,6 +366,41 @@ class Device:
             return all((day in c.days and c.days[day].complete) for c in counted)
 
         return {day for day in days if known(day)}
+
+    def contradictions(self) -> tuple[set[date], set[str]]:
+        """Days and months where Viessmann's total is not heating + hot water.
+
+        Some devices never add up, see power_check.py. Where `total` counts
+        there is more to it, and only a lower total is wrong.
+        """
+        total, parts = self.circuit(TOTAL), [self.circuit(HEATING), self.circuit(HOT_WATER)]
+
+        def wrong(whole: float, *values: float) -> bool:
+            difference = whole - sum(values)
+            tolerance = max(TOLERANCE, whole * TOLERANCE_SHARE)
+            return difference < -tolerance or (difference > tolerance and not self.uses_total)
+
+        listed = [{day: m.value for day, m in c.days.items() if m.source == LIST} for c in (total, *parts)]
+        days = {day for day in set.intersection(*map(set, listed)) if wrong(*(values[day] for values in listed))}
+        months = {
+            label
+            for label in total.months.keys() & parts[0].months.keys() & parts[1].months.keys()
+            if wrong(*(c.months[label] for c in (total, *parts)))
+        }
+        return days, months
+
+    def mark_contradictions(self, quantities: dict[str, dict[date, Quantity]]) -> None:
+        """What comes from lists that contradict each other is only an estimate."""
+        days, months = self.contradictions()
+        if not days and not months:
+            return
+        for name, known in quantities.items():
+            circuit = self.circuit(name)
+            for day, quantity in known.items():
+                measured = circuit.days.get(day)
+                listed = measured is not None and measured.source == LIST
+                if day in days or (not listed and month_label(day) in months):
+                    known[day] = replace(quantity, estimated=True)
 
     def import_month(self, name: str, label: str, value: float) -> None:
         """Enter the quantity of a closed month; replaces an earlier entry."""
@@ -451,13 +510,13 @@ class Diary:
                 )
             return False  # m³ and kWh have no common sum
         device.other_unit = False
-        uses_total = self.kind.needs_total(snapshot.features)
+        uses_total = self.kind.needs_total(snapshot.features, device.uses_total)
         if (device.model, device.uses_total, device.last_seen) != (snapshot.model, uses_total, today):
             device.model, device.uses_total, device.last_seen = snapshot.model, uses_total, today
             changed = True
         for name in (HEATING, HOT_WATER, TOTAL):
             changed |= device.circuit(name).read(
-                snapshot.features, self.kind.family.prefix, name, snapshot.array_status, today
+                snapshot.features, self.kind.family.prefix, name, snapshot.array_status, today, self.kind.careful
             )
         return changed
 

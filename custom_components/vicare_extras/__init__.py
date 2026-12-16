@@ -124,10 +124,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     _async_cleanup_registries(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     imports = ((CONF_IMPORT_ELECTRICITY, ELECTRICITY), (CONF_IMPORT_GAS, GAS))
-    # With a diary our daily statistic comes from there. Never two writers.
-    families = [
-        family for option, family in imports if entry.options.get(option) and family.name not in coordinator.costs
-    ]
+    # With a gas diary our gas statistic comes from there. Never two writers.
+    taken_over = [kind.family for kind in COST_KINDS if kind.import_option and kind.name in coordinator.costs]
+    families = [family for option, family in imports if entry.options.get(option) and family not in taken_over]
     if families:
         _async_start_statistics_import(hass, entry, coordinator, families)
     try:

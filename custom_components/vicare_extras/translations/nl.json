@@ -150,6 +150,49 @@
         "no_current_data": "Er zijn geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
         "reconfigure_successful": "Het tarief is gewijzigd."
       }
+    },
+    "electricity_tariff": {
+      "entry_type": "Stroomtarief",
+      "initiate_flow": {
+        "user": "Stroomtarief toevoegen",
+        "reconfigure": "Stroomtarief wijzigen"
+      },
+      "step": {
+        "user": {
+          "title": "Stroomtarief toevoegen",
+          "description": "Een tarief geldt vanaf zijn datum totdat het volgende begint. Voer ook oudere in, dan gaan de kosten even ver terug als de hoeveelheden. Er is één prijs voor de hele dag.",
+          "data": {
+            "valid_from": "Geldig vanaf",
+            "price": "Prijs per kWh"
+          },
+          "data_description": {
+            "valid_from": "Eerste dag van het tarief.",
+            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,30, niet 30 cent."
+          }
+        },
+        "reconfigure": {
+          "title": "Stroomtarief wijzigen",
+          "description": "De kosten vanaf de datum van dit tarief worden opnieuw berekend. De hoeveelheden blijven zoals ze zijn.",
+          "data": {
+            "valid_from": "Geldig vanaf",
+            "price": "Prijs per kWh"
+          },
+          "data_description": {
+            "valid_from": "Eerste dag van het tarief.",
+            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,30, niet 30 cent."
+          }
+        }
+      },
+      "error": {
+        "date_exists": "Er is al een tarief vanaf deze datum."
+      },
+      "abort": {
+        "already_configured": "Er is al een tarief vanaf deze datum.",
+        "entry_not_loaded": "ViCare Extras is niet actief. Probeer het opnieuw zodra het actief is.",
+        "no_electricity_device": "Geen enkel ViCare-apparaat meldt hoeveel stroom het verbruikt. Oudere warmtepompen doen dat niet.",
+        "no_current_data": "Er zijn geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
+        "reconfigure_successful": "Het tarief is gewijzigd."
+      }
     }
   },
   "issues": {
@@ -193,6 +236,9 @@
     },
     "gas_diary_unreadable": {
       "message": "Het opgeslagen gasdagboek kan niet worden gelezen."
+    },
+    "electricity_diary_unreadable": {
+      "message": "Het opgeslagen stroomdagboek kan niet worden gelezen."
     },
     "not_loaded": {
       "message": "ViCare Extras is niet geladen."
@@ -1080,6 +1126,21 @@
       },
       "gas_cost_current_year": {
         "name": "Gaskosten dit jaar"
+      },
+      "electricity_cost_previous_day": {
+        "name": "Stroomkosten vorige dag"
+      },
+      "electricity_cost_previous_month": {
+        "name": "Stroomkosten vorige maand"
+      },
+      "electricity_cost_previous_year": {
+        "name": "Stroomkosten vorig jaar"
+      },
+      "electricity_cost_current_month": {
+        "name": "Stroomkosten deze maand"
+      },
+      "electricity_cost_current_year": {
+        "name": "Stroomkosten dit jaar"
       },
       "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"

@@ -188,7 +188,7 @@ def _cannot_have_shifted(values: list[Any]) -> bool:
     return len(values) > 1 and _number(values[0]) and _number(values[1]) and values[0] > values[1]
 
 
-def _cools(features: dict[str, dict[str, Any]]) -> bool:
+def cools(features: dict[str, dict[str, Any]]) -> bool:
     """Whether the summary reports any cooling electricity."""
     f = features.get(f"{POWER_PREFIX}summary.cooling")
     if not f or not f.get("isEnabled", True):
@@ -205,7 +205,7 @@ def _has_unlisted_part(features: dict[str, dict[str, Any]], family: Family) -> b
         return any(
             name.startswith(FUEL_CELL_PREFIX) and f.get("isEnabled", True) for name, f in features.items()
         )
-    return _cools(features)
+    return cools(features)
 
 
 def adds_up(

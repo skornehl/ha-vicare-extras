@@ -229,7 +229,7 @@ class CostTracker:
         self._stopped = False
         # Whether our daily statistic is written too, and its parts: name as in
         # statistics_import.py, circuit. The parts are also keys of Device.kept.
-        self._writes_daily = bool(entry.options.get(kind.import_option))
+        self._writes_daily = kind.import_option is not None and bool(entry.options.get(kind.import_option))
         self._daily_parts = {
             f"{kind.name}_{circuit}": (f"{kind.name} {label}", circuit) for circuit, label in CIRCUITS
         }
@@ -589,9 +589,11 @@ class CostTracker:
         for identifier, device in self.diary.devices.items():
             months, step = device.closed_months(), self.kind.steps[device.unit]
             self._quantities[identifier] = {
-                name: daily_quantities(days, months[name], step, today, running, imported)
+                name: daily_quantities(days, months[name], step, today, running, imported, self.kind.careful)
                 for name, (days, _, _, running, imported) in basis[identifier].items()
             }
+            if self.kind.careful:
+                device.mark_contradictions(self._quantities[identifier])
         used = {key: used_range(circuits.values(), seen[key]) for key, circuits in self._quantities.items()}
         self._billable = None
         self._work_out_factors()
@@ -812,7 +814,13 @@ class CostTracker:
     ) -> None:
         circuit = device.circuit(name)
         if source == OWN:
-            for start, (state, _) in rows.items():
+            before = None
+            for start, (state, total) in sorted(rows.items()):
+                if self.kind.careful and before is not None:
+                    # 1.4.0 could store wrong days, and the README says to repair them with
+                    # "Adjust sum". That changes the sum only, not the value of the day.
+                    state = max(total - before, 0.0)
+                before = total
                 if (day := stored_day(start)) < today:
                     circuit.set_day(day, Measured(round(state, 4), OWN))
             return
