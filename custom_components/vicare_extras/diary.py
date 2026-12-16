@@ -292,6 +292,9 @@ class Device:
     removed: dict[str, set[str]] = field(default_factory=dict)
     # The device changed its unit; already reported. In memory only.
     other_unit: bool = False
+    # Circuits it reports right now, even if nothing could be read yet: only
+    # for CostKind.careful, they are missing then. In memory only.
+    reported: set[str] = field(default_factory=set, compare=False)
 
     def circuit(self, name: str) -> Circuit:
         return self.circuits.setdefault(name, Circuit())
@@ -514,6 +517,10 @@ class Diary:
         if (device.model, device.uses_total, device.last_seen) != (snapshot.model, uses_total, today):
             device.model, device.uses_total, device.last_seen = snapshot.model, uses_total, today
             changed = True
+        if self.kind.careful:
+            device.reported = {
+                name for name in (HEATING, HOT_WATER) if self.kind.reports(snapshot.features, name)
+            }
         for name in (HEATING, HOT_WATER, TOTAL):
             changed |= device.circuit(name).read(
                 snapshot.features, self.kind.family.prefix, name, snapshot.array_status, today, self.kind.careful

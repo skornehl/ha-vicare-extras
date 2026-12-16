@@ -188,6 +188,23 @@ async def test_running_value_that_stands_still(setup) -> None:
     assert setup.state("electricity_cost_current_month").attributes["estimated_days"] == 3
 
 
+async def test_hot_water_that_was_not_updated_yet(setup) -> None:
+    """Its list is still from before the first poll, so it is not read: it is missing, not 0."""
+    old = dt_util.as_utc(local(TODAY - timedelta(days=2), 9)).isoformat()
+    power = setup.features
+
+    def late(now: datetime) -> list[dict[str, Any]]:
+        return [{**f, "timestamp": old} if f["feature"].endswith("dhw") else f for f in power(now)]
+
+    with patch.object(setup, "features", late):
+        await setup.start(tariff("2024-01-01", 0.2))
+    day, month, year = (setup.state(f"electricity_cost_previous_{key}").attributes for key in ("day", "month", "year"))
+    assert (day["energy_kwh"], day["missing_days"], month["missing_days"], year["missing_days"]) == (14.0, 1, 30, 366)
+    await setup.poll(local(TODAY, 14))
+    day, month, year = (setup.state(f"electricity_cost_previous_{key}").attributes for key in ("day", "month", "year"))
+    assert (day["energy_kwh"], day["missing_days"], month["missing_days"], year["missing_days"]) == (17.0, 0, 0, 0)
+
+
 def _core(setup: HeatPump, first: date, last: date, share: float = 1.0) -> None:
     for circuit, key in enumerate((
         "energy_summary_consumption_heating_currentday", "energy_dhw_summary_consumption_heating_currentday",

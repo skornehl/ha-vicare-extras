@@ -438,8 +438,9 @@ def daily_use(
     `entered_only` names the circuits the device itself knows nothing of: they
     count where the user entered months, and are not missing anywhere else.
     A circuit the device reports, but not for a single day (only a year value,
-    for example), is missing on every day if `strict`: for a bill. The costs
-    go without it, they would otherwise never be complete.
+    for example), is missing on every day if `strict`: for a bill, and for
+    electricity. The costs of gas go without it, they would otherwise never be
+    complete.
     """
     parts = [
         part
@@ -528,11 +529,12 @@ def daily_costs(
     tariffs: list[Tariff],
     others: Iterable[Range] = (),
     entered_only: Collection[str] = (),
+    strict: bool = False,
 ) -> dict[date, DayCost]:
     """Cost of every day that has a tariff and any value, see daily_use."""
     others = list(others)
     out: dict[date, DayCost] = {}
-    for day, use in daily_use(heating, hot_water, total, entered_only).items():
+    for day, use in daily_use(heating, hot_water, total, entered_only, strict).items():
         tariff = tariff_on(tariffs, day)
         factor = 1.0 if unit == KWH else tariff.factor if tariff else None
         if tariff is None or factor is None:

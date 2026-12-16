@@ -54,6 +54,12 @@ class CostKind:
     def name(self) -> str:
         return self.family.name
 
+    def reports(self, features: Features, circuit: str) -> bool:
+        """Whether the device has a list or a summary of a circuit."""
+        return any(
+            enabled(features, f"{self.family.prefix}{kind}{circuit}") is not None for kind in ("", "summary.")
+        )
+
     def unit(self, features: Features) -> str | None:
         """Unit the device reports it in, None without any data."""
         for circuit in (HEATING, HOT_WATER, TOTAL):
@@ -70,9 +76,7 @@ class CostKind:
 
 def _gas_needs_total(features: Features, _before: bool) -> bool:
     """A fuel cell burns some too."""
-    return has_enabled(dict(features), FUEL_CELL_PREFIX) or not any(
-        enabled(features, f"{GAS.prefix}{kind}{HEATING}") for kind in ("", "summary.")
-    )
+    return has_enabled(dict(features), FUEL_CELL_PREFIX) or not GAS_COSTS.reports(features, HEATING)
 
 
 GAS_COSTS = CostKind(
@@ -110,10 +114,7 @@ def _electricity_needs_total(features: Features, before: bool) -> bool:
         before
         or cools(dict(features))
         or any(any(isinstance(v, (int, float)) and v > 0 for v in values) for values in listed if isinstance(values, list))
-        or not all(
-            any(enabled(features, f"{ELECTRICITY.prefix}{kind}{circuit}") for kind in ("", "summary."))
-            for circuit in (HEATING, HOT_WATER)
-        )
+        or not all(ELECTRICITY_COSTS.reports(features, circuit) for circuit in (HEATING, HOT_WATER))
     )
 
 

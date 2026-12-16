@@ -658,7 +658,7 @@ class CostTracker:
         total = quantities.get(TOTAL, {}) if device.uses_total else None
         # What the device itself reports; the user may have entered more.
         own = {name for name, circuit in device.circuits.items() if circuit.own}
-        entered_only = {HEATING, HOT_WATER} - own
+        entered_only = {HEATING, HOT_WATER} - own - device.reported
         costs = daily_costs(
             heating,
             hot_water,
@@ -667,10 +667,11 @@ class CostTracker:
             self.current_tariffs,
             others,
             entered_only,
+            strict=self.kind.careful,
         )
         periods = summarize(costs, self.today)
         counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}
-        needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else set())
+        needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else device.reported)
         years = {name: device.circuit(name).years for name in needed}
         fill_years(periods, counted, years, device.unit, self.current_tariffs, self.today, others)
         self.periods[identifier] = periods
