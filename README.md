@@ -1,6 +1,6 @@
 # ViCare Extras
 
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5?style=for-the-badge&logo=homeassistantcommunitystore&logoColor=white)](https://hacs.xyz/docs/faq/custom_repositories/)
+[![Marketplace: custom repository](https://img.shields.io/badge/Marketplace-Custom-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
 [![Release](https://img.shields.io/github/v/release/skornehl/ha-vicare-extras?style=for-the-badge&color=6366F1)](https://github.com/skornehl/ha-vicare-extras/releases)
 [![Home Assistant 2026.1+](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
 [![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-vicare-extras/validate.yml?branch=main&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-vicare-extras/actions/workflows/validate.yml)
@@ -900,16 +900,21 @@ Translations for more languages are welcome: `custom_components/vicare_extras/tr
 
 ## Installation
 
-ViCare Extras is not in the HACS default list and will not get there while it
-reads the core integration's internals
+ViCare Extras is not in the catalog of the Marketplace and will not get there
+while it reads the core integration's internals
 ([hacs/default#14913](https://github.com/hacs/default/pull/14913)). Add it as a
 custom repository instead:
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=skornehl&repository=ha-vicare-extras&category=integration)
+[![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=skornehl&repository=ha-vicare-extras&category=integration)
 
-1. HACS -> three dots -> Custom repositories ->
-   `https://github.com/skornehl/ha-vicare-extras`, type Integration
-2. Install **ViCare Extras**, restart Home Assistant
+1. Add the repository and install **ViCare Extras**:
+   - **Home Assistant 2026.11 and later (Marketplace):** Settings ->
+     Marketplace -> Add from link, enter `skornehl/ha-vicare-extras`, select
+     Add, then open the repository and select Install. Repositories added from
+     a link need a GitHub connection, also for finding updates.
+   - **Before 2026.11 (HACS):** HACS -> three dots -> Custom repositories ->
+     `https://github.com/skornehl/ha-vicare-extras`, type Integration, install
+2. Restart Home Assistant if it asks for it (always with HACS)
 3. Settings -> Devices & services -> Add integration -> **ViCare Extras**
 4. Optionally enter the calorific value of your gas (*Brennwert*, kWh/m³,
    from your gas bill) to get gas energy in kWh. You can add it later in the
@@ -936,7 +941,7 @@ Gas prices are not an option but entries of their own, see
 1. Settings -> Devices & services -> ViCare Extras -> three dots -> Delete.
    This removes its entities from the ViCare devices; the core integration
    and its devices stay.
-2. Remove the integration in HACS and restart Home Assistant.
+2. Uninstall it in the Marketplace (or in HACS) and restart Home Assistant.
 
 ## Troubleshooting
 
@@ -980,7 +985,7 @@ The integration reads internals of the core integration
 (`entry.runtime_data.devices`, PyViCare's `service._cache`). If a Home
 Assistant update changes them, ViCare Extras raises a repair issue and goes
 unavailable; the core integration keeps working.
-This is also why it is not in the HACS default list. The values that fit
+This is also why it is not in the catalog of the Marketplace. The values that fit
 the core integration move there step by step instead (see
 [Values that moved into the core integration](#values-that-moved-into-the-core-integration)).
 
