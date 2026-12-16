@@ -1,7 +1,7 @@
-"""What the gas cost: tariffs per period applied to the gas of each day.
+"""What energy cost: tariffs per period applied to the quantity of each day.
 
 Pure calculation, no Home Assistant. The quantities come from the diary
-(gas_diary.py); everything here is worked out again from them every time, so
+(diary.py); everything here is worked out again from them every time, so
 a changed price never touches a quantity.
 
 How the days and the month value of one circuit go together:
@@ -11,7 +11,7 @@ How the days and the month value of one circuit go together:
 - All days are there: the days measured by the core sensors are scaled to the
   month. They are often a little low, because the last reading before midnight
   is missing. Only a difference of more than 5 % and more than one step of the
-  API per day (0.1 m³ or 1 kWh) counts as a real one and marks them as
+  API per day (see cost_kinds.py) counts as a real one and marks them as
   estimated. Days from Viessmann's own day list are never scaled.
 - No month value: the measured days count, the others stay empty.
 
@@ -48,9 +48,12 @@ FACTOR_MIN, FACTOR_MAX = 5, 15
 M3 = "m³"
 KWH = "kWh"
 
-# Sources of a day's gas, the best one first.
+# Circuits of a device. Costs use `total` only where it is more than the others.
+HEATING, HOT_WATER, TOTAL = "heating", "dhw", "total"
+
+# Sources of a day's value, the best one first.
 LIST = "list"  # Viessmann's day list
-OWN = "own"  # our own gas statistic (statistics_import.py), the same values but older
+OWN = "own"  # our own daily statistic (statistics_import.py), the same values but older
 CORE_LIST = "core_list"  # "today" sensor of the core integration, from the day list
 CORE_SUMMARY = "core_summary"  # ... and from the summary
 RUNNING = "running"  # last value seen on the day itself
@@ -58,8 +61,6 @@ SOURCES = (LIST, OWN, CORE_LIST, CORE_SUMMARY, RUNNING)
 _RANK = {source: rank for rank, source in enumerate(SOURCES)}
 _VIESSMANN = frozenset({LIST, OWN})
 
-# Smallest step of the API per unit.
-STEP = {M3: 0.1, KWH: 1.0}
 REAL_DEVIATION = 0.05
 
 # Periods in the `history` of a sensor, the newest ones.
@@ -145,7 +146,7 @@ def tariff_on(tariffs: list[Tariff], day: date) -> Tariff | None:
 
 @dataclass(frozen=True, slots=True)
 class Measured:
-    """Gas of one day as one source saw it."""
+    """Quantity of one day as one source saw it."""
 
     value: float
     source: str
@@ -164,7 +165,7 @@ class Measured:
 
 @dataclass(frozen=True, slots=True)
 class Quantity:
-    """Gas of one day that counts."""
+    """Quantity of one day that counts."""
 
     value: float
     estimated: bool = False
@@ -173,7 +174,7 @@ class Quantity:
 def _spread(days: list[date], measured: Mapping[date, Measured], rest: float) -> dict[date, Quantity]:
     """Spread `rest` evenly, but no day gets less than it has measured already.
 
-    If there is nothing left, a day without gas is not an estimate.
+    If there is nothing left, a day without any is not an estimate.
     """
     nothing = abs(rest) < 1e-6
     floor = {day: measured[day].value if day in measured else 0.0 for day in days}
@@ -199,14 +200,17 @@ class Source(Enum):
 
 
 def was_reset(month: float | None, measured: Iterable[Measured]) -> bool:
-    """Whether Viessmann's month is not a value: 0, although there was gas."""
+    """Whether Viessmann's month is not a value: 0, although the days have some."""
     return month == 0 and any(m.complete and m.value > 0 for m in measured)
 
 
-def really_differs(month: float, total: float, days: int, unit: str) -> bool:
-    """Whether a month and the sum of its days differ by more than the API's rounding."""
+def really_differs(month: float, total: float, days: int, step: float) -> bool:
+    """Whether a month and the sum of its days differ by more than the API's rounding.
+
+    `step` is the smallest step of the API in the unit of the device.
+    """
     difference = abs(month - total)
-    return difference > REAL_DEVIATION * month and difference > STEP[unit] * days + 1e-9
+    return difference > REAL_DEVIATION * month and difference > step * days + 1e-9
 
 
 def merge_month(
@@ -214,10 +218,10 @@ def merge_month(
     first: date,
     last: date,
     month: float | None,
-    unit: str,
+    step: float,
     source: Source = Source.VIESSMANN,
 ) -> dict[date, Quantity]:
-    """Gas of each day from `first` to `last`, see the module doc.
+    """Quantity of each day from `first` to `last`, see the module doc.
 
     `last` is the last day of the month, or today in the running month.
     """
@@ -236,7 +240,7 @@ def merge_month(
     core = {day: value for day, value in full.items() if measured[day].source not in _VIESSMANN}
     if source is Source.RUNNING or month == 0 or not core or abs(month - total) < 1e-6:
         return out
-    real = really_differs(month, total, len(days), unit)
+    real = really_differs(month, total, len(days), step)
     if real and source is Source.IMPORTED:
         return out
     core_total = sum(core.values())
@@ -259,14 +263,14 @@ def month_days(label: str) -> tuple[date, date]:
 def daily_quantities(
     measured: Mapping[date, Measured],
     months: Mapping[str, float],
-    unit: str,
+    step: float,
     today: date,
     running_months: Mapping[str, tuple[float, date]] | None = None,
     imported: Mapping[str, float] | None = None,
 ) -> dict[date, Quantity]:
-    """Gas of every known day up to today, one circuit.
+    """Quantity of every known day up to today, one circuit.
 
-    `measured` includes today's gas so far, if known. `running_months` has the
+    `measured` includes today's so far, if known. `running_months` has the
     last value Viessmann had for a month while it was running, and the day it
     was seen: it says nothing about the days after. It is still used after the
     month until the closed value is there.
@@ -287,15 +291,15 @@ def daily_quantities(
             # Without a value for today it is not missing, the day just started.
             last = today if today in days else today - timedelta(days=1)
         if label in months and not (label in imported and was_reset(months[label], days.values())):
-            out |= merge_month(days, first, last, months[label], unit)
+            out |= merge_month(days, first, last, months[label], step)
             continue
         if label in imported:
-            out |= merge_month(days, first, last, imported[label], unit, Source.IMPORTED)
+            out |= merge_month(days, first, last, imported[label], step, Source.IMPORTED)
             continue
         running = running_months.get(label)
         until = min(running[1], last) if running else last
-        out |= merge_month(days, first, until, running[0] if running else None, unit, Source.RUNNING)
-        out |= merge_month(days, until + timedelta(days=1), last, None, unit)
+        out |= merge_month(days, first, until, running[0] if running else None, step, Source.RUNNING)
+        out |= merge_month(days, until + timedelta(days=1), last, None, step)
     return dict(sorted(out.items()))
 
 
@@ -306,7 +310,7 @@ NOT_NEEDED = "not_needed"
 
 
 def check_month(
-    measured: Mapping[date, Measured], label: str, value: float, viessmann: float | None, unit: str
+    measured: Mapping[date, Measured], label: str, value: float, viessmann: float | None, step: float
 ) -> dict[str, Any]:
     """How an entered month is used, and how far it is off from what is known.
 
@@ -323,10 +327,10 @@ def check_month(
     if was_reset(viessmann, here):
         viessmann = None
     if viessmann is not None:
-        known, differs = viessmann, really_differs(viessmann, value, length, unit)
+        known, differs = viessmann, really_differs(viessmann, value, length, step)
     elif len(days) == length or total > value:
         # The same comparison as in merge_month.
-        known, differs = total, really_differs(value, total, length, unit)
+        known, differs = total, really_differs(value, total, length, step)
     else:
         known, differs = None, False
     return {
@@ -352,13 +356,13 @@ type Range = tuple[date, date]
 
 @dataclass(frozen=True, slots=True)
 class DayCost:
-    """Gas and cost of one day of one device."""
+    """Quantity and cost of one day of one device."""
 
     quantity: float  # in the unit of the device
     kwh: float
     heating: float
     hot_water: float
-    energy: float  # all gas; more than heating + hot water with a fuel cell
+    energy: float  # all of it; more than heating + hot water where `total` counts
     standing: float
     estimated: bool = False
     incomplete: bool = False  # a circuit has no value on this day
@@ -369,9 +373,9 @@ class DayCost:
 
 
 def used_range(circuits: Iterable[Mapping[date, Quantity]], last_seen: date | None = None) -> Range | None:
-    """First day a device burned gas, and the last one it was there.
+    """First day a device used any, and the last one it was there.
 
-    Not the last one it burned gas: a boiler that only heats is off in summer,
+    Not the last one it used any: a boiler that only heats is off in summer,
     but not gone.
     """
     days = [day for quantities in circuits for day, q in quantities.items() if q.value > 0]
@@ -381,7 +385,7 @@ def used_range(circuits: Iterable[Mapping[date, Quantity]], last_seen: date | No
 def standing_charge(tariff: Tariff, day: date, others: Iterable[Range]) -> float:
     """Standing charge of one day.
 
-    It belongs to the meter, not to a device: left out on days another gas
+    It belongs to the meter, not to a device: left out on days another
     device was in use too (`others`: their first and last day).
     """
     if any(first <= day <= last for first, last in others):
@@ -390,24 +394,24 @@ def standing_charge(tariff: Tariff, day: date, others: Iterable[Range]) -> float
 
 
 @dataclass(frozen=True, slots=True)
-class DayGas:
-    """All gas of one device on one day, as the costs count it."""
+class DayUse:
+    """All that one device used on one day, as the costs count it."""
 
     quantity: float
     estimated: bool
     incomplete: bool  # a circuit has no value on this day
 
 
-def daily_gas(
+def daily_use(
     heating: Mapping[date, Quantity],
     hot_water: Mapping[date, Quantity],
     total: Mapping[date, Quantity] | None,
     entered_only: Collection[str] = (),
     strict: bool = False,
-) -> dict[date, DayGas]:
-    """Gas of every day with any value.
+) -> dict[date, DayUse]:
+    """Quantity of every day with any value.
 
-    `total` is given for devices that burn more than heating + hot water.
+    `total` is given for devices that use more than heating + hot water.
     `entered_only` names the circuits the device itself knows nothing of: they
     count where the user entered months, and are not missing anywhere else.
     A circuit the device reports, but not for a single day (only a year value,
@@ -419,7 +423,7 @@ def daily_gas(
         for name, part in (("heating", heating), ("dhw", hot_water))
         if (part or strict) and name not in entered_only
     ]
-    out: dict[date, DayGas] = {}
+    out: dict[date, DayUse] = {}
     for day in sorted(heating.keys() | hot_water.keys() | (total or {}).keys()):
         known = [part[day] for part in (heating, hot_water) if day in part]
         incomplete = any(day not in part for part in parts)
@@ -428,7 +432,7 @@ def daily_gas(
             if day in total:
                 known.append(total[day])
         quantity = total[day].value if total and day in total else sum(q.value for q in known)
-        out[day] = DayGas(quantity, any(q.estimated for q in known), incomplete)
+        out[day] = DayUse(quantity, any(q.estimated for q in known), incomplete)
     return out
 
 
@@ -462,7 +466,7 @@ class BillCheck:
         return factor if factor is not None and FACTOR_MIN <= factor <= FACTOR_MAX else None
 
 
-def check_bill(bill: Bill, devices: Iterable[tuple[Mapping[date, DayGas], Range | None, str]]) -> BillCheck:
+def check_bill(bill: Bill, devices: Iterable[tuple[Mapping[date, DayUse], Range | None, str]]) -> BillCheck:
     """Add up the gas of a billing period; `devices` holds (gas, days in use, unit).
 
     It is the gas the costs are worked out from, so with this factor their kWh
@@ -474,7 +478,7 @@ def check_bill(bill: Bill, devices: Iterable[tuple[Mapping[date, DayGas], Range 
     check = BillCheck(bill)
     for i in range(check.days):
         day = bill.first + timedelta(days=i)
-        values: list[DayGas] = []
+        values: list[DayUse] = []
         complete = True
         for gas, used, unit in devices:
             value = gas.get(day)
@@ -502,31 +506,31 @@ def daily_costs(
     others: Iterable[Range] = (),
     entered_only: Collection[str] = (),
 ) -> dict[date, DayCost]:
-    """Cost of every day that has a tariff and any gas value, see daily_gas."""
+    """Cost of every day that has a tariff and any value, see daily_use."""
     others = list(others)
     out: dict[date, DayCost] = {}
-    for day, gas in daily_gas(heating, hot_water, total, entered_only).items():
+    for day, use in daily_use(heating, hot_water, total, entered_only).items():
         tariff = tariff_on(tariffs, day)
         factor = 1.0 if unit == KWH else tariff.factor if tariff else None
         if tariff is None or factor is None:
             continue
         per_unit = factor * tariff.price
         out[day] = DayCost(
-            quantity=gas.quantity,
-            kwh=gas.quantity * factor,
+            quantity=use.quantity,
+            kwh=use.quantity * factor,
             heating=heating[day].value * per_unit if day in heating else 0.0,
             hot_water=hot_water[day].value * per_unit if day in hot_water else 0.0,
-            energy=gas.quantity * per_unit,
+            energy=use.quantity * per_unit,
             standing=standing_charge(tariff, day, others),
-            estimated=gas.estimated,
-            incomplete=gas.incomplete,
+            estimated=use.estimated,
+            incomplete=use.incomplete,
         )
     return out
 
 
 @dataclass(slots=True)
 class Period:
-    """Gas and cost of one day, month or year."""
+    """Quantity and cost of one day, month or year."""
 
     quantity: float = 0.0
     kwh: float = 0.0
@@ -611,7 +615,7 @@ def fill_years(
     circuit. A year value below the days known counts as much as the days, and
     so does a circuit that is not in `years`.
     Only with one tariff for the whole year: the rest cannot be split between two prices. It is not written
-    to the daily statistics, nobody knows on which days the gas was used.
+    to the daily statistics, nobody knows on which days it was used.
     """
     others = list(others)
     for label in sorted({year for values in years.values() for year in values}):
@@ -631,7 +635,7 @@ def fill_years(
             for circuit, days in quantities.items()
         }
         used |= {circuit: max(value, used.get(circuit, 0.0)) for circuit, value in values.items()}
-        # A fuel cell burns gas that is neither heating nor hot water.
+        # Where `total` counts, some of it is neither heating nor hot water.
         parts = used.get("heating", 0.0) + used.get("dhw", 0.0)
         quantity = max(used.get("total", 0.0), parts)
         per_unit = factor * tariff.price

@@ -1,16 +1,17 @@
-"""Keeps the gas diary and turns it into cost sensors and cost statistics.
+"""Keeps a diary and turns it into cost sensors and cost statistics.
 
-Only started with a gas tariff, or when a diary exists from an earlier one.
+There is one tracker for each kind of energy (cost_kinds.py; <kind> below).
+It is only started with a tariff, or when a diary exists from an earlier one.
 
 Every pass: take the new values from the snapshot, once a day read the days
-the recorder knows (our own gas statistic, the "today" sensors of the core
+the recorder knows (our own daily statistic, the "today" sensors of the core
 integration), work out all costs again, and write what differs into three
-external statistics per device, `vicare_extras:<device>_gas_cost_<part>`.
+external statistics per device, `vicare_extras:<device>_<kind>_cost_<part>`.
 
-With the gas import switched on it also writes our gas statistic
-(`vicare_extras:<device>_gas_<circuit>`) from the diary, today included, with
-entered months and whatever else the lists have lost. statistics_import.py
-then leaves gas out, so there is never a second writer.
+With the import of this kind switched on it also writes our daily statistic
+(`vicare_extras:<device>_<kind>_<circuit>`) from the diary, today included,
+with entered months and whatever else the lists have lost. statistics_import.py
+then leaves this kind out, so there is never a second writer.
 
 Nothing else is ever written or cleared: the statistics of other integrations
 are only read.
@@ -25,7 +26,7 @@ Losing nothing when Home Assistant stops in between:
   (a tariff was deleted or starts later). The diary is on disk before that,
   and both jobs are queued in one step. If the second one is lost, the next
   comparison finds the statistic empty and writes all of it.
-- A day our gas statistic has, but the diary does not, is taken into the diary
+- A day our daily statistic has, but the diary does not, is taken into the diary
   (Device.kept) before anything is cleared. Its rows may only disappear for
   months the user took out again (Device.removed).
 - A diary that cannot be read is left alone, and nothing is written.
@@ -61,16 +62,17 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .commands import validation_error
-from .const import CONF_IMPORT_GAS, DOMAIN, VICARE_DOMAIN
+from .const import DOMAIN, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry
-from .gas_costs import (
-    CORE_LIST,
-    CORE_SUMMARY,
+from .cost_kinds import CostKind
+from .costs import (
+    HEATING,
+    HOT_WATER,
     OWN,
-    STEP,
+    TOTAL,
     Bill,
     BillCheck,
-    DayGas,
+    DayUse,
     Measured,
     Periods,
     Quantity,
@@ -79,16 +81,15 @@ from .gas_costs import (
     check_bill,
     check_month,
     daily_costs,
-    daily_gas,
     daily_quantities,
+    daily_use,
     fill_years,
     month_label,
     summarize,
     used_range,
     year_length,
 )
-from .gas_diary import HEATING, HOT_WATER, TOTAL, Device, Diary, diary_store
-from .power_check import GAS
+from .diary import Device, Diary, diary_store
 from .statistics_import import (
     CIRCUITS,
     RETRY_SECONDS,
@@ -111,27 +112,8 @@ READ_AGAIN = timedelta(days=10)
 # Before any statistic of Home Assistant.
 BEGINNING = datetime(2000, 1, 1, tzinfo=dt_util.UTC)
 
-# "Today" sensors of the core integration by circuit, the best one first.
-CORE_SENSORS = {
-    HEATING: (
-        (CORE_LIST, "gas_consumption_heating_today"),
-        (CORE_SUMMARY, "gas_summary_consumption_heating_currentday"),
-    ),
-    HOT_WATER: (
-        (CORE_LIST, "hotwater_gas_consumption_today"),
-        (CORE_SUMMARY, "hotwater_gas_summary_consumption_heating_currentday"),
-    ),
-    TOTAL: ((CORE_LIST, "gas_consumption_total_today"),),
-}
-
-# Parts of the cost statistics, with the end of their name.
-COSTS = {
-    "heating": "gas cost heating",
-    "dhw": "gas cost hot water",
-    "total": "gas cost total incl. standing charge",
-}
-# Parts of our gas statistic, named as in statistics_import.py, and their circuit.
-GAS_PARTS = {f"gas_{circuit}": (f"gas {label}", circuit) for circuit, label in CIRCUITS}
+# Parts of the cost statistics
+COSTS = ("heating", "dhw", "total")
 
 # Steps of the API a day may have on top of what its counter showed.
 LATE_STEPS = 10
@@ -147,21 +129,15 @@ STUCK = "stuck"
 type Rows = dict[datetime, tuple[float, float]]
 
 
-def part_statistic_id(identifier: str, part: str) -> str:
-    if part in GAS_PARTS:
-        return statistic_id(identifier, GAS_PARTS[part][1], GAS)
-    return statistic_id(identifier, f"cost_{part}", GAS)
-
-
 def core_days(
     rows: Rows, source: str, step: float, today: date
 ) -> tuple[dict[date, Measured], dict[date, str]]:
-    """Gas of each closed day from the hourly rows of a "today" counter.
+    """Quantity of each closed day from the hourly rows of a "today" counter.
 
     Returns the days and the rejected ones with the reason. On one day the
     counter can neither fall below 0 nor rise by more than the highest value
-    it showed: anything else is a jump in the statistic, not gas. A little
-    more is fine, the last gas of the day before may be counted after
+    it showed: anything else is a jump in the statistic, not real. A little
+    more is fine, the last of the day before may be counted after
     midnight. A counter that keeps its value all day did not start again at
     midnight, so it stands still: it says nothing about this day, and the one
     before may have ended too early. A day is complete when the hours around
@@ -226,47 +202,60 @@ class TrackerStopped(Exception):
     """The entry was reloaded meanwhile; another tracker has the diary now."""
 
 
-class GasTracker:
-    """Diary, costs and statistics of all gas devices."""
+class CostTracker:
+    """Diary, costs and statistics of one kind of energy on all devices."""
 
     def __init__(
         self,
         hass: HomeAssistant,
         entry: ViCareExtrasConfigEntry,
+        kind: CostKind,
         tariffs: list[Tariff],
         diary: Diary | None,
         readable: bool = True,
         preview: bool = False,
     ) -> None:
         self.hass = hass
+        self.kind = kind
         self.tariffs = tariffs
         # The same with the factor of today, see _work_out_factors
         self.current_tariffs = tariffs
-        self.diary = diary or Diary()
+        self.diary = diary or Diary(kind)
         # False if there is a diary that cannot be read: nothing may run then.
         self.readable = readable
         # Only collects, to answer a check without a diary; saves nothing.
         self._preview = preview
         # After a reload another tracker has the diary: this one must not save.
         self._stopped = False
-        self._writes_gas = bool(entry.options.get(CONF_IMPORT_GAS))
+        # Whether our daily statistic is written too, and its parts: name as in
+        # statistics_import.py, circuit. The parts are also keys of Device.kept.
+        self._writes_daily = bool(entry.options.get(kind.import_option))
+        self._daily_parts = {
+            f"{kind.name}_{circuit}": (f"{kind.name} {label}", circuit) for circuit, label in CIRCUITS
+        }
+        # Parts of the cost statistics with the end of their name
+        self._cost_labels = {
+            "heating": f"{kind.name} cost heating",
+            "dhw": f"{kind.name} cost hot water",
+            "total": f"{kind.name} cost {kind.total_label}",
+        }
         # Costs by device, for the sensors
         self.periods: dict[str, Periods] = {}
         self.today = dt_util.now().date()
-        self._store = diary_store(hass, entry.entry_id)
+        self._store = diary_store(hass, entry.entry_id, kind)
         self._unsaved = False
         self._listeners: list[Callable[[], None]] = []
         # What the costs were worked out from; None: work them out in any case
         self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str]] | None = None
         self._quantities: dict[str, dict[str, dict[date, Quantity]]] = {}
         # For check_bill, from the same quantities; None: not worked out yet
-        self._billable: list[tuple[dict[date, DayGas], Range | None, str]] | None = None
+        self._billable: list[tuple[dict[date, DayUse], Range | None, str]] | None = None
         # What each day of a statistic should have, and its rows
         self._values: dict[str, dict[str, dict[date, float]]] = {}
         self._targets: dict[str, dict[str, Rows]] = {}
         # Statistics the recorder has without any row that should go
         self._tidy: set[str] = set()
-        # Gas statistics already reported as stored in another unit
+        # Daily statistics already reported as stored in another unit
         self._unit_changed: set[str] = set()
         # Devices whose costs in the recorder were compared with the diary
         self._checked: set[str] = set()
@@ -339,9 +328,11 @@ class GasTracker:
             },
             "months_with_estimated_days": sum(p.estimated for p in periods.month.values()),
             "months_with_missing_days": sum(p.missing_days > 0 for p in periods.month.values()),
-            "writes_gas_statistic": self._writes_gas,
+            f"writes_{self.kind.name}_statistic": self._writes_daily,
             "kept_cost_days": len(set().union(*(days for part, days in device.kept.items() if part in COSTS))),
-            "kept_gas_days": len(set().union(*(days for part, days in device.kept.items() if part in GAS_PARTS))),
+            f"kept_{self.kind.name}_days": len(
+                set().union(*(days for part, days in device.kept.items() if part in self._daily_parts))
+            ),
         }
 
     # --------------------------------------------------------- listeners
@@ -378,7 +369,8 @@ class GasTracker:
             # Once per failure streak, not on every poll.
             _LOGGER.log(
                 logging.DEBUG if self._failing else logging.ERROR,
-                "Could not update the gas costs",
+                "Could not update the %s costs",
+                self.kind.name,
                 exc_info=True,
             )
             self._failing = True
@@ -412,16 +404,16 @@ class GasTracker:
         for identifier, device in self.diary.devices.items():
             for part in COSTS:
                 await self._async_write(identifier, device, part)
-            if not self._writes_gas:
+            if not self._writes_daily:
                 continue
-            for part in GAS_PARTS:
+            for part in self._daily_parts:
                 await self._async_write(identifier, device, part)
-            if device.removed and self._tidy.issuperset(part_statistic_id(identifier, p) for p in GAS_PARTS):
+            if device.removed and self._tidy.issuperset(self._sid(identifier, p) for p in self._daily_parts):
                 device.removed.clear()
                 self._save_later()
 
     async def async_check_bill(self, devices: dict[str, ExtrasDevice], bill: Bill) -> BillCheck:
-        """The gas of a billing period, for the form."""
+        """The quantity of a billing period, for the form."""
         async with self._lock:
             await self._async_collect(devices)
             return self.check_bill(bill)
@@ -474,14 +466,14 @@ class GasTracker:
 
     def _check_months(self, device: Device, months: dict[str, dict[str, float]]) -> dict[str, Any]:
         """How every entered month is used, and the closed years with them."""
-        answer: dict[str, Any] = {"unit": device.unit, "writes_gas_statistic": self._writes_gas}
-        viessmann = device.closed_months(months)
+        answer: dict[str, Any] = {"unit": device.unit, f"writes_{self.kind.name}_statistic": self._writes_daily}
+        viessmann, step = device.closed_months(months), self.kind.steps[device.unit]
         checked: list[dict[str, Any]] = [
             {
                 "month": label,
                 **{
                     ANSWER_NAMES[name]: check_month(
-                        device.circuit(name).days, label, value, viessmann.get(name, {}).get(label), device.unit
+                        device.circuit(name).days, label, value, viessmann.get(name, {}).get(label), step
                     )
                     for name, value in sorted(months[label].items(), reverse=True)
                 },
@@ -505,7 +497,7 @@ class GasTracker:
                 days = daily_quantities(
                     circuit.measured(self.today),
                     viessmann.get(name, {}),
-                    device.unit,
+                    step,
                     self.today,
                     circuit.running_months,
                     circuit.imported | entered,
@@ -549,9 +541,9 @@ class GasTracker:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {}
         for identifier, device in self.diary.devices.items():
-            months = device.closed_months()
+            months, step = device.closed_months(), self.kind.steps[device.unit]
             self._quantities[identifier] = {
-                name: daily_quantities(days, months[name], device.unit, today, running, imported)
+                name: daily_quantities(days, months[name], step, today, running, imported)
                 for name, (days, _, _, running, imported) in basis[identifier].items()
             }
         used = {key: used_range(circuits.values(), seen[key]) for key, circuits in self._quantities.items()}
@@ -564,29 +556,29 @@ class GasTracker:
             listener()
 
     def check_bill(self, bill: Bill) -> BillCheck:
-        """The gas of a billing period, from the same quantities as the costs."""
+        """The quantity of a billing period, from the same quantities as the costs."""
         if self._billable is None:
             self._billable = [
-                self._billable_gas(device, self._quantities.get(identifier, {}))
+                self._billable_use(device, self._quantities.get(identifier, {}))
                 for identifier, device in self.diary.devices.items()
             ]
         return check_bill(bill, self._billable)
 
-    def _billable_gas(
+    def _billable_use(
         self, device: Device, quantities: dict[str, dict[date, Quantity]]
-    ) -> tuple[dict[date, DayGas], Range | None, str]:
-        """Gas of each day that is really known, the days the device was in use, and its unit."""
-        gas = daily_gas(
+    ) -> tuple[dict[date, DayUse], Range | None, str]:
+        """Quantity of each day that is really known, the days the device was in use, and its unit."""
+        use = daily_use(
             quantities.get(HEATING, {}),
             quantities.get(HOT_WATER, {}),
             quantities.get(TOTAL, {}) if device.uses_total else None,
             {name for name in (HEATING, HOT_WATER) if not device.circuit(name).own},
             strict=True,
         )
-        known = device.known_days(gas)
-        # A device that is gone was in use until its last gas.
+        known = device.known_days(use)
+        # A device that is gone was in use until its last day with any.
         seen = self.today if device.last_seen == self.today else None
-        return {day: gas[day] for day in known}, used_range(quantities.values(), seen), device.unit
+        return {day: use[day] for day in known}, used_range(quantities.values(), seen), device.unit
 
     def factor(self, check: BillCheck) -> float | None:
         """The factor that applies to a bill: the one worked out, or the last one it had.
@@ -640,10 +632,10 @@ class GasTracker:
             "total": {day: cost.total for day, cost in costs.items()},
         }
         self._add_kept(device, values)
-        if self._writes_gas:
-            for part, (_, name) in GAS_PARTS.items():
+        if self._writes_daily:
+            for part, (_, name) in self._daily_parts.items():
                 days = (
-                    self._total_gas(device, quantities, own)
+                    self._daily_total(device, quantities, own)
                     if name == TOTAL
                     else {day: quantity.value for day, quantity in quantities.get(name, {}).items()}
                 )
@@ -652,14 +644,14 @@ class GasTracker:
         self._targets[identifier] = {part: statistic_rows(days) for part, days in values.items()}
 
     @staticmethod
-    def _total_gas(
+    def _daily_total(
         device: Device, quantities: dict[str, dict[date, Quantity]], own: set[str]
     ) -> dict[date, float]:
-        """All gas of each day, for our gas statistic.
+        """All that was used on each day, for our daily statistic.
 
         Heating + hot water, if no circuit the device reports is missing. The
         total it reports counts instead where one of them is only an estimate
-        or missing, and always on a device with a fuel cell. There, entered
+        or missing, and always on a device where it is more. There, entered
         months have no total: they are heating + hot water again.
         """
         total = quantities.get(TOTAL, {})
@@ -750,6 +742,11 @@ class GasTracker:
             device.recorder_read = today if settled else today - timedelta(days=1)
             self._save_later()
 
+    def _sid(self, identifier: str, part: str) -> str:
+        """Statistic ID of a part of the costs or of our daily statistic."""
+        name = self._daily_parts[part][1] if part in self._daily_parts else f"cost_{part}"
+        return statistic_id(identifier, name, self.kind.family)
+
     def _sources(self, identifier: str, device: Device, own: bool) -> dict[str, tuple[str, str]]:
         """Statistic -> (circuit, source). The registry knows the core sensors by their
         unique ID, whatever their entity ID or language."""
@@ -757,22 +754,23 @@ class GasTracker:
         out: dict[str, tuple[str, str]] = {}
         for name in CIRCUIT_NAMES:
             if own:
-                out[statistic_id(identifier, name, GAS)] = (name, OWN)
-            for source, key in CORE_SENSORS[name]:
+                out[statistic_id(identifier, name, self.kind.family)] = (name, OWN)
+            for source, key in self.kind.core_sensors[name]:
                 entity = registry.async_get_entity_id("sensor", VICARE_DOMAIN, f"{identifier}-{key}")
                 if entity is not None:
                     out[entity] = (name, source)
         return out
 
-    @staticmethod
-    def _take_days(device: Device, name: str, source: str, rows: Rows, partly: bool, today: date) -> None:
+    def _take_days(
+        self, device: Device, name: str, source: str, rows: Rows, partly: bool, today: date
+    ) -> None:
         circuit = device.circuit(name)
         if source == OWN:
             for start, (state, _) in rows.items():
                 if (day := stored_day(start)) < today:
                     circuit.set_day(day, Measured(round(state, 4), OWN))
             return
-        days, rejected = core_days(rows, source, STEP[device.unit], today)
+        days, rejected = core_days(rows, source, self.kind.steps[device.unit], today)
         if partly and rows:
             # The first day read only serves as the start of the next one.
             days.pop(row_day(min(rows)), None)
@@ -790,7 +788,7 @@ class GasTracker:
         was last in use.
         """
         since = device.recorder_read
-        sids = {part_statistic_id(identifier, part): part for part in COSTS}
+        sids = {self._sid(identifier, part): part for part in COSTS}
         start = BEGINNING if since is None else hour_start(since)
         stored = await self._async_rows(start, set(sids))
         if not any(stored.values()):
@@ -813,27 +811,29 @@ class GasTracker:
         self._basis = None  # work out again, now with them
         _LOGGER.log(
             logging.WARNING if since is None else logging.INFO,
-            "The recorder has gas costs of %s day(s) the gas diary knows nothing about. They are "
+            "The recorder has %s costs of %s day(s) the %s diary knows nothing about. They are "
             "kept as they are and do not follow later tariff changes",
+            self.kind.name,
             len(unknown),
+            self.kind.name,
         )
 
     async def _async_write(self, identifier: str, device: Device, part: str) -> None:
         """Make the statistic in the recorder equal to what was worked out."""
-        sid = part_statistic_id(identifier, part)
+        sid = self._sid(identifier, part)
         target = self._targets[identifier][part]
         rows, checked = self._stored.get(sid, (None, 0.0))
         fresh = rows is not None and time_monotonic() - checked < RETRY_SECONDS
         if fresh and rows is target:
             return  # nothing changed, no database query
-        gas = part in GAS_PARTS
+        daily = part in self._daily_parts
         if rows is None or not fresh:
-            if gas and not await async_same_unit(self.hass, sid, device.unit, self._unit_changed):
+            if daily and not await async_same_unit(self.hass, sid, device.unit, self._unit_changed):
                 return
             found = (await self._async_rows(BEGINNING, {sid}))[sid]
             rows = {start: (round(state, 4), round(total, 4)) for start, (state, total) in found.items()}
             checked = time_monotonic()
-        target = self._with_unknown(identifier, device, part, rows) if gas else self._with_latest(target, rows)
+        target = self._with_unknown(identifier, device, part, rows) if daily else self._with_latest(target, rows)
         gone = rows.keys() - target.keys()
         changed = {start: row for start, row in target.items() if rows.get(start) != row}
         if gone:
@@ -845,15 +845,15 @@ class GasTracker:
             get_instance(self.hass).async_clear_statistics([sid])
             changed = target
         if changed:
-            label = GAS_PARTS[part][0] if gas else COSTS[part]
+            label = self._daily_parts[part][0] if daily else self._cost_labels[part]
             metadata = StatisticMetaData(
                 mean_type=StatisticMeanType.NONE,
                 has_sum=True,
                 name=f"{device.model} {label} (daily, Viessmann)",
                 source=DOMAIN,
                 statistic_id=sid,
-                unit_class=UNIT_CLASSES[device.unit] if gas else None,
-                unit_of_measurement=device.unit if gas else self.hass.config.currency,
+                unit_class=UNIT_CLASSES[device.unit] if daily else None,
+                unit_of_measurement=device.unit if daily else self.hass.config.currency,
             )
             statistics = [
                 StatisticData(start=start, state=state, sum=total)
@@ -870,12 +870,12 @@ class GasTracker:
         self._compared.add(sid)
 
     def _with_unknown(self, identifier: str, device: Device, part: str, rows: Rows) -> Rows:
-        """Keep the gas of stored days the diary knows nothing about, by taking it over.
+        """Keep the quantity of stored days the diary knows nothing about, by taking it over.
 
         Left out are days of months the user took out again, and a day that is
         there twice because the time zone changed.
         """
-        name = GAS_PARTS[part][1]
+        name = self._daily_parts[part][1]
         removed = device.removed.get(name, set())
         if name == TOTAL:
             removed = set().union(*device.removed.values())
@@ -895,7 +895,7 @@ class GasTracker:
     def _with_latest(self, target: Rows, rows: Rows) -> Rows:
         """Keep the newest stored days while the diary has not caught up with them.
 
-        After a restart today's gas, or yesterday's shortly after midnight, is
+        After a restart today's value, or yesterday's shortly after midnight, is
         not known until the next fetch. Their rows stay; only their sum
         follows the days before. The same goes for days after today: the
         clock of a small computer can be behind after a power cut.

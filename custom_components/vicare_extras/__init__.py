@@ -25,7 +25,6 @@ from .const import (
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
     DOMAIN,
-    SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
 )
 from .coordinator import (
@@ -44,10 +43,11 @@ from .core_overlap import (
     takeover_targets,
     unique_ids,
 )
+from .cost_kinds import COST_KINDS, CostKind
+from .cost_sensors import cost_keys
+from .costs import Tariff, read_tariff
+from .diary import async_load_diary, diary_store
 from .entity import device_specs
-from .gas_costs import Tariff, read_tariff
-from .gas_diary import async_load_diary, diary_store
-from .gas_sensors import gas_cost_keys
 from .hygiene import hygiene_keys
 from .power_check import ELECTRICITY, GAS, Family
 from .programs import program_switch_keys
@@ -103,14 +103,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     # Before the options and tariffs are read: a change during the setup must
     # not be missed.
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-    await _async_start_gas_costs(hass, entry, coordinator)
+    for kind in COST_KINDS:
+        await _async_start_costs(hass, entry, coordinator, kind)
     _async_cleanup_registries(hass, entry, coordinator)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     imports = ((CONF_IMPORT_ELECTRICITY, ELECTRICITY), (CONF_IMPORT_GAS, GAS))
-    families = [family for option, family in imports if entry.options.get(option)]
-    if coordinator.gas is not None and GAS in families:
-        # Our gas statistic then comes from the diary. Never two writers.
-        families.remove(GAS)
+    # With a diary our daily statistic comes from there. Never two writers.
+    families = [
+        family for option, family in imports if entry.options.get(option) and family.name not in coordinator.costs
+    ]
     if families:
         _async_start_statistics_import(hass, entry, coordinator, families)
     return True
@@ -137,42 +138,44 @@ def _async_start_statistics_import(
     _run()
 
 
-def gas_tariffs(entry: ViCareExtrasConfigEntry) -> list[Tariff]:
-    """The gas tariffs of the entry, the oldest one first."""
+def tariffs(entry: ViCareExtrasConfigEntry, kind: CostKind) -> list[Tariff]:
+    """The tariffs of one kind of energy, the oldest one first."""
     return sorted(
         (
             read_tariff(subentry.data)
             for subentry in entry.subentries.values()
-            if subentry.subentry_type == SUBENTRY_GAS_TARIFF
+            if subentry.subentry_type == kind.subentry_type
         ),
         key=lambda tariff: tariff.valid_from,
     )
 
 
-async def _async_start_gas_costs(
-    hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator
+async def _async_start_costs(
+    hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator, kind: CostKind
 ) -> None:
-    """Keep the gas diary and the costs up to date, once there was a tariff."""
-    tariffs = gas_tariffs(entry)
+    """Keep the diary and the costs up to date, once there was a tariff."""
+    entered = tariffs(entry, kind)
     readable = True
     try:
-        diary = await async_load_diary(hass, entry.entry_id)
+        diary = await async_load_diary(hass, entry.entry_id, kind)
     except HomeAssistantError:
-        _LOGGER.exception("The gas diary cannot be read. It is left as it is, and there are no gas costs")
+        _LOGGER.exception(
+            "The %s diary cannot be read. It is left as it is, and there are no %s costs", kind.name, kind.name
+        )
         diary, readable = None, False
-    if not tariffs and diary is None and readable:
+    if not entered and diary is None and readable:
         return
     # Imported here: it needs the recorder.
-    from .gas_tracker import GasTracker
+    from .cost_tracker import CostTracker
 
-    tracker = coordinator.gas = GasTracker(hass, entry, tariffs, diary, readable)
+    tracker = coordinator.costs[kind.name] = CostTracker(hass, entry, kind, entered, diary, readable)
     if not readable:
         # The sensors stay, without a value. Nothing is written or saved.
         return
 
     def _run() -> None:
         entry.async_create_background_task(
-            hass, tracker.async_update(coordinator.data), "vicare_extras_gas_costs"
+            hass, tracker.async_update(coordinator.data), f"vicare_extras_{kind.name}_costs"
         )
 
     entry.async_on_unload(tracker.async_stop)
@@ -186,7 +189,7 @@ def expected_unique_ids(coordinator: ViCareExtrasCoordinator, identifier: str) -
     keys = {spec.key for spec in device_specs(coordinator, device)}
     keys |= hygiene_keys(device, coordinator.overlap(identifier)[0])
     keys |= program_switch_keys(device)
-    keys |= gas_cost_keys(coordinator, device)
+    keys |= cost_keys(coordinator, device)
     keys.add("api_data_from")
     return unique_ids(identifier, keys)
 
@@ -251,4 +254,5 @@ async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
     await arrays_store(hass, entry.entry_id).async_remove()
-    await diary_store(hass, entry.entry_id).async_remove()
+    for kind in COST_KINDS:
+        await diary_store(hass, entry.entry_id, kind).async_remove()

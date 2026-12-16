@@ -42,7 +42,7 @@ def _entry():
         core_keys=frozenset({("sensor", "outside_temperature")}),
         last_update_success=True,
         overlap=lambda identifier: (frozenset(), frozenset()),
-        gas=None,
+        costs={},
     )
     return SimpleNamespace(runtime_data=coordinator, options={"calorific_value": 11.5})
 

@@ -113,7 +113,7 @@ async def test_nothing_changes_without_a_tariff(
 ) -> None:
     hass = extras_hass
     # Put back afterwards: the tests of the tracker patch the module they imported.
-    monkeypatch.delitem(sys.modules, "custom_components.vicare_extras.gas_tracker", raising=False)
+    monkeypatch.delitem(sys.modules, "custom_components.vicare_extras.cost_tracker", raising=False)
     entry = await _two_days(hass, freezer)
     result = await _snapshot(hass, entry)
     expected = json.loads(BASELINE.read_text())
@@ -123,7 +123,7 @@ async def test_nothing_changes_without_a_tariff(
     assert len(expected["statistics"]) == 6
 
     assert not [key for key in hass_storage if "gas_diary" in key]
-    assert "custom_components.vicare_extras.gas_tracker" not in sys.modules
+    assert "custom_components.vicare_extras.cost_tracker" not in sys.modules
     assert await hass.config_entries.async_unload(entry.entry_id)
     await settle(hass)
     assert not [key for key in hass_storage if "gas_diary" in key]

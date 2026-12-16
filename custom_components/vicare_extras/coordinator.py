@@ -40,10 +40,10 @@ from .const import (
     VICARE_DOMAIN,
 )
 from .core_overlap import DOCUMENTATION_URL, NO_OVERLAP, CoreKeys, Overlap, device_overlap
-from .power_check import ArrayCheck
+from .power_check import GAS, ArrayCheck
 
 if TYPE_CHECKING:
-    from .gas_tracker import GasTracker
+    from .cost_tracker import CostTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -288,12 +288,17 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
         self._arrays_unsaved = False
-        # Gas costs; None without a gas tariff, see gas_tracker.py
-        self.gas: GasTracker | None = None
+        # Costs by kind of energy ("gas"), only with a tariff, see cost_tracker.py
+        self.costs: dict[str, CostTracker] = {}
 
     async def _async_setup(self) -> None:
         """Restore the array check, so a restart does not forget a frozen array."""
         self.arrays.load(await self._arrays_store.async_load())
+
+    @property
+    def gas(self) -> CostTracker | None:
+        """The gas costs, for the actions and the bill; None without a gas tariff."""
+        return self.costs.get(GAS.name)
 
     # ------------------------------------------------------------ overlap
     def overlap(self, identifier: str) -> Overlap:

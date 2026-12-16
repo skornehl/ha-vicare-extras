@@ -6,7 +6,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from custom_components.vicare_extras.gas_costs import (
+from custom_components.vicare_extras.cost_kinds import GAS_COSTS
+from custom_components.vicare_extras.costs import (
     CORE_LIST,
     CORE_SUMMARY,
     KWH,
@@ -21,7 +22,7 @@ from custom_components.vicare_extras.gas_costs import (
     check_bill,
     check_month,
     daily_costs,
-    daily_gas,
+    daily_use,
     daily_quantities,
     fill_years,
     read_tariff,
@@ -35,6 +36,7 @@ TARIFF_A = {"valid_from": "2025-01-01", "calorific_value": 11.25, "z_number": 0.
 TARIFF_B = {"valid_from": "2025-11-16", "calorific_value": 11.5, "z_number": 0.96, "price": 0.12, "standing_charge": 182.5}
 A, B = read_tariff(TARIFF_A), read_tariff(TARIFF_B)
 TODAY = date(2026, 1, 10)
+M3_STEP, KWH_STEP = GAS_COSTS.steps[M3], GAS_COSTS.steps[KWH]
 
 
 def day(month: int, number: int, year: int = 2025) -> date:
@@ -45,9 +47,9 @@ def days(first: date, values: list[float], source: str = LIST) -> dict[date, Mea
     return {first + timedelta(days=i): Measured(v, source) for i, v in enumerate(values)}
 
 
-def month_of(measured, month_value: float | None, label: str = "2025-11", unit: str = M3):
+def month_of(measured, month_value: float | None, label: str = "2025-11", step: float = M3_STEP):
     months = {} if month_value is None else {label: month_value}
-    return daily_quantities(measured, months, unit, TODAY)
+    return daily_quantities(measured, months, step, TODAY)
 
 
 def cost(quantities, tariffs=(A, B), label: str = "2025-11"):
@@ -172,7 +174,7 @@ def test_device_in_kwh_needs_no_factor() -> None:
 
 
 def test_jump_back_after_a_gap() -> None:
-    """1-4 April are missing, the 5th was rejected (gas_tracker.core_days), then 2 m³ a day."""
+    """1-4 April are missing, the 5th was rejected (cost_tracker.core_days), then 2 m³ a day."""
     quantities = month_of(days(day(4, 6), [2.0] * 25, CORE_LIST), 58.0, "2025-04")
     assert total(quantities) == 58
     assert [round(quantities[day(4, d)].value, 6) for d in range(1, 6)] == [1.6] * 5
@@ -200,8 +202,8 @@ def test_days_of_the_core_follow_the_month(label, values, month, expected, marke
 def test_kwh_devices_have_a_wider_limit() -> None:
     """1 kWh per day, because older devices report whole kWh."""
     values = days(day(6, 1), [6.0] * 30, CORE_LIST)
-    assert estimated(month_of(values, 205.0, "2025-06", KWH)) == 0
-    assert estimated(month_of(values, 215.0, "2025-06", KWH)) == 30
+    assert estimated(month_of(values, 205.0, "2025-06", KWH_STEP)) == 0
+    assert estimated(month_of(values, 215.0, "2025-06", KWH_STEP)) == 30
 
 
 def test_days_of_viessmann_are_never_scaled() -> None:
@@ -247,52 +249,52 @@ def test_running_month() -> None:
     """The month value only fills the days before the diary; it may lag behind the days."""
     today = day(11, 10)
     measured = days(day(11, 4), [5.0] * 6) | {today: Measured(1.0, RUNNING)}
-    quantities = daily_quantities(measured, {}, M3, today, {"2025-11": (43.0, today)})
+    quantities = daily_quantities(measured, {}, M3_STEP, today, {"2025-11": (43.0, today)})
     assert [quantities[day(11, d)].value for d in (1, 2, 3)] == [4.0, 4.0, 4.0]
     assert quantities[today] == Quantity(1.0)
     assert max(quantities) == today
     # No day is missing: a month value that is behind changes nothing.
     measured |= days(day(11, 1), [4.0] * 3, CORE_LIST)
-    quantities = daily_quantities(measured, {}, M3, today, {"2025-11": (20.0, today)})
+    quantities = daily_quantities(measured, {}, M3_STEP, today, {"2025-11": (20.0, today)})
     assert (total(quantities), estimated(quantities)) == (43, 0)
     # Nothing known of today yet: today is not filled.
     del measured[today]
-    assert max(daily_quantities(measured, {}, M3, today, {"2025-11": (60.0, today)})) == day(11, 9)
+    assert max(daily_quantities(measured, {}, M3_STEP, today, {"2025-11": (60.0, today)})) == day(11, 9)
     # A day from the future (the clock was wrong) is ignored.
     measured[day(11, 12)] = Measured(5.0, LIST)
-    assert max(daily_quantities(measured, {}, M3, today)) == day(11, 9)
+    assert max(daily_quantities(measured, {}, M3_STEP, today)) == day(11, 9)
 
 
 def test_month_that_just_ended() -> None:
     """Its running value counts until the closed one is there, but scales nothing."""
     measured = days(day(11, 11), [4.0] * 20, CORE_LIST)
     december = day(12, 1)
-    quantities = daily_quantities(measured, {}, M3, december, {"2025-11": (110.0, day(11, 30))})
+    quantities = daily_quantities(measured, {}, M3_STEP, december, {"2025-11": (110.0, day(11, 30))})
     assert (total(quantities), estimated(quantities), max(quantities)) == (110, 10, day(11, 30))
     measured |= days(day(11, 1), [4.0] * 10, CORE_LIST)
-    assert total(daily_quantities(measured, {}, M3, december, {"2025-11": (60.0, day(11, 30))})) == 120
-    assert total(daily_quantities(measured, {"2025-11": 121.0}, M3, december, {"2025-11": (60.0, day(11, 30))})) == 121
+    assert total(daily_quantities(measured, {}, M3_STEP, december, {"2025-11": (60.0, day(11, 30))})) == 120
+    assert total(daily_quantities(measured, {"2025-11": 121.0}, M3_STEP, december, {"2025-11": (60.0, day(11, 30))})) == 121
 
 
 def test_running_month_says_nothing_about_later_days() -> None:
     """Last seen on the 10th with 40 m³, then offline until December."""
     measured = days(day(11, 9), [4.0] * 2)
-    quantities = daily_quantities(measured, {}, M3, day(12, 1), {"2025-11": (40.0, day(11, 10))})
+    quantities = daily_quantities(measured, {}, M3_STEP, day(12, 1), {"2025-11": (40.0, day(11, 10))})
     assert (total(quantities), estimated(quantities), max(quantities)) == (40, 8, day(11, 10))
     measured |= days(day(11, 29), [6.0] * 2)
-    quantities = daily_quantities(measured, {}, M3, day(12, 1), {"2025-11": (40.0, day(11, 10))})
+    quantities = daily_quantities(measured, {}, M3_STEP, day(12, 1), {"2025-11": (40.0, day(11, 10))})
     assert (total(quantities), len(quantities)) == (52, 12)
 
 
 def test_months_after_today_are_ignored() -> None:
-    assert daily_quantities({}, {"2025-12": 90.0}, M3, day(11, 10)) == {}
+    assert daily_quantities({}, {"2025-12": 90.0}, M3_STEP, day(11, 10)) == {}
 
 
 # --------------------------------------------------------------- entered months
 
 
 def entered(measured, value: float, label: str, months: dict[str, float] | None = None):
-    return daily_quantities(measured, months or {}, M3, TODAY, imported={label: value})
+    return daily_quantities(measured, months or {}, M3_STEP, TODAY, imported={label: value})
 
 
 def test_entered_month_with_a_tariff_change_in_a_leap_year() -> None:
@@ -333,7 +335,7 @@ def test_measured_days_win_against_an_entered_month(daily, label, value, expecte
     measured = days(first, [daily] * (30 if label.endswith("06") else 31), CORE_LIST)
     quantities = entered(measured, value, label)
     assert (total(quantities), estimated(quantities)) == (expected, 0)
-    answer = check_month(measured, label, value, None, M3)
+    answer = check_month(measured, label, value, None, M3_STEP)
     assert (answer["use"], answer["difference"], answer["differs"]) == ("not_needed", difference, differs)
 
 
@@ -341,7 +343,7 @@ def test_entered_month_is_the_second_choice() -> None:
     """Viessmann's month counts first; what it showed while the month ran counts last."""
     assert total(entered({}, 100.0, "2025-11", {"2025-11": 120.0})) == 120
     running = {"2025-11": (60.0, day(11, 15))}
-    assert total(daily_quantities({}, {}, M3, TODAY, running, {"2025-11": 100.0})) == 100
+    assert total(daily_quantities({}, {}, M3_STEP, TODAY, running, {"2025-11": 100.0})) == 100
 
 
 def test_entered_month_counts_where_the_list_was_reset() -> None:
@@ -349,7 +351,7 @@ def test_entered_month_counts_where_the_list_was_reset() -> None:
     some = days(day(11, 21), [4.0] * 10)
     quantities = entered(some, 100.0, "2025-11", {"2025-11": 0.0})
     assert (total(quantities), len(quantities), estimated(quantities)) == (100, 30, 20)
-    answer = check_month(some, "2025-11", 100.0, 0.0, M3)
+    answer = check_month(some, "2025-11", 100.0, 0.0, M3_STEP)
     assert (answer["use"], answer["viessmann"], answer["differs"]) == ("missing_days", None, False)
     # Without an entered one only the days count, and without any gas the 0 does.
     assert total(month_of(some, 0.0)) == 40
@@ -363,27 +365,27 @@ def test_incomplete_days_count_in_the_check() -> None:
         day(11, 1): Measured(30.0, CORE_LIST, complete=False),
         **days(day(11, 21), [4.0] * 10),
     }
-    answer = check_month(measured, "2025-11", 50.0, None, M3)
+    answer = check_month(measured, "2025-11", 50.0, None, M3_STEP)
     assert (answer["measured_days"], answer["measured"]) == (10, 70)
     assert (answer["use"], answer["difference"], answer["differs"]) == ("missing_days", -20, True)
-    assert check_month(measured, "2025-11", 80.0, None, M3)["difference"] is None
+    assert check_month(measured, "2025-11", 80.0, None, M3_STEP)["difference"] is None
 
 
 def test_check_of_an_entered_month() -> None:
-    assert check_month({}, "2025-11", 100.0, None, M3) == {
+    assert check_month({}, "2025-11", 100.0, None, M3_STEP) == {
         "value": 100.0, "use": "whole_month", "measured_days": 0, "measured": 0,
         "viessmann": None, "difference": None, "differs": False,
     }
     some = days(day(11, 21), [4.0] * 10)
-    answer = check_month(some, "2025-11", 100.0, None, M3)
+    answer = check_month(some, "2025-11", 100.0, None, M3_STEP)
     assert (answer["use"], answer["measured_days"], answer["measured"]) == ("missing_days", 10, 40)
     assert (answer["difference"], answer["differs"]) == (None, False)
     # Ten days already have more than the whole month.
-    answer = check_month(some, "2025-11", 30.0, None, M3)
+    answer = check_month(some, "2025-11", 30.0, None, M3_STEP)
     assert (answer["use"], answer["difference"], answer["differs"]) == ("missing_days", -10, True)
-    answer = check_month(some, "2025-11", 100.0, 120.0, M3)
+    answer = check_month(some, "2025-11", 100.0, 120.0, M3_STEP)
     assert (answer["use"], answer["difference"], answer["differs"]) == ("not_needed", -20, True)
-    assert check_month(some, "2025-11", 119.0, 120.0, M3)["differs"] is False
+    assert check_month(some, "2025-11", 119.0, 120.0, M3_STEP)["differs"] is False
 
 
 # --------------------------------------------------------------- which value counts
@@ -415,7 +417,7 @@ ALWAYS = (day(1, 1, 2000), day(1, 1, 2030))
 
 
 def _gas_of(quantities, **kw):
-    return daily_gas(quantities, {}, None, **kw)
+    return daily_use(quantities, {}, None, **kw)
 
 
 def test_factor_from_the_bill() -> None:
@@ -436,7 +438,7 @@ def test_bill_without_all_the_gas_has_no_factor() -> None:
     assert check.missing == [day(3, 1), day(3, 2), day(7, 4)]
     assert (check.factor, check.raw_factor) == (None, None)
     # A day with heating but no hot water is missing something as well.
-    gas = daily_gas(_year_2025(), {day(1, 1): Quantity(1.0)}, None)
+    gas = daily_use(_year_2025(), {day(1, 1): Quantity(1.0)}, None)
     assert len(check_bill(BILL, [(gas, ALWAYS, M3)]).missing) == 318
     assert check_bill(BILL, []).missing[0] == day(1, 1)
 
@@ -444,7 +446,7 @@ def test_bill_without_all_the_gas_has_no_factor() -> None:
 def test_estimated_days_are_good_enough_for_a_bill() -> None:
     """A billing year from 12 May to 11 May, known only from entered months."""
     months = {f"{y}-{m:02d}": 310.0 for y, m in [(2023, n) for n in range(5, 13)] + [(2024, n) for n in range(1, 6)]}
-    quantities = daily_quantities({}, {}, M3, TODAY, imported=months)
+    quantities = daily_quantities({}, {}, M3_STEP, TODAY, imported=months)
     bill = Bill(40000.0, day(5, 12, 2023), day(5, 11, 2024))
     check = check_bill(bill, [(_gas_of(quantities), ALWAYS, M3)])
     assert (check.days, check.estimated_days) == (366, 366)
@@ -505,8 +507,8 @@ def test_circuit_without_a_single_day() -> None:
 def test_fuel_cell_needs_its_total() -> None:
     """Also in entered months: heating and hot water are not all the gas of the bill."""
     heating = {day(11, 1): Quantity(3.0), day(12, 1): Quantity(3.0, True)}
-    assert [g.incomplete for g in daily_gas(heating, {}, {}).values()] == [True, True]
-    gas = daily_gas(heating, {}, {day(11, 1): Quantity(5.0)})
+    assert [g.incomplete for g in daily_use(heating, {}, {}).values()] == [True, True]
+    gas = daily_use(heating, {}, {day(11, 1): Quantity(5.0)})
     assert [(g.quantity, g.incomplete) for g in gas.values()] == [(5.0, False), (3.0, True)]
 
 
