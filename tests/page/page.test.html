@@ -483,6 +483,85 @@ async function tests() {
   check("and is no conflict", !page.text.includes("Somebody else"), page.text.slice(0, 1500));
   page.close();
 
+  // A device that counts a total: the year is its total, not heating + hot water + total
+  const totals = copy(ANSWER);
+  const counting = totals.gas.devices[0];
+  counting.total = true;
+  Object.assign(counting.years[0], { heating: 211.7, hot_water: 64.6, total: 289.1, viessmann: { heating: 203.3, hot_water: 58.9, total: 271.4 } });
+  page = await Page.open({ answer: totals, language: "de" });
+  await page.go("months");
+  check("the total, as the device counts", page.text.includes("289,1 m³") && page.text.includes("271,4"), page.text.slice(0, 800));
+  await page.press(`year:${counting.id}:${counting.years[0].year}`);
+  is("a phone can scroll the table instead of cutting it", getComputedStyle(page.root.querySelector("table").parentElement).overflowX, "auto");
+  page.close();
+  counting.total = false;
+  page = await Page.open({ answer: totals, language: "de" });
+  await page.go("months");
+  check("heating and hot water otherwise", page.text.includes("276,3 m³") && page.text.includes("262,2"), page.text.slice(0, 800));
+  page.close();
+
+  // Checked again, the box keeps its answer and its height
+  page = await Page.open();
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "6000", 500);
+  const box = () => page.root.querySelector('[data-result="bill:new"]');
+  const height = box().offsetHeight;
+  await page.type("bill:new:kwh", "6100");
+  is("while it checks: the same height, the last answer dimmed", [box().offsetHeight, box().classList.contains("stale"), box().textContent.includes("Checking")], [height, true, true]);
+  page.close();
+
+  // The calorific value of a tariff that takes the bill again is not sent
+  page = await Page.open();
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`, `tariff:${tariff.id}:conversion:calorific`);
+  await page.type(`tariff:${tariff.id}:calorific_value`, "11,2", 700);
+  await page.press(`tariff:${tariff.id}:conversion:bill`);
+  is("nothing left to save", [page.node._drafts.get(`tariff:${tariff.id}`).changes, page.at(`tariff:${tariff.id}:save`).disabled], [0, true]);
+  page.close();
+
+  // What is wrong with the end of a bill is shown at its period
+  server = new Server();
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "6000", 500);
+  server.result = { saved: false, errors: [{ setting: "to", error: "required" }] };
+  await page.press("bill:new:save");
+  server.result = null;
+  check("at the period", page.root.querySelector(".field.wrong")?.textContent.includes("This is needed") && page.at("bill:new:to").getAttribute("aria-invalid") === "true", page.text.slice(0, 1500));
+  page.close();
+
+  // ViCare Extras not running: said, with what to do
+  page = await Page.open({ answer: { ...ANSWER, loaded: false, ready: false, gas: null } });
+  check("not running", page.root.textContent.includes("not running") && page.root.textContent.includes("Devices & services"), page.root.textContent.slice(0, 600));
+  page.close();
+
+  // Words: the oldest tariff, a length in months, missing days of a bill
+  const lengths = copy(ANSWER);
+  Object.assign(lengths.gas.tariffs[0], { until: "2024-12-31" });
+  lengths.gas.tariffs[0].data.valid_from = "2023-07-01";
+  page = await Page.open({ answer: lengths });
+  await page.go("gas");
+  check("18 months stay months", page.text.includes("18 months") && !page.text.includes("2 years"), page.text.slice(0, 1500));
+  await page.press(`tariff:${lengths.gas.tariffs[0].id}`, `tariff:${lengths.gas.tariffs[0].id}:delete`);
+  check("the oldest has no tariff before it", page.text.includes("There is no tariff before it"), page.text.slice(0, 1500));
+  page.close();
+  server = new Server();
+  server.result = { error: "bill_days_missing", placeholders: { missing: "2025-06-01 – 2025-06-30" }, quantity: null, days: 365, estimated_days: 0, missing: [], factor: null, tariffs: [], split: null, refused: [] };
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "6000", 500);
+  check("missing days: to Old months", page.text.includes("under Old months") && page.text.includes("06/01/2025"), page.text.slice(0, 1500));
+  page.close();
+
   // Unsaved changes survive leaving the page, also into another version
   page = await Page.open();
   await page.go("gas");

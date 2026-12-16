@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "4";
+  const PAGE_VERSION = "5";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "months", "more"];
@@ -131,6 +131,13 @@
       // What was wrong with it, and with the form as a whole, is to be seen again.
       this.errors = this.errors.filter((error) => error.setting !== name && !WHOLE.has(error.setting));
       this.message = null;
+    }
+
+    /** Take back what was typed for a field. */
+    drop(name) {
+      this.draft.delete(name);
+      this.typed.delete(name);
+      this.errors = this.errors.filter((error) => error.setting !== name);
     }
 
     discard() {
@@ -361,7 +368,7 @@
       if (!draft.message?.bad) return;
       const forms = [...this.shadowRoot.querySelectorAll(`[data-form="${CSS.escape(draft.key)}"]`)];
       const find = (selector) => forms.map((form) => form.querySelector(selector)).find(Boolean);
-      const target = find(".wrong .control input, .wrong .control select, .wrong .control textarea, .wrong .control button, td.wrong input") || find(".message.bad, .error");
+      const target = find('.wrong .control [aria-invalid="true"]') || find(".wrong .control input, .wrong .control select, .wrong .control textarea, .wrong .control button, td.wrong input") || find(".message.bad, .error");
       if (!target) return;
       target.focus({ preventScroll: true });
       target.scrollIntoView?.({ block: "center" });
@@ -511,7 +518,9 @@
         ...(this._data.page_version === PAGE_VERSION ? [] : [this._outdated()]),
         nav,
         h("main", { id: "panel", role: "tabpanel", "aria-labelledby": `tab-${shown}` },
-          this._waiting && h("p", { class: "note", role: "status" }, this._t(this._savedHere ? "working_out" : "busy")),
+          this._waiting && this._savedHere ? h("p", { class: "note", role: "status" }, this._t("working_out"))
+            : this._data.loaded === false ? h("div", { class: "card note-card", role: "status" }, h("p", null, this._t("not_running")))
+            : this._waiting && h("p", { class: "note", role: "status" }, this._t("busy")),
           this._notice && h("div", { class: "card note-card", role: "status" }, h("p", null, this._notice.text)),
           this[`_tab_${shown}`]()),
         this._optionsBar(),
@@ -578,13 +587,13 @@
     }
 
     /** A setting with its label, what it does, and what is wrong with it. */
-    _field(draft, name, label, control, help = this._texts.help[context(draft)]?.[name]) {
+    _field(draft, name, label, control, help = this._texts.help[context(draft)]?.[name], also = []) {
       const id = `f-${draft.key}-${name}`;
-      const error = draft.errors.find((other) => other.setting === name);
+      const error = draft.errors.find((other) => other.setting === name || also.includes(other.setting));
       const shown = this._open.has(`help:${id}`);
       const first = [control].flat(Infinity).find((node) => node instanceof Element);
       if (first && !first.hasAttribute("aria-label")) first.setAttribute("aria-labelledby", id);
-      if (error) first?.setAttribute("aria-invalid", "true");
+      if (error?.setting === name) first?.setAttribute("aria-invalid", "true");
       return h("div", { class: `field${error ? " wrong" : ""}` },
         h("div", { class: "label" }, h("span", { id }, label),
           help && h("button", { class: "help", "aria-label": this._t("help", { name: label }), "aria-expanded": String(shown), "data-focus": `help:${id}`, onclick: () => this._toggle(`help:${id}`) }, "?")),
@@ -622,6 +631,7 @@
     _dateInput(draft, name) {
       return h("input", {
         type: "date", value: draft.get(name) || "", "data-focus": `${draft.key}:${name}`,
+        "aria-invalid": draft.errors.some((error) => error.setting === name) ? "true" : null,
         onchange: (event) => {
           draft.set(name, event.target.value || null);
           this._changed(draft);
@@ -659,6 +669,10 @@
     /** Something was changed: a bill is checked again while it is typed. */
     _changed(draft) {
       if (draft.kind === "bill") this._checkBillSoon(draft);
+      // Converted by the bill: a calorific value typed before is not shown, so it is not sent.
+      if (draft.kind === "tariff" && draft.get("conversion") !== "calorific") {
+        for (const name of ["calorific_value", "z_number"]) draft.drop(name);
+      }
     }
 
     /** The buttons of a form, with what is wrong and how many changes there are. */
@@ -790,9 +804,9 @@
         : bill ? this._t("factor_bill", { factor: this._number(tariff.factor, 3, 3), date: this._date(bill.to) })
         : this._converts ? this._t("factor_calorific", { factor: this._number(tariff.factor, 3, 3) }) : null;
       // The time it applies, not the days that are known of it.
-      const until = tariff.until || new Date().toISOString().slice(0, 10);
-      const months = Math.round((Date.parse(until) - Date.parse(data.valid_from)) / 86400000 / 30.44);
-      const when = tariff.until ? (months >= 12 ? this._n("years", Math.round(months / 12)) : this._n("months_n", Math.max(months, 1))) : this._t("so_far");
+      // Closed: how long it applied, in years only when they are whole (18 months stay 18 months).
+      const months = tariff.until ? Math.max(Math.round((Date.parse(tariff.until) - Date.parse(data.valid_from) + 86400000) / 86400000 / 30.44), 1) : 0;
+      const when = tariff.until ? (months % 12 === 0 ? this._n("years", months / 12) : this._n("months_n", months)) : this._t("so_far");
       const draft = this._drafts.get(key);
       return [
         h("div", { class: "row" },
@@ -824,7 +838,8 @@
           fields.push(this._field(draft, "z_number", this._label(draft, "z_number"), this._numberInput(draft, "z_number")));
         }
       }
-      const remove = draft.isNew ? null : this._ask(draft, this._t("delete_tariff_text"), this._t("delete_tariff"), () => this._deleteTariff(draft));
+      const oldest = this._data.gas.tariffs[0]?.id === draft.id;
+      const remove = draft.isNew ? null : this._ask(draft, this._t(oldest ? "delete_tariff_first_text" : "delete_tariff_text"), this._t("delete_tariff"), () => this._deleteTariff(draft));
       return h("div", { class: "sub", "data-form": draft.key }, fields,
         draft.errors.filter((error) => error.setting === "base").map((error) => h("div", { class: "error" }, this._errorText(error))),
         this._foot(draft, () => this._saveTariff(draft), { create: draft.isNew, remove }));
@@ -862,7 +877,7 @@
 
     _billForm(draft) {
       const fields = [
-        this._field(draft, "from", this._t("period"), [this._dateInput(draft, "from"), h("span", { class: "dim" }, this._t("until")), this._dateInput(draft, "to")]),
+        this._field(draft, "from", this._t("period"), [this._dateInput(draft, "from"), h("span", { class: "dim" }, this._t("until")), this._dateInput(draft, "to")], undefined, ["to"]),
         this._field(draft, "kwh", this._label(draft, "kwh"), this._numberInput(draft, "kwh", { unit: "kWh", width: 110, grouping: true })),
         h("div", { class: "field" }, h("div", { class: "label" }), h("div", { class: "control" }, this._billResult(draft))),
       ];
@@ -881,17 +896,21 @@
         draft.asked = true;
         this._checkBillSoon(draft, 0);
       }
-      if (!check || check.incomplete) return h("div", { ...result, class: "res empty" }, this._t(check?.incomplete || (!draft.changes && draft.isNew) ? "bill_enter" : "checking"));
-      if (check.error) return h("div", { ...result, class: "res bad", role: "status" }, this._errorText({ error: check.error, placeholders: check.placeholders }));
+      // Checked again: the last answer keeps its place, dimmed, so nothing jumps.
+      const shown = check ?? (draft.lastCheck && !draft.lastCheck.incomplete ? draft.lastCheck : null);
+      const busy = !check && shown ? [h("span", { class: "busy" }, this._t("checking"))] : [];
+      const state = busy.length ? { "aria-busy": "true", role: "status" } : { role: "status" };
+      if (!shown || shown.incomplete) return h("div", { ...result, class: "res empty" }, this._t(check?.incomplete || (!draft.changes && draft.isNew) ? "bill_enter" : "checking"));
+      if (shown.error) return h("div", { ...result, ...state, class: `res bad${busy.length ? " stale" : ""}` }, busy, this._errorText({ error: shown.error, placeholders: shown.placeholders }));
       const lines = [
         h("b", null, this._t("bill_factor", {
-          kwh: this._number(Number(draft.get("kwh")), 0), gas: this._number(check.quantity, 1), factor: this._number(check.factor, 3, 3),
+          kwh: this._number(Number(shown.kwh ?? draft.get("kwh")), 0), gas: this._number(shown.quantity, 1), factor: this._number(shown.factor, 3, 3),
         })),
-        h("span", null, this._t("bill_estimated", { estimated: this._number(check.estimated_days, 0), days: this._number(check.days, 0) })),
-        check.tariffs?.length ? h("span", null, this._t("bill_tariffs", { dates: check.tariffs.map((date) => this._date(date)).join(", ") })) : null,
-        check.split ? h("span", { class: "attention" }, this._t("bill_split", { date: this._date(check.split) })) : null,
+        h("span", null, this._t("bill_estimated", { estimated: this._number(shown.estimated_days, 0), days: this._number(shown.days, 0) })),
+        shown.tariffs?.length ? h("span", null, this._t("bill_tariffs", { dates: shown.tariffs.map((date) => this._date(date)).join(", ") })) : null,
+        shown.split ? h("span", { class: "attention" }, this._t("bill_split", { date: this._date(shown.split) })) : null,
       ];
-      return h("div", { ...result, class: "res", role: "status" }, lines);
+      return h("div", { ...result, ...state, class: `res${busy.length ? " stale" : ""}` }, busy, lines);
     }
 
     /** What was checked no longer holds: a later answer is not taken. */
@@ -926,7 +945,8 @@
         }
         // Only the newest, and only if nothing was typed in the meantime.
         if (draft.asks !== asked || !same(bill, { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") })) return;
-        draft.check = check;
+        draft.check = { ...check, kwh: bill.kwh };
+        draft.lastCheck = draft.check;
         this._render();
       }, delay));
     }
@@ -1114,10 +1134,13 @@
       const years = device.years.map((year) => {
         const key = `year:${device.id}:${year.year}`;
         const open = this._open.has(key);
-        const total = (year.heating ?? 0) + (year.hot_water ?? 0) + (device.total ? year.total ?? 0 : 0);
-        const viessmann = Object.values(year.viessmann).filter((value) => value !== null && value !== undefined);
+        // What the device counts: its total, or heating and hot water; never both.
+        const counted = device.total ? ["total"] : ["heating", "hot_water"];
+        const known = (values) => values.filter((value) => value !== null && value !== undefined);
+        const sums = known(counted.map((circuit) => year[circuit]));
+        const viessmann = known(counted.map((circuit) => year.viessmann[circuit]));
         const text = [
-          `${this._number(total, 1)} ${unit}`,
+          sums.length ? `${this._number(sums.reduce((a, b) => a + b, 0), 1)} ${unit}` : null,
           viessmann.length ? this._t("viessmann_year", { value: this._number(viessmann.reduce((a, b) => a + b, 0), 1) }) : null,
         ].filter(Boolean).join(" · ");
         return [
@@ -1154,7 +1177,7 @@
 
     _monthsTable(device, draft, year) {
       const circuits = ["heating", "hot_water", ...(device.total ? ["total"] : [])];
-      return h("table", null,
+      return h("div", { class: "wide" }, h("table", null,
         h("tr", null, h("th", null, this._t("month")), circuits.map((circuit) => h("th", null, this._t(circuit)))),
         year.months.map((month) => h("tr", null,
           (() => {
@@ -1178,7 +1201,7 @@
               badge,
               h("button", { class: "x", "aria-label": this._t(gone ? "keep" : "remove"), "data-focus": `${name}:remove`, onclick: () => { draft.typed.delete(name); draft.set(name, gone ? cell.entered : null); this._render(); } }, gone ? "↺" : "×"),
               error && h("div", { class: "error" }, this._errorText(error)));
-          }))));
+          })))));
     }
 
     // More
@@ -1282,19 +1305,22 @@
         .sw::before { content: ""; position: absolute; width: 18px; height: 18px; border-radius: 50%; background: #fff; top: 3px; left: 3px; transition: left .15s; }
         .sw[aria-checked="true"] { background: var(--pri); } .sw[aria-checked="true"]::before { left: 19px; }
         .res { flex-basis: 100%; min-height: 64px; background: color-mix(in srgb, var(--ok) 12%, var(--card)); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+        .res { position: relative; } .res.stale > :not(.busy) { opacity: .5; } .res .busy { position: absolute; top: 8px; inset-inline-end: 12px; font-size: 12px; }
         .res b { font-weight: 500; } .res span { color: var(--dim); } .res.empty { background: var(--card); color: var(--dim); } .res.bad { background: color-mix(in srgb, var(--warn) 18%, var(--card)); }
         .foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; flex-wrap: wrap; }
         .foot .l { margin-inline-end: auto; } .confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
         .message { flex: 1 1 200px; outline: none; } .message.bad { color: var(--bad); font-weight: 500; }
         .bar { position: sticky; bottom: var(--bottom); z-index: 3; padding: 0 16px 10px; background: var(--card); border-top: 1px solid var(--line); }
-        table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+        .wide { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
         th { font-weight: 500; color: var(--dim); font-size: 12.5px; text-align: right; padding: 8px 16px; } td { padding: 7px 16px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
         th:first-child, td:first-child { text-align: left; } td input { text-align: right; min-height: 34px; padding: 5px 9px; } td.gone s { color: var(--dim); }
         button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .seg input:focus-visible + span { outline: 2px solid var(--pri); outline-offset: 1px; }
         header :focus-visible { outline-color: currentColor; }
         @media (max-width: 640px) {
           main { padding: 12px 8px 24px; } .row { flex-wrap: wrap; } .field { grid-template-columns: 1fr; gap: 0; }
-          th, td { padding-left: 8px; padding-right: 8px; } td .badge { display: block; margin: 2px 0 0; width: max-content; } h1 { font-size: 18px; }
+          th, td { padding-left: 6px; padding-right: 6px; } td .badge { display: block; margin: 2px 0 0; width: max-content; } h1 { font-size: 18px; }
+          td input { width: 62px !important; padding: 5px 6px; } td .x { padding: 4px 4px; }
+          td .badge { font-size: 11px; padding: 1px 5px; } th { font-size: 12px; } td .badge.bad { white-space: normal; width: auto; }
         }
       `;
       return style;

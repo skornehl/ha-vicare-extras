@@ -30,6 +30,7 @@ VERSIONS = {
     "2": "61647e5544d9115e618d4a157b26c5ba068d08bd93d268a7ef38e85eb71105b6",
     "3": "2bfc2b531362a4d4c5957b2e9871770dd6a978acc19bcb06782ae01ee351e94c",
     "4": "46eb825756ab0325fedff96bd9fb5791872f8be67965c9de2bc5f2448e814474",
+    "5": "fdb6684a8d9f99d12c4d006402ca872f83e904da04e9095864b4fbfb894eab9f",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -61,6 +62,8 @@ def test_every_text_of_the_page_is_there_and_used() -> None:
     backend += (PAGE_FILE.parent.parent / "months_table.py").read_text("utf-8")
     named |= set(re.findall(r'"(table_[a-z]+)"', backend))
     named |= {f"error_{key}" for key in re.findall(r'_Wrong\([^,]+, "([a-z_]+)"', backend)}
+    tariffs = (PAGE_FILE.parent.parent / "tariffs.py").read_text("utf-8")
+    named |= {f"error_{key}" for key in re.findall(r'BillAnswer\(error="([a-z_]+)"', tariffs)}
     named |= {f"{key}_one" for key in named}
     for path in [TRANSLATIONS / "en.json", TRANSLATIONS / "de.json", TRANSLATIONS / "nl.json", TRANSLATIONS.parent / "strings.json"]:
         common = json.loads(path.read_text("utf-8"))["common"]
