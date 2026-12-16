@@ -163,6 +163,11 @@ class Source(Enum):
     RUNNING = "running"
 
 
+def was_reset(month: float | None, measured: Iterable[Measured]) -> bool:
+    """Whether Viessmann's month is not a value: 0, although there was gas."""
+    return month == 0 and any(m.complete and m.value > 0 for m in measured)
+
+
 def really_differs(month: float, total: float, days: int, unit: str) -> bool:
     """Whether a month and the sum of its days differ by more than the API's rounding."""
     difference = abs(month - total)
@@ -183,9 +188,9 @@ def merge_month(
     """
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     full = {day: measured[day].value for day in days if day in measured and measured[day].complete}
-    # A month of 0 that had gas is a list that was reset, not a value. A 0 the
-    # user entered is one, but takes nothing away from what was measured.
-    if month is None or (month == 0 and any(full.values()) and source is not Source.IMPORTED):
+    # A 0 the user entered is a value, but takes nothing away from what was measured.
+    reset = source is not Source.IMPORTED and was_reset(month, (measured[day] for day in full))
+    if month is None or reset:
         return {
             day: Quantity(measured[day].value, not measured[day].complete) for day in days if day in measured
         }
@@ -246,7 +251,7 @@ def daily_quantities(
         if label == now:
             # Without a value for today it is not missing, the day just started.
             last = today if today in days else today - timedelta(days=1)
-        if label in months:
+        if label in months and not (label in imported and was_reset(months[label], days.values())):
             out |= merge_month(days, first, last, months[label], unit)
             continue
         if label in imported:
@@ -271,13 +276,17 @@ def check_month(
     """How an entered month is used, and how far it is off from what is known.
 
     `difference` is the entered value minus Viessmann's month, or minus the
-    days if all of them were measured. If the days that were measured already
-    have more gas than the whole month, it is that (negative) difference.
+    days if all of them were measured. If what was measured, also on
+    incomplete days, is already more gas than the whole month, it is that
+    (negative) difference.
     """
     first, last = month_days(label)
     length = (last - first).days + 1
-    days = [m.value for day, m in measured.items() if first <= day <= last and m.complete]
-    total = sum(days)
+    here = [m for day, m in measured.items() if first <= day <= last]
+    days = [m for m in here if m.complete]
+    total = sum(m.value for m in here)
+    if was_reset(viessmann, here):
+        viessmann = None
     if viessmann is not None:
         known, differs = viessmann, really_differs(viessmann, value, length, unit)
     elif len(days) == length or total > value:

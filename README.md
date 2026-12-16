@@ -511,7 +511,9 @@ number per month for heating and hot water.
 A month is spread evenly over its days: week, month and year are right, the
 day view shows equal bars. A statistic cannot mark them as estimated. Entered
 months never win against measured values: with days missing they fill the rest,
-and where Viessmann has the month they are not used. The zeros in Viessmann's
+and where Viessmann has the month they are not used. Only a difference small
+enough to be rounding (see above: 5 % or 0.1 m³ per day) is evened out, by
+scaling the days of the core sensors to the month. The zeros in Viessmann's
 list from before the boiler was connected do not count as a month it has.
 
 [`vicare_extras.remove_imported_gas_months`](#vicare_extrasremove_imported_gas_months)

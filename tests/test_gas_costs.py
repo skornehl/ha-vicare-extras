@@ -341,6 +341,31 @@ def test_entered_month_is_the_second_choice() -> None:
     assert total(daily_quantities({}, {}, M3, TODAY, running, {"2025-11": 100.0})) == 100
 
 
+def test_entered_month_counts_where_the_list_was_reset() -> None:
+    """Viessmann says 0, but there was gas on some days: that is no value, the entered month is."""
+    some = days(day(11, 21), [4.0] * 10)
+    quantities = entered(some, 100.0, "2025-11", {"2025-11": 0.0})
+    assert (total(quantities), len(quantities), estimated(quantities)) == (100, 30, 20)
+    answer = check_month(some, "2025-11", 100.0, 0.0, M3)
+    assert (answer["use"], answer["viessmann"], answer["differs"]) == ("missing_days", None, False)
+    # Without an entered one only the days count, and without any gas the 0 does.
+    assert total(month_of(some, 0.0)) == 40
+    assert len(month_of(some, 0.0)) == 10
+    assert total(entered({}, 100.0, "2025-11", {"2025-11": 0.0})) == 0
+
+
+def test_incomplete_days_count_in_the_check() -> None:
+    """They measured at least that much; so the month is too low already."""
+    measured = {
+        day(11, 1): Measured(30.0, CORE_LIST, complete=False),
+        **days(day(11, 21), [4.0] * 10),
+    }
+    answer = check_month(measured, "2025-11", 50.0, None, M3)
+    assert (answer["measured_days"], answer["measured"]) == (10, 70)
+    assert (answer["use"], answer["difference"], answer["differs"]) == ("missing_days", -20, True)
+    assert check_month(measured, "2025-11", 80.0, None, M3)["difference"] is None
+
+
 def test_check_of_an_entered_month() -> None:
     assert check_month({}, "2025-11", 100.0, None, M3) == {
         "value": 100.0, "use": "whole_month", "measured_days": 0, "measured": 0,

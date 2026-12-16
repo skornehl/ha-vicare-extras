@@ -122,6 +122,9 @@
     }
   },
   "exceptions": {
+    "gas_unit_changed": {
+      "message": "The device now reports its gas in another unit than the gas diary, which is in {unit}. Nothing was entered."
+    },
     "gas_entry_reloaded": {
       "message": "ViCare Extras was reloaded at the same time, for example because a tariff was changed. Please run the action again."
     },

@@ -75,9 +75,20 @@ class Setup:
         self.vicare = add_core_entry(hass, self.boiler)
         self.entry: Any = None
         self.unit = "cubicMeter"
+        self._moves = 0
+
+    def move_to(self, now: datetime) -> None:
+        """Set the clock, each time a little later than asked for.
+
+        After a round step, like exactly 5 minutes, a timer of the recorder can
+        be due a fraction of a microsecond later. The stopped clock never gets
+        there, and the event loop waits for it without pause.
+        """
+        self._moves += 1
+        self.freezer.move_to(now + timedelta(seconds=1.37 * self._moves))
 
     def report(self, now: datetime, device: int = 0) -> None:
-        self.freezer.move_to(now)
+        self.move_to(now)
         self.boiler.report(self.house.features(now, self.unit), now, device)
 
     async def start(self, *tariffs: dict, today: date = TODAY, options: dict | None = None) -> None:
@@ -93,7 +104,7 @@ class Setup:
         if report:
             self.report(now)
         else:
-            self.freezer.move_to(now)
+            self.move_to(now)
         await self.entry.runtime_data.async_refresh()
         await settle(self.hass)
 
@@ -520,7 +531,7 @@ async def test_lost_diary_keeps_the_old_costs(setup, hass_storage, caplog) -> No
     for feat in features:
         feat["properties"] = {"day": feat["properties"]["day"]}
     setup.boiler.report(features, now)
-    setup.freezer.move_to(now)
+    setup.move_to(now)
     await setup.restart()
     after = {sid: await changes(hass, sid) for sid in COSTS}
     for sid in COSTS:
@@ -551,7 +562,7 @@ async def test_lost_diary_keeps_the_total_of_a_half_known_day(setup, hass_storag
     heating, hot_water = setup.house.features(now)
     heating["properties"] = {"day": heating["properties"]["day"]}
     setup.boiler.report([heating, hot_water], now)
-    setup.freezer.move_to(now)
+    setup.move_to(now)
     await setup.restart()
     assert {sid: await changes(hass, sid) for sid in COSTS} == before
 
@@ -572,7 +583,7 @@ async def test_diary_from_an_old_backup(setup, hass_storage) -> None:
     for feat in features:
         feat["properties"] = {"day": feat["properties"]["day"]}
     setup.boiler.report(features, now)
-    setup.freezer.move_to(now)
+    setup.move_to(now)
     await setup.restart()
     after = await changes(hass, HEATING)
     assert after.keys() == before.keys()
@@ -621,7 +632,7 @@ async def test_midnight(setup, writes) -> None:
     _core(setup, date(2025, 11, 1), date(2025, 12, 8))
     await setup.start(tariff("2025-11-16"))
     late = local(TODAY, 23, 55)
-    setup.freezer.move_to(late)
+    setup.move_to(late)
     features = setup.house.features(late)
     for feat in features:
         feat["properties"]["day"]["value"][0] = {"heating": 4.8, "dhw": 1.0}[feat["feature"].rsplit(".", 1)[1]]
@@ -656,7 +667,7 @@ async def test_restart_without_current_data(setup, writes) -> None:
     features = [f for f in setup.house.features(local(TODAY)) if f["feature"].endswith("heating")]
     features[0]["properties"] = {"other": {"type": "number", "value": 1}}
     setup.boiler.report(features, local(TODAY, 12, 2))
-    setup.freezer.move_to(local(TODAY, 12, 2))
+    setup.move_to(local(TODAY, 12, 2))
     writes.clear()
     await setup.restart()
     assert await changes(hass, TOTAL) == before
@@ -689,7 +700,7 @@ async def test_diary_older_than_the_statistics(setup, hass_storage, writes, chea
     features = [f for f in setup.house.features(local(TODAY)) if f["feature"].endswith("heating")]
     features[0]["properties"] = {"other": {"type": "number", "value": 1}}
     setup.boiler.report(features, local(TODAY, 12, 2))
-    setup.freezer.move_to(local(TODAY, 12, 2))
+    setup.move_to(local(TODAY, 12, 2))
     writes.clear()
     await setup.restart()
     after = await changes(hass, HEATING)
@@ -734,7 +745,7 @@ async def test_clock_behind_after_a_power_cut(setup, writes) -> None:
     before = await rows(hass, TOTAL)
     await setup.crash()
     writes.clear()
-    setup.freezer.move_to(local(date(2025, 11, 20)))
+    setup.move_to(local(date(2025, 11, 20)))
     await setup.restart()
     assert len(await rows(hass, TOTAL)) == len(before)
     assert "clear" not in {what for what, _, _ in writes}

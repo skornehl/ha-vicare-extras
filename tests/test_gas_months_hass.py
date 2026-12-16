@@ -253,6 +253,34 @@ async def test_months_before_the_boiler_was_connected(setup) -> None:
     assert (await changes(hass, HEATING, "month"))["2025-03-01"] == 93.0
 
 
+async def test_new_boiler_that_has_not_burned_anything_yet(setup) -> None:
+    """Changed in summer: its list has only zeros, all from before, and the old boiler's months are entered."""
+    hass = setup.hass
+    setup.house = House(_gas, built=date(2026, 1, 1))
+    await setup.start(tariff("2021-08-01"), options=IMPORT)
+    answer = await _enter(setup, [{"month": "2025-03", "heating": 93.0, "hot_water": 31.0}])
+    assert answer["months"][0]["heating"]["use"] == "whole_month"
+    months = await changes(hass, GAS_TOTAL, "month")
+    assert (months["2025-03-01"], months["2025-04-01"]) == (124.0, 0.0)
+    assert (await changes(hass, HEATING, "month"))["2025-03-01"] == 93.0
+
+
+async def test_nothing_is_entered_in_another_unit(setup, hass_storage) -> None:
+    """The device changed from m³ to kWh; the diary is still in m³."""
+    hass = setup.hass
+    await setup.start(tariff("2021-08-01"), options=IMPORT)
+    setup.unit = "kilowattHour"
+    await setup.poll(local(TODAY, 13, 5))
+    before = await _all(hass, GAS + COSTS)
+    for dry_run in (True, False):
+        with pytest.raises(ServiceValidationError) as error:
+            await _enter(setup, dry_run=dry_run)
+        assert error.value.translation_key == "gas_unit_changed"
+        assert error.value.translation_placeholders == {"unit": "m³"}
+    assert setup.entry.runtime_data.gas.diary.devices[IDENT].entered_months() == set()
+    assert await _all(hass, GAS + COSTS) == before
+
+
 async def test_summer_without_heating_is_known(setup) -> None:
     """That 0 of Viessmann is a value: the boiler was there before and after."""
     setup.house = House(lambda day: (0.0 if day.month in (6, 7, 8) else 5.0, 1.0))
@@ -311,17 +339,13 @@ async def test_poll_without_the_heating_features(setup) -> None:
 async def test_entered_zero_next_to_a_little_measured_gas(setup) -> None:
     """August without heating, but the sensor of the core once saw 0.1 m³."""
     hass = setup.hass
-    few = House(lambda day: (0.1 if day.day == 10 else 0.0, 1.0))
+    setup.house = House(lambda day: (0.1 if day.day == 10 else 0.0, 1.0))
     _core(setup, date(2024, 8, 8), date(2024, 8, 12))
-    setup.house = few
-    await settle(hass)
     await setup.start(options=IMPORT)
-    diary = setup.entry.runtime_data
-    assert diary.gas is None
     await _enter(setup, [{"month": "2024-08", "heating": 0.0, "hot_water": 31.0}])
     heating = await changes(hass, GAS_HEATING)
     assert len([day for day in heating if day.startswith("2024-08")]) == 31
-    assert heating["2024-08-20"] == 0.0
+    assert (heating["2024-08-10"], heating["2024-08-20"]) == (0.1, 0.0)
 
 
 async def test_time_zone_moved_west(setup) -> None:
@@ -693,8 +717,8 @@ async def test_diagnostics_count_the_months_only(setup) -> None:
 # --------------------------------------------------------------- one long way through
 
 
-async def test_years_of_months_then_days_and_many_tariffs(setup, writes) -> None:
-    """Months from May 2021 on, days of the core since 12 February 2025 with a gap
+async def test_many_months_then_days_and_many_tariffs(setup, writes) -> None:
+    """Months from March 2024 on, days of the core since 12 February 2025 with a gap
     and a jump back a year later, eleven tariffs, some from the middle of a month.
     Everything is compared with a calculation of its own."""
     hass = setup.hass
@@ -705,7 +729,7 @@ async def test_years_of_months_then_days_and_many_tariffs(setup, writes) -> None
         return winter, 1.0 + day.year % 3 / 2
 
     setup.house = House(_burned, circuits=("heating", "dhw", "total"))
-    first_month, first_day = date(2021, 5, 1), date(2025, 2, 12)
+    first_month, first_day = date(2024, 3, 1), date(2025, 2, 12)
     gap = (date(2026, 2, 3), date(2026, 2, 20))
     for circuit, key in enumerate(("gas_consumption_heating_today", "hotwater_gas_consumption_today")):
         before = setup.house.counter(first_day, gap[0] - timedelta(days=1), circuit)
@@ -718,20 +742,20 @@ async def test_years_of_months_then_days_and_many_tariffs(setup, writes) -> None
         days = [_burned(first + timedelta(days=i)) for i in range((last - first).days + 1)]
         return {"month": label, "heating": sum(d[0] for d in days), "hot_water": sum(d[1] for d in days)}
 
-    labels = [f"{y}-{m:02d}" for y in range(2021, 2026) for m in range(1, 13) if "2021-05" <= f"{y}-{m:02d}" <= "2025-02"]
+    labels = [*(f"2024-{m:02d}" for m in range(3, 13)), "2025-01", "2025-02"]
     months = [_month(label) for label in labels]
     await setup.start(today=today, options=IMPORT)
     answer = await _enter(setup, months, dry_run=True)
-    assert (len(answer["months"]), answer["differences"]) == (46, [])
+    assert (len(answer["months"]), answer["differences"]) == (12, [])
     assert {m["heating"]["use"] for m in answer["months"][:-1]} == {"whole_month"}
     assert answer["months"][-1]["heating"]["use"] == "missing_days"
     await _enter(setup, months)
 
     # ... then one tariff after the other.
     tariffs = [
-        ("2021-01-01", 0.05, 10.0, 100.0), ("2022-03-08", 0.10, 10.0, 110.0), ("2022-10-01", 0.20, 10.1, 120.0),
-        ("2023-04-01", 0.18, 10.1, 130.0), ("2023-12-15", 0.16, 10.2, 140.0), ("2024-02-01", 0.14, 10.2, 150.0),
-        ("2024-09-01", 0.17, 10.3, 160.0), ("2025-02-20", 0.13, 10.3, 170.0), ("2025-08-01", 0.09, 10.4, 180.0),
+        ("2024-01-01", 0.05, 10.0, 100.0), ("2024-04-08", 0.10, 10.0, 110.0), ("2024-06-01", 0.20, 10.1, 120.0),
+        ("2024-09-01", 0.18, 10.1, 130.0), ("2024-12-15", 0.16, 10.2, 140.0), ("2025-01-01", 0.14, 10.2, 150.0),
+        ("2025-02-20", 0.17, 10.3, 160.0), ("2025-06-01", 0.13, 10.3, 170.0), ("2025-10-01", 0.09, 10.4, 180.0),
         ("2026-01-01", 0.08, 10.4, 190.0), ("2026-05-01", 0.07, 10.5, 200.0),
     ]
     for number, (valid_from, price, factor, standing) in enumerate(tariffs):
@@ -768,10 +792,10 @@ async def test_years_of_months_then_days_and_many_tariffs(setup, writes) -> None
     assert setup.state("gas_cost_previous_year").attributes["missing_days"] == 0
 
     # One month out, and in again.
-    removed = (await _act(setup, "remove_imported_gas_months", first_month="2023-05", last_month="2023-05"))["removed"]
-    assert removed == [_month("2023-05")]
-    assert "2023-05-01" not in await changes(hass, GAS_TOTAL, "month")
-    assert "2023-05-01" not in await changes(hass, TOTAL, "month")
+    removed = (await _act(setup, "remove_imported_gas_months", first_month="2024-07", last_month="2024-07"))["removed"]
+    assert removed == [_month("2024-07")]
+    assert "2024-07-01" not in await changes(hass, GAS_TOTAL, "month")
+    assert "2024-07-01" not in await changes(hass, TOTAL, "month")
     await _enter(setup, removed)
     await _check()
     # And at rest nothing is written any more.

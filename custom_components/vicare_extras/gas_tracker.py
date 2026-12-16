@@ -60,6 +60,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from .commands import validation_error
 from .const import CONF_IMPORT_GAS, DOMAIN, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry
 from .gas_costs import (
@@ -428,6 +429,9 @@ class GasTracker:
             device = self.diary.devices.get(identifier)
             if device is None:
                 return None
+            if device.other_unit:
+                # The user enters what the device shows now, the diary has the old unit.
+                raise validation_error("gas_unit_changed", unit=device.unit)
             answer = self._check_months(device, months)
             if not dry_run:
                 for label, values in months.items():

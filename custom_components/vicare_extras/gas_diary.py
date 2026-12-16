@@ -326,7 +326,9 @@ class Device:
             for c in self.circuits.values()
             if (days := [day for day, measured in c.days.items() if measured.value])
         ]
-        used = min(first, default="")
+        # Without any gas yet, for example after a change of the boiler in
+        # summer, all of them are from before.
+        used = min(first, default="9999")
         return {
             name: {
                 label: value

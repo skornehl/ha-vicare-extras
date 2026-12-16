@@ -122,6 +122,9 @@
     }
   },
   "exceptions": {
+    "gas_unit_changed": {
+      "message": "Das Gerät meldet sein Gas jetzt in einer anderen Einheit als das Gas-Tagebuch, das in {unit} geführt wird. Es wurde nichts eingetragen."
+    },
     "gas_entry_reloaded": {
       "message": "ViCare Extras wurde gleichzeitig neu geladen, zum Beispiel weil ein Tarif geändert wurde. Bitte die Aktion noch einmal ausführen."
     },
