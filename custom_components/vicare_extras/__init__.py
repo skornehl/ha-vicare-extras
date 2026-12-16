@@ -19,6 +19,7 @@ from homeassistant.helpers import (
     issue_registry as ir,
 )
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_ALLOW_RAW_COMMANDS,
@@ -52,6 +53,7 @@ from .hygiene import hygiene_keys
 from .power_check import ELECTRICITY, GAS, Family
 from .programs import program_switch_keys
 from .services import async_register_services
+from .settings_page import async_setup_settings_page
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -67,10 +69,14 @@ PLATFORMS = [
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
+# Entries that load again soon, see _async_options_updated.
+_RELOADING: HassKey[set[str]] = HassKey(f"{DOMAIN}_reloading")
+
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services once; they look up the loaded entry per call."""
     async_register_services(hass)
+    async_setup_settings_page(hass)
     return True
 
 
@@ -138,7 +144,7 @@ def _async_start_statistics_import(
     _run()
 
 
-def tariffs(entry: ViCareExtrasConfigEntry, kind: CostKind) -> list[Tariff]:
+def tariffs_of(entry: ViCareExtrasConfigEntry, kind: CostKind) -> list[Tariff]:
     """The tariffs of one kind of energy, the oldest one first."""
     return sorted(
         (
@@ -154,7 +160,7 @@ async def _async_start_costs(
     hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator, kind: CostKind
 ) -> None:
     """Keep the diary and the costs up to date, once there was a tariff."""
-    entered = tariffs(entry, kind)
+    entered = tariffs_of(entry, kind)
     readable = True
     try:
         diary = await async_load_diary(hass, entry.entry_id, kind)
@@ -237,7 +243,21 @@ async def async_remove_config_entry_device(
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+    """Load again with what is stored now.
+
+    Not right away: the settings page stores several tariffs one right after
+    the other, and they load once, in the next pass of the event loop.
+    """
+    reloading = hass.data.setdefault(_RELOADING, set())
+    if entry.entry_id in reloading:
+        return
+    reloading.add(entry.entry_id)
+
+    async def _reload() -> None:
+        reloading.discard(entry.entry_id)
+        await hass.config_entries.async_reload(entry.entry_id)
+
+    hass.async_create_task(_reload(), f"{DOMAIN} reload", eager_start=False)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry) -> bool:

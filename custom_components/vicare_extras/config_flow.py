@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import date, timedelta
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -28,7 +27,6 @@ from homeassistant.helpers.selector import (
     NumberSelectorConfig,
     NumberSelectorMode,
 )
-from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ALLOW_RAW_COMMANDS,
@@ -39,8 +37,7 @@ from .const import (
     SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
 )
-from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
-from .cost_kinds import GAS_COSTS
+from .coordinator import ViCareExtrasConfigEntry
 from .costs import (
     CONF_BILL,
     CONF_BILL_FACTOR,
@@ -52,14 +49,18 @@ from .costs import (
     CONF_STANDING_CHARGE,
     CONF_VALID_FROM,
     CONF_Z_NUMBER,
-    FACTOR_MAX,
-    FACTOR_MIN,
     KWH,
     BillCheck,
-    conversion_factor,
-    read_bill,
 )
 from .schema import vol
+from .tariffs import (
+    async_check_bill,
+    check_conversion,
+    gas_units,
+    number,
+    tariff_title,
+    tariff_unique_id,
+)
 
 CALORIFIC_SELECTOR = NumberSelector(
     NumberSelectorConfig(
@@ -145,27 +146,6 @@ class ViCareExtrasOptionsFlow(OptionsFlow):
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
 
-def _number(unit: str | None = None, low: float = 0, high: float | None = None) -> NumberSelector:
-    config = NumberSelectorConfig(min=low, step="any", mode=NumberSelectorMode.BOX)
-    if high is not None:
-        config["max"] = high
-    if unit is not None:
-        config["unit_of_measurement"] = unit
-    return NumberSelector(config)
-
-
-def _day_ranges(days: list[date]) -> str:
-    """Days as ranges, at most three of them: 2025-03-01 - 2025-03-12, 2025-04-02."""
-    ranges: list[list[date]] = []
-    for day in sorted(days):
-        if ranges and day == ranges[-1][1] + timedelta(days=1):
-            ranges[-1][1] = day
-        else:
-            ranges.append([day, day])
-    shown = [first.isoformat() if first == last else f"{first} – {last}" for first, last in ranges[:3]]
-    return ", ".join([*shown, "…"] if len(ranges) > 3 else shown)
-
-
 class GasTariffFlow(ConfigSubentryFlow):
     """Add or change a gas tariff: the prices from a date on."""
 
@@ -222,11 +202,7 @@ class GasTariffFlow(ConfigSubentryFlow):
 
     def _save(self) -> SubentryFlowResult:
         data, current = self._data, self._current()
-        valid_from = data[CONF_VALID_FROM]
-        # ISO date first, so the tariffs are listed in order.
-        title = f"{valid_from}: {data[CONF_PRICE]:g} {self.hass.config.currency}/kWh"
-        # With the type: it has to be unique among all kinds of subentries.
-        unique_id = f"{SUBENTRY_GAS_TARIFF}_{valid_from}"
+        title, unique_id = tariff_title(data, self.hass.config.currency), tariff_unique_id(data)
         if current is None:
             return self.async_create_entry(title=title, data=data, unique_id=unique_id)
         # The update listener of the entry reloads it.
@@ -241,9 +217,7 @@ class GasTariffFlow(ConfigSubentryFlow):
         if entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="entry_not_loaded")
         coordinator = entry.runtime_data
-        units = {unit for dev in coordinator.data.values() if (unit := GAS_COSTS.unit(dev.features))}
-        if coordinator.gas is not None:
-            units |= {device.unit for device in coordinator.gas.diary.devices.values()}
+        units = gas_units(coordinator)
         if not units:
             stale = any(not dev.features for dev in coordinator.data.values())
             return self.async_abort(reason="no_current_data" if stale else "no_gas_device")
@@ -272,26 +246,32 @@ class GasTariffFlow(ConfigSubentryFlow):
                 errors[CONF_CALORIFIC] = "choose_one"
             elif bill:
                 data.pop(CONF_Z_NUMBER, None)  # belongs to the calorific value
-                errors |= await self._async_check_bill(coordinator, bill, data, placeholders)
-            elif CONF_CALORIFIC not in data:
-                errors[CONF_CALORIFIC] = "conversion_missing"
-            elif not FACTOR_MIN <= (conversion_factor(data) or 0) <= FACTOR_MAX:
-                errors[CONF_CALORIFIC] = "factor_out_of_range"
+                before = current.data.get(CONF_BILL) if current is not None else None
+                answer = await async_check_bill(self.hass, coordinator, entry, bill, before)
+                placeholders |= answer.placeholders
+                if answer.error is not None:
+                    errors["base"] = answer.error
+                else:
+                    data[CONF_BILL] = answer.stored
+                    if answer.check is not None and answer.check.factor is not None:
+                        self._check = answer.check
+            else:
+                errors |= check_conversion(data, units)
             if not errors:
                 self._data = data
                 return await self.async_step_bill()
             suggested = user_input
         fields: dict[vol.Marker, Any] = {vol.Required(CONF_VALID_FROM): DateSelector()}
         if units != {KWH}:
-            fields[vol.Optional(CONF_CALORIFIC)] = _number("kWh/m³")
-            fields[vol.Optional(CONF_Z_NUMBER)] = _number(low=0.5, high=1.2)
-        fields[vol.Required(CONF_PRICE)] = _number(f"{currency}/kWh")
-        fields[vol.Optional(CONF_STANDING_CHARGE)] = _number(currency)
+            fields[vol.Optional(CONF_CALORIFIC)] = number("kWh/m³")
+            fields[vol.Optional(CONF_Z_NUMBER)] = number(low=0.5, high=1.2)
+        fields[vol.Required(CONF_PRICE)] = number(f"{currency}/kWh")
+        fields[vol.Optional(CONF_STANDING_CHARGE)] = number(currency)
         if units != {KWH}:
             fields[vol.Optional(CONF_BILL)] = section(
                 vol.Schema(
                     {
-                        vol.Optional(CONF_BILL_KWH): _number("kWh"),
+                        vol.Optional(CONF_BILL_KWH): number("kWh"),
                         vol.Optional(CONF_BILL_FROM): DateSelector(),
                         vol.Optional(CONF_BILL_TO): DateSelector(),
                     }
@@ -305,57 +285,3 @@ class GasTariffFlow(ConfigSubentryFlow):
             description_placeholders=placeholders,
         )
 
-    async def _async_check_bill(
-        self,
-        coordinator: ViCareExtrasCoordinator,
-        entered: dict[str, Any],
-        data: dict[str, Any],
-        placeholders: dict[str, str],
-    ) -> dict[str, str]:
-        """Put the bill with its factor into `data`, or return what is wrong with it."""
-        if not {CONF_BILL_KWH, CONF_BILL_FROM, CONF_BILL_TO} <= entered.keys():
-            return {"base": "bill_incomplete"}
-        for key in (CONF_BILL_FROM, CONF_BILL_TO):
-            entered[key] = cv.date(entered[key]).isoformat()
-        bill = read_bill(entered)
-        if bill.last < bill.first:
-            return {"base": "bill_period"}
-        if bill.last >= dt_util.now().date():
-            return {"base": "bill_not_over"}
-        current = self._current()
-        if current is not None and (before := current.data.get(CONF_BILL)) and read_bill(before) == bill:
-            # Unchanged: a price can be corrected also when its days are gone.
-            data[CONF_BILL] = dict(before)
-            return {}
-        # Imported here: it needs the recorder.
-        from .cost_tracker import CostTracker, TrackerStopped
-
-        tracker = coordinator.gas or CostTracker(
-            self.hass, self._get_entry(), GAS_COSTS, [], None, preview=True
-        )
-        if not tracker.readable:
-            return {"base": "gas_diary_unreadable"}
-        try:
-            check = await tracker.async_check_bill(coordinator.data, bill)
-        except TrackerStopped:
-            return {"base": "reloaded"}
-        if check.missing and not check.mixed:
-            for other in tracker.current_tariffs:
-                if other.bill == bill and other.factor is not None:
-                    # Another tariff has the same bill: its last factor is as good here.
-                    data[CONF_BILL] = {**entered, CONF_BILL_FACTOR: other.factor}
-                    return {}
-        if check.mixed:
-            return {"base": "bill_mixed_units"}
-        if check.missing:
-            placeholders["missing"] = _day_ranges(check.missing)
-            return {"base": "bill_days_missing"}
-        placeholders["gas"] = f"{check.quantity:.1f}"
-        if check.factor is None:
-            placeholders["factor"] = f"{check.raw_factor:.2f}" if check.raw_factor is not None else "–"
-            return {"base": "bill_factor_out_of_range"}
-        # While the bill ends in the running month, another tariff with it may
-        # have settled on a slightly different factor: that one applies.
-        data[CONF_BILL] = {**entered, CONF_BILL_FACTOR: tracker.factor(check)}
-        self._check = check
-        return {}
