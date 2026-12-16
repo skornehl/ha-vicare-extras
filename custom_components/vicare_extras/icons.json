@@ -528,6 +528,21 @@
       "gas_consumption_total_previous_year": {
         "default": "mdi:fire"
       },
+      "gas_cost_previous_day": {
+        "default": "mdi:cash-clock"
+      },
+      "gas_cost_previous_month": {
+        "default": "mdi:cash-clock"
+      },
+      "gas_cost_previous_year": {
+        "default": "mdi:cash-clock"
+      },
+      "gas_cost_current_month": {
+        "default": "mdi:cash"
+      },
+      "gas_cost_current_year": {
+        "default": "mdi:cash"
+      },
       "cop_heating_last_month": {
         "default": "mdi:heat-pump-outline"
       },

@@ -37,6 +37,64 @@
       }
     }
   },
+  "config_subentries": {
+    "gas_tariff": {
+      "entry_type": "Gastarif",
+      "initiate_flow": {
+        "user": "Gastarif hinzufügen",
+        "reconfigure": "Gastarif ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Gastarif hinzufügen",
+          "description": "Ein Tarif gilt ab seinem Datum, bis der nächste beginnt. Auch ältere eintragen, dann reichen die Kosten so weit zurück wie die Mengen. Alles lässt sich später ändern, die Kosten werden dann neu gerechnet.",
+          "data": {
+            "valid_from": "Gültig ab",
+            "calorific_value": "Brennwert",
+            "z_number": "Zustandszahl (optional)",
+            "price": "Arbeitspreis",
+            "standing_charge": "Grundpreis pro Jahr (optional)"
+          },
+          "data_description": {
+            "valid_from": "Erster Tag des Tarifs.",
+            "calorific_value": "Steht auf der Gasrechnung. Wer nur den fertigen Faktor von m³ in kWh kennt, trägt ihn hier ein und lässt die Zustandszahl leer.",
+            "z_number": "Steht auf der Gasrechnung, zum Beispiel 0,96.",
+            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,12, nicht 12 Cent.",
+            "standing_charge": "Brutto, in {currency}. Zählt taggenau und nur bei den Gesamtkosten, nicht bei Heizung und Warmwasser."
+          }
+        },
+        "reconfigure": {
+          "title": "Gastarif ändern",
+          "description": "Die Kosten ab dem Datum dieses Tarifs werden neu gerechnet. Die Mengen bleiben, wie sie sind.",
+          "data": {
+            "valid_from": "Gültig ab",
+            "calorific_value": "Brennwert",
+            "z_number": "Zustandszahl (optional)",
+            "price": "Arbeitspreis",
+            "standing_charge": "Grundpreis pro Jahr (optional)"
+          },
+          "data_description": {
+            "valid_from": "Erster Tag des Tarifs.",
+            "calorific_value": "Steht auf der Gasrechnung. Wer nur den fertigen Faktor von m³ in kWh kennt, trägt ihn hier ein und lässt die Zustandszahl leer.",
+            "z_number": "Steht auf der Gasrechnung, zum Beispiel 0,96.",
+            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,12, nicht 12 Cent.",
+            "standing_charge": "Brutto, in {currency}. Zählt taggenau und nur bei den Gesamtkosten, nicht bei Heizung und Warmwasser."
+          }
+        }
+      },
+      "error": {
+        "date_exists": "Es gibt schon einen Tarif ab diesem Datum.",
+        "factor_out_of_range": "Brennwert × Zustandszahl muss zwischen 5 und 15 kWh je m³ liegen."
+      },
+      "abort": {
+        "already_configured": "Es gibt schon einen Tarif ab diesem Datum.",
+        "entry_not_loaded": "ViCare Extras läuft gerade nicht. Bitte erneut versuchen, sobald es läuft.",
+        "no_gas_device": "Kein ViCare-Gerät meldet einen Gasverbrauch.",
+        "no_current_data": "Von der ViCare-Integration gibt es keine aktuellen Daten. Bitte später erneut versuchen.",
+        "reconfigure_successful": "Der Tarif wurde geändert."
+      }
+    }
+  },
   "issues": {
     "core_internals_changed": {
       "title": "ViCare Extras kann die ViCare-Integration nicht lesen",
@@ -64,6 +122,9 @@
     }
   },
   "exceptions": {
+    "gas_diary_unreadable": {
+      "message": "Das gespeicherte Gas-Tagebuch lässt sich nicht lesen."
+    },
     "not_loaded": {
       "message": "ViCare Extras ist nicht geladen."
     },
@@ -893,6 +954,21 @@
       },
       "gas_consumption_total_previous_year": {
         "name": "Gas gesamt Vorjahr"
+      },
+      "gas_cost_previous_day": {
+        "name": "Gaskosten Vortag"
+      },
+      "gas_cost_previous_month": {
+        "name": "Gaskosten Vormonat"
+      },
+      "gas_cost_previous_year": {
+        "name": "Gaskosten Vorjahr"
+      },
+      "gas_cost_current_month": {
+        "name": "Gaskosten laufender Monat"
+      },
+      "gas_cost_current_year": {
+        "name": "Gaskosten laufendes Jahr"
       },
       "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"

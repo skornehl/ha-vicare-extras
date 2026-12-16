@@ -21,6 +21,8 @@ CONF_IMPORT_ELECTRICITY = "import_electricity_statistics"
 # The same for the gas arrays. An option of its own: gas boilers also report
 # electricity, so whoever imports that already must not get gas unasked.
 CONF_IMPORT_GAS = "import_gas_statistics"
+# Config subentries with the gas prices from a date on (gas_costs.py).
+SUBENTRY_GAS_TARIFF = "gas_tariff"
 
 # How often the already-fetched PyViCare cache is re-read. This never
 # touches the network - the core integration owns all API traffic.

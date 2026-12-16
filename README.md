@@ -46,6 +46,8 @@ It is an **add-on to the core integration, not a replacement**:
 - **How much gas did we use last month?** Gas per previous day, week, month
   and year, with the dated values Viessmann still keeps, and on request as
   daily values in the Energy dashboard.
+- **What did the gas cost?** Enter your tariffs with the date they start, and
+  see the cost per day, month and year, also for the past.
 - **Schedules without the app.** Set, copy or reset days of the heating, hot
   water and circulation schedules from scripts, for example a different hot
   water plan for the weekend.
@@ -420,6 +422,92 @@ Gas consumption*.
   *Developer tools → Statistics* to start again (**this deletes its
   history**).
 
+### Gas tariffs and costs (since v1.6)
+
+Under *Settings → Devices & services → ViCare Extras* choose **Add gas
+tariff**. A tariff applies from its date until the next one starts. Enter
+older ones too, then the costs go back as far as there are quantities.
+
+| Field | Meaning |
+|---|---|
+| Valid from | first day of the tariff |
+| Calorific value, state number | *Brennwert* and *Zustandszahl* from the gas bill, for m³ → kWh. If you only know the finished factor, enter it as the calorific value. Not asked for devices that report kWh |
+| Unit price | per kWh including tax, in the currency of Home Assistant |
+| Standing charge | per year including tax, optional. Counted per day: a 365th, in leap years a 366th |
+
+A tariff can be changed or deleted at any time. The costs are then worked out
+again from its date on; the quantities never change.
+
+**Sensors** for each device with gas: *Gas cost previous day / previous month /
+previous year / this month / this year*. Heating, hot water and standing
+charge together, with the parts as attributes (`energy_cost`,
+`standing_charge`, `heating_cost`, `hot_water_cost`, `gas`, `energy_kwh`). The
+sensors of closed periods have a dated `history`. `estimated_days` says how
+many days were estimated, `missing_days` how many have no gas value or no
+tariff.
+
+**Statistics** with one value per day, today included:
+
+| Statistic | Content |
+|---|---|
+| `vicare_extras:<device>_gas_cost_heating` | heating, unit price only |
+| `vicare_extras:<device>_gas_cost_dhw` | hot water, unit price only |
+| `vicare_extras:<device>_gas_cost_total` | heating, hot water and standing charge |
+
+- **Statistics graph card:** choose the statistic, *Change* and the period,
+  for example month.
+- **Energy dashboard:** open the gas source and choose *Use an entity tracking
+  the total costs*: `…_gas_cost_heating` for heating, `…_gas_cost_dhw` for hot
+  water. **Never `…_gas_cost_total`**, it is for cards: next to the other two
+  it would count twice. This works with the core integration's gas sensors
+  and with [our daily gas statistic](#daily-gas-in-the-long-term-statistics-opt-in).
+  The cost of a day is one bar at midnight.
+  - The **standing charge is not in** heating and hot water, so the dashboard
+    shows the cost of the gas alone.
+  - A device that reports only its total gas has nothing in these two. Use
+    `…_gas_cost_total` there; it includes the standing charge.
+
+**Where the quantities come from.** With the first tariff ViCare Extras starts
+a diary of the gas per day, month and year, so nothing is lost when
+Viessmann's lists forget it. For each day and circuit exactly one source
+counts, the first one that has it:
+
+1. Viessmann's day list, once it was seen moving on
+2. our daily gas statistic, if you import it
+3. the long-term statistics of the core integration's *gas consumption today*
+   sensors, found even if they were renamed
+
+The statistics of other integrations are only read, never changed. A day on
+which such a sensor jumped or stood still is ignored. A day without data around
+midnight is incomplete. What is missing comes from Viessmann's month value: the
+gas of the month that no day accounts for is spread evenly over the missing and
+incomplete days. These days are `estimated`. Without a month value incomplete
+days count with what was measured, also as `estimated`, and missing days stay
+empty.
+
+Days of the core sensors are often a little low, because the last reading
+before midnight is missing; they are scaled to the month value. They only count
+as estimated when they are off by more than 5 % and more than 0.1 m³ (1 kWh)
+per day.
+
+Good to know:
+
+- The costs depend on Viessmann's gas quantities, which are estimated by the
+  boiler and not read from the meter.
+- A closed year without days and months is completed from Viessmann's year
+  value, if one tariff covers all of it. Only the *previous year* sensor shows
+  that, not the statistics.
+- With several gas devices each one gets its own costs, without the standing
+  charge while both are in use.
+- The gas energy sensors keep using the calorific value of the options, so
+  their running totals do not jump with a new tariff.
+- If you delete all tariffs, the sensors and the cost statistics go, the diary
+  stays. Removing ViCare Extras deletes the diary and leaves the cost
+  statistics.
+- If the diary is lost, costs of days it can no longer work out are taken over
+  from the statistics. They stay as they are and do not follow later tariff
+  changes; `kept_cost_days` in the diagnostics says how many there are.
+
 ## Actions
 
 All actions have the optional field `device_id`: the ViCare device to use.
@@ -757,6 +845,9 @@ Settings -> Devices & services -> ViCare Extras -> Configure:
 | Import daily electricity into long-term statistics | off | see [Daily electricity in the long-term statistics](#daily-electricity-in-the-long-term-statistics-opt-in) |
 | Import daily gas consumption into long-term statistics | off | see [Daily gas in the long-term statistics](#daily-gas-in-the-long-term-statistics-opt-in) |
 
+Gas prices are not an option but entries of their own, see
+[Gas tariffs and costs](#gas-tariffs-and-costs-since-v16).
+
 ## Removal
 
 1. Settings -> Devices & services -> ViCare Extras -> three dots -> Delete.
@@ -781,10 +872,17 @@ Settings -> Devices & services -> ViCare Extras -> Configure:
   stay unavailable afterwards can be deleted.
 - **An action says several devices support it:** pass `device_id`.
 - **`execute_command` is switched off:** allow raw API commands in the options.
+- **Gas costs are missing or look wrong:** `missing_days` and
+  `estimated_days` of the sensor tell how much is known. The diagnostics show
+  under `gas_costs` which source the days come from.
+- **"The gas diary cannot be read" in the log:** usually after going back to
+  an older release. The file is left as it is and no cost is changed; update
+  ViCare Extras again.
 - **Diagnostics:** Settings -> Devices & services -> ViCare Extras -> three
   dots -> Download diagnostics. Contains the feature payload with serials,
   installation/gateway IDs, URLs, network data and coordinates removed -
-  please attach it to issues.
+  please attach it to issues. Your gas prices are not in it; Viessmann's gas
+  and electricity lists are part of the payload.
 - **Debug logging:**
 
   ```yaml

@@ -19,16 +19,17 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CORE_DEFAULT_INTERVAL,
@@ -40,6 +41,9 @@ from .const import (
 )
 from .core_overlap import DOCUMENTATION_URL, NO_OVERLAP, CoreKeys, Overlap, device_overlap
 from .power_check import ArrayCheck
+
+if TYPE_CHECKING:
+    from .gas_tracker import GasTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -209,6 +213,17 @@ def is_stale(cache_time: datetime | None, limit: timedelta) -> bool:
     return now - cache_time > limit
 
 
+def fetch_date(cache_time: datetime | None) -> date | None:
+    """Local date of the core fetch.
+
+    PyViCare stores a naive datetime.now() (the system's local time);
+    astimezone() reads it as such before converting to HA's time zone.
+    """
+    if not isinstance(cache_time, datetime):
+        return None
+    return dt_util.as_local(cache_time.astimezone()).date()
+
+
 def shape_of(data: dict[str, ExtrasDevice]) -> int:
     """Fingerprint of which devices, features and properties exist.
 
@@ -273,6 +288,8 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
         self._arrays_unsaved = False
+        # Gas costs; None without a gas tariff, see gas_tracker.py
+        self.gas: GasTracker | None = None
 
     async def _async_setup(self) -> None:
         """Restore the array check, so a restart does not forget a frozen array."""
