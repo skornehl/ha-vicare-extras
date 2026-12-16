@@ -116,7 +116,7 @@ _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # browser keeps a page under its name until it loads everything again, so after
 # an update only a new name brings the new page. The file takes the version from
 # its address.
-PAGE_VERSION = "1"
+PAGE_VERSION = "2"
 PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
 PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
 PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"
@@ -356,7 +356,7 @@ def _gas(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExtrasCoord
         "readable": tracker.readable if tracker else True,
         "revision": _tariffs_revision(entry),
         "tariffs": tariffs,
-        "bills": _bills(tracker, subentries, known, applied),
+        "bills": _bills(tracker, subentries, known, applied, today),
         "devices": _devices(hass, entry, tracker, today) if tracker else [],
     }
 
@@ -385,8 +385,12 @@ def _bills(
     subentries: list[ConfigSubentry],
     known: list[Span],
     applied: Mapping[date, float | None],
+    today: date,
 ) -> list[dict[str, Any]]:
-    """Every bill once, with the tariffs that use it and whether it still gives a factor."""
+    """Every bill once, with the tariffs that use it and whether it still gives a factor.
+
+    `if_deleted` says what its tariffs take instead, for the question before deleting.
+    """
     bills: dict[str, dict[str, Any]] = {}
     for subentry, span in zip(subentries, known, strict=True):
         if span.bill is None:
@@ -403,6 +407,16 @@ def _bills(
             },
         )
         item["tariffs"].append(subentry.subentry_id)
+        if "if_deleted" not in item:
+            plan = plan_bill(known, None, span.bill)
+            item["if_deleted"] = {
+                "others": [
+                    {"tariff": begins.first.isoformat(), "from": bill.first.isoformat(), "to": bill.last.isoformat()}
+                    for begins in known
+                    if (bill := plan.changed.get(begins.id)) is not None
+                ],
+                "refused": [begins.first.isoformat() for begins in known if begins.id in plan.refused],
+            }
         if tracker is not None and "gives_factor" not in item:
             check = tracker.check_bill(span.bill)
             item |= {
@@ -439,6 +453,8 @@ def _devices(hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, toda
                 "hot_water": round(value.hot_water, 2),
                 "estimated_days": value.estimated_days,
                 "missing_days": value.missing_days,
+                # Which ones, so the page can say it: today may just not be complete yet.
+                "missing": _missing_of(periods, label, today) if value.missing_days else [],
             }
         out.append(
             {
@@ -452,6 +468,24 @@ def _devices(hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, toda
             }
         )
     return out
+
+
+def _missing_of(periods: Any, label: str, today: date) -> list[list[str]]:
+    """Runs of the days of a period without a complete cost, as Period.missing_days counts them."""
+    if len(label) == 10:
+        first = last = date.fromisoformat(label)
+    elif len(label) == 7:
+        first, last = month_days(label)
+    else:
+        first, last = date(int(label), 1, 1), date(int(label), 12, 31)
+    days = periods.day
+    until = min(last, today if today.isoformat() in days else today - timedelta(days=1))
+    missing = [
+        day
+        for day in (first + timedelta(days=i) for i in range((until - first).days + 1))
+        if (cost := days.get(day.isoformat())) is None or cost.incomplete_days
+    ]
+    return [[a.isoformat(), b.isoformat()] for a, b in ranges(missing)]
 
 
 def _years(tracker: CostTracker, identifier: str, today: date) -> list[dict[str, Any]]:

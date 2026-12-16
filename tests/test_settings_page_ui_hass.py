@@ -8,11 +8,11 @@ from pathlib import Path
 import re
 import tempfile
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 
 from homeassistant.components.frontend import DATA_PANELS, async_register_built_in_panel
+from homeassistant.setup import async_setup_component
 
 from custom_components.vicare_extras.const import DOMAIN
 from custom_components.vicare_extras.settings_page import PAGE_ELEMENT, PAGE_FILE, PAGE_PATH, PAGE_URL, PAGE_VERSION
@@ -27,6 +27,7 @@ from .test_settings_page_hass import Page, page  # noqa: F401 - fixtures
 # Every version of the page with its file: a changed page needs a new version.
 VERSIONS = {
     "1": "09d2835d770ef7257bce00fc3c803d78472dfee01bc724dfd2ae2ef9e24f867b",
+    "2": "61647e5544d9115e618d4a157b26c5ba068d08bd93d268a7ef38e85eb71105b6",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -105,6 +106,21 @@ async def test_the_page_is_there_for_administrators(frontend, page) -> None:  # 
     assert await view.setup.hass.config_entries.async_remove(view.setup.entry.entry_id)
     await settle(view.setup.hass)
     assert _panel(view.setup.hass) is None
+
+
+async def test_set_up_while_the_server_runs(frontend, setup, hass_ws_client, caplog) -> None:  # noqa: F811
+    """Added after Home Assistant started, then removed and added again: the page is served and shown."""
+    assert await async_setup_component(setup.hass, "http", {})
+    setup.hass.http.app._router.freeze = lambda: None  # noqa: SLF001 - as Home Assistant's server does at its start
+    await hass_ws_client(setup.hass)
+    await setup.start(tariff("2025-01-01"))
+    assert _panel(setup.hass) is not None
+    assert await setup.hass.config_entries.async_remove(setup.entry.entry_id)
+    await settle(setup.hass)
+    assert _panel(setup.hass) is None
+    await setup.start(tariff("2025-01-01"))
+    assert _panel(setup.hass) is not None
+    assert "Could not set up the settings page" not in caplog.text
 
 
 async def test_works_without_its_page(frontend, setup, caplog) -> None:  # noqa: F811

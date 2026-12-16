@@ -194,6 +194,65 @@ async function tests() {
   is("the bill is sent", page.sent("save_bill").map((m) => [m.bill, m.revision]), [[{ kwh: 5250, from: "2025-06-01", to: "2026-05-31" }, gas.revision]]);
   page.close();
 
+  // A stored bill in German: no thousands grouping in the field, and it shows what it is now
+  page = await Page.open({ language: "de" });
+  await page.go("gas");
+  await page.press(`bill:${bill.key}`);
+  await page.settle(50);
+  is("the stored bill is checked in place of itself", page.sent("check_bill").map((m) => m.replaces), [bill.key]);
+  check("and shows its factor and tariffs", page.text.includes("kWh je m³") && page.text.includes("Sie kommt in die Tarife ab"), page.text.slice(0, 1500));
+  is("kWh without grouping", page.at(`bill:${bill.key}:kwh`).value, String(bill.kwh));
+  await page.date(`bill:${bill.key}:from`, "2023-05-13");
+  await page.press(`bill:${bill.key}:save`);
+  is("only a date changed: the kWh stay", page.sent("save_bill").map((m) => m.bill.kwh), [bill.kwh]);
+  page.close();
+  page = await Page.open({ language: "de" });
+  await page.go("gas");
+  await page.press(`bill:${bill.key}`);
+  await page.type(`bill:${bill.key}:kwh`, "5.100");
+  is("5.100 in German is five thousand one hundred", page.node._drafts.get(`bill:${bill.key}`).get("kwh"), 5100);
+  await page.type(`bill:${bill.key}:kwh`, "0.500");
+  is("and 0.500 no thousands", page.node._drafts.get(`bill:${bill.key}`).get("kwh"), 0.5);
+  await page.type(`bill:${bill.key}:kwh`, "5,5");
+  is("and 5,5 is five and a half", page.node._drafts.get(`bill:${bill.key}`).get("kwh"), 5.5);
+  page.close();
+
+  // Numbers that ViCare Extras puts into an error, in German
+  server = new Server();
+  server.result = { error: "bill_factor_out_of_range", placeholders: { gas: "517.5", factor: "0.02" } };
+  page = await Page.open({ server, language: "de" });
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "3", 500);
+  check("numbers by the language", page.text.includes("517,5 m³") && page.text.includes("0,02"), page.text.slice(0, 1500));
+  page.close();
+
+  // Before a bill is deleted it says what its tariffs take instead
+  const others = copy(ANSWER);
+  others.gas.bills[0].if_deleted = { others: [{ tariff: "2026-01-01", from: "2024-12-01", to: "2025-11-30" }], refused: [] };
+  page = await Page.open({ answer: others });
+  await page.go("gas");
+  await page.press(`bill:${bill.key}`, `bill:${bill.key}:delete`);
+  check("names them", page.text.includes("The tariff from 01/01/2026 then takes the bill 12/01/2024 – 11/30/2025."), page.text.slice(0, 1500));
+  page.close();
+  others.gas.bills[0].if_deleted = { others: [], refused: ["2026-01-01"] };
+  page = await Page.open({ answer: others });
+  await page.go("gas");
+  await page.press(`bill:${bill.key}`, `bill:${bill.key}:delete`);
+  check("or says it cannot go", page.text.includes("01/01/2026") && !page.text.includes("next best"), page.text.slice(0, 1500));
+  page.close();
+
+  // Which day is missing
+  const today = new Date();
+  const iso = [today.getFullYear(), today.getMonth() + 1, today.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+  const missing = copy(ANSWER);
+  Object.assign(missing.gas.devices[0].summary.current_year, { missing_days: 1, missing: [[iso, iso]] });
+  page = await Page.open({ answer: missing });
+  check("it says which: today", page.text.includes("1 day missing: today"), page.text.slice(0, 800));
+  page.close();
+
   // Old months from a table
   page = await Page.open();
   await page.go("months");
@@ -226,7 +285,7 @@ async function tests() {
   page.close();
 
   // Another version of ViCare Extras: reload, but not over unsaved changes
-  page = await Page.open({ answer: { ...ANSWER, page_version: "2" } });
+  page = await Page.open({ answer: { ...ANSWER, page_version: "other" } });
   check("it says so", page.root.querySelector(".outdated")?.textContent.includes("not the same version"));
   await page.go("more");
   await page.press("switch:allow_raw_commands", "reload");

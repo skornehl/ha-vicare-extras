@@ -14,8 +14,11 @@ from unittest.mock import patch
 import pytest
 
 from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
 
 from custom_components.vicare_extras.const import DOMAIN, VICARE_DOMAIN
+from custom_components.vicare_extras.costs import DayCost, summarize
+from custom_components.vicare_extras.settings_page import _missing_of
 
 from .gas_setup import IDENT, local, settle, tariff
 from .test_gas_bill_hass import billed
@@ -49,10 +52,12 @@ class Page:
 @pytest.fixture
 async def page(setup, hass_ws_client):  # noqa: F811
     async def open_page(*tariffs: dict[str, Any], **kw: Any) -> Page:
-        # The web server first, as in Home Assistant: the page is served at the start.
-        client = await hass_ws_client(setup.hass)
+        # The web server first, kept open for new routes as Home Assistant's own
+        # server keeps it; not every test client does that.
+        assert await async_setup_component(setup.hass, "http", {})
+        setup.hass.http.app._router.freeze = lambda: None  # noqa: SLF001
         await setup.start(*tariffs, **kw)
-        return Page(setup, client)
+        return Page(setup, await hass_ws_client(setup.hass))
 
     return open_page
 
@@ -79,17 +84,44 @@ async def test_what_the_page_reads(page) -> None:
     bill, = gas["bills"]
     assert (bill["tariffs"], bill["gives_factor"], bill["factor"]) == ([second["id"]], False, 9.9)
     assert bill["missing"] == [["2023-03-01", "2023-03-31"]]
+    # Without it the tariff would have no way from m³ to kWh: it cannot go.
+    assert bill["if_deleted"] == {"others": [], "refused": ["2025-11-16"]}
     # Costs since the start of each tariff, as the sensors have them.
     assert first["cost"] is not None and second["cost"] is not None
     device, = gas["devices"]
     assert device["id"] == _device_id(view.setup)
     assert device["summary"]["previous_day"]["period"] == "2025-12-09"
+    assert (device["summary"]["previous_day"]["missing_days"], device["summary"]["previous_day"]["missing"]) == (0, [])
+    # The page names the missing days; they are as many as the overview counts.
+    for item in filter(None, device["summary"].values()):
+        named = sum((date.fromisoformat(b) - date.fromisoformat(a)).days + 1 for a, b in item["missing"])
+        assert named == item["missing_days"], item
     year = device["years"][0]
     assert year["year"] == "2025"
     december = year["months"][0]
     assert (december["month"], december["heating"]["source"]) == ("2025-12", "running")
     november = year["months"][1]
     assert (november["heating"]["value"], november["heating"]["source"]) == (120.0, "viessmann")
+
+
+@pytest.mark.parametrize("today_known", [False, True])
+def test_the_missing_days_are_those_the_overview_counts(today_known: bool) -> None:
+    """Days without a cost and days with a circuit missing; today only when it has begun."""
+    cost = DayCost(1.0, 10.0, 6.0, 4.0, 1.0, 0.2)
+    today = date(2025, 3, 10)
+    days = {date(2025, 3, d): cost for d in (1, 4, 5, 6, 8, 9)} | {date(2025, 3, 5): DayCost(1.0, 10.0, 6.0, 4.0, 1.0, 0.2, incomplete=True)}
+    days |= {date(2024, 12, 31): cost} | ({today: DayCost(1.0, 10.0, 6.0, 4.0, 1.0, 0.2, incomplete=True)} if today_known else {})
+    periods = summarize(days, today)
+    for label, expected in {
+        "2025-03": [["2025-03-02", "2025-03-03"], ["2025-03-05", "2025-03-05"], ["2025-03-07", "2025-03-07"]] + ([["2025-03-10", "2025-03-10"]] if today_known else []),
+        "2025": [["2025-01-01", "2025-02-28"], ["2025-03-02", "2025-03-03"], ["2025-03-05", "2025-03-05"], ["2025-03-07", "2025-03-07"]] + ([["2025-03-10", "2025-03-10"]] if today_known else []),
+        "2025-03-05": [["2025-03-05", "2025-03-05"]],
+        "2025-03-04": [],
+    }.items():
+        period = periods.month.get(label) or periods.year.get(label) or periods.day[label]
+        missing = _missing_of(periods, label, today)
+        assert missing == expected, label
+        assert sum((date.fromisoformat(b) - date.fromisoformat(a)).days + 1 for a, b in missing) == period.missing_days
 
 
 async def test_only_for_administrators(page, hass_ws_client, hass_read_only_access_token) -> None:

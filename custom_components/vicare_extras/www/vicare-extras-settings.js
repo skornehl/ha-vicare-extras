@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "1";
+  const PAGE_VERSION = "2";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "months", "more"];
@@ -48,16 +48,30 @@
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  /** A number as typed: decimal comma or point; "" is none, anything else is wrong. */
-  function parse(text) {
-    const cleaned = String(text).trim().replace(/\s/g, "");
+  /**
+   * A number as typed: "" is none, anything that is no number is wrong. The
+   * decimal mark is that of the language; the other mark before exactly three
+   * digits groups thousands (4.500 in German), otherwise it is a decimal mark too.
+   */
+  function parse(text, decimal = ".") {
+    const cleaned = String(text).trim().replace(/[\s\u00a0']/g, "");
     if (cleaned === "") return null;
-    const normal = cleaned.includes(",") && cleaned.includes(".")
-      ? cleaned.replace(cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".") ? /\./g : /,/g, "").replace(",", ".")
-      : cleaned.replace(",", ".");
+    const other = decimal === "," ? "." : ",";
+    let normal;
+    if (cleaned.includes(",") && cleaned.includes(".")) {
+      const mark = cleaned.lastIndexOf(",") > cleaned.lastIndexOf(".") ? "," : ".";
+      normal = cleaned.split(mark === "," ? "." : ",").join("").replace(mark, ".");
+    } else if (cleaned.includes(other) && /^-?[1-9]\d{0,2}([.,]\d{3})+$/.test(cleaned)) {
+      normal = cleaned.split(other).join("");
+    } else {
+      normal = cleaned.replace(",", ".");
+    }
     const value = Number(normal);
     return /^-?\d*\.?\d+$/.test(normal) && Number.isFinite(value) ? value : NaN;
   }
+
+  /** Placeholders that are no amount, such as a version or the line of a table. */
+  const AS_IS = new Set(["version", "line", "cell", "param", "params", "command", "commands", "device_id", "entry", "name", "text"]);
 
   /** Something that is stored, and what was changed of it on the page. */
   class Draft {
@@ -337,6 +351,15 @@
       return new Intl.NumberFormat(this._language, { minimumFractionDigits: digits, maximumFractionDigits: at_most }).format(value);
     }
 
+    /** A number to type in: no grouping, at most six decimals. */
+    _plain(value) {
+      return new Intl.NumberFormat(this._language, { maximumFractionDigits: 6, useGrouping: false }).format(Number(value.toPrecision(12)));
+    }
+
+    get _decimal() {
+      return new Intl.NumberFormat(this._language).formatToParts(1.5).find((part) => part.type === "decimal")?.value || ".";
+    }
+
     _money(value) {
       if (value === null || value === undefined) return "–";
       try {
@@ -350,6 +373,15 @@
       if (!iso) return "";
       const [year, month, day] = iso.split("-").map(Number);
       return new Intl.DateTimeFormat(this._language, { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(Date.UTC(year, month - 1, day));
+    }
+
+    /** Runs of days, at most three; today is today, it may only not be complete yet. */
+    _days(runs) {
+      const now = new Date();
+      const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+      const day = (iso) => (iso === today ? this._t("today") : this._date(iso));
+      const shown = runs.slice(0, 3).map(([first, last]) => (first === last ? day(first) : `${day(first)} – ${day(last)}`));
+      return runs.length > 3 ? `${shown.join(", ")} …` : shown.join(", ");
     }
 
     _month(label, withYear = false) {
@@ -371,7 +403,17 @@
     _errorText(error) {
       const texts = this._texts.error;
       const text = this._texts.text[`error_${error.error}`] ?? texts[error.error] ?? error.error;
-      return text.replace(/\{(\w+)\}/g, (found, name) => error.placeholders?.[name] ?? found);
+      return text.replace(/\{(\w+)\}/g, (found, name) => (name in (error.placeholders || {}) ? this._local(name, error.placeholders[name]) : found));
+    }
+
+    /** Numbers and days that ViCare Extras puts into a text, as the page writes them. */
+    _local(name, value) {
+      const text = String(value);
+      if (/^-?\d+(\.\d+)?$/.test(text) && !AS_IS.has(name)) {
+        const digits = text.includes(".") ? text.split(".")[1].length : 0;
+        return this._number(Number(text), digits, digits);
+      }
+      return text.replace(/\b(20\d\d-\d\d-\d\d)\b/g, (day) => this._date(day));
     }
 
     _label(key) {
@@ -506,12 +548,13 @@
     _numberInput(draft, name, { factor = 1, unit = "", width = 92 } = {}) {
       const value = draft.get(name);
       const typed = draft.typed.get(name);
-      const shown = typed ?? (value === null || value === undefined ? "" : this._number(value * factor, 0, 6).replace(/\s/g, ""));
+      // Without grouping: what is shown has to be read back the same way.
+      const shown = typed ?? (value === null || value === undefined ? "" : this._plain(value * factor));
       return [
         h("input", {
           type: "text", inputmode: "decimal", value: shown, style: `width:${width}px`, "data-focus": `${draft.key}:${name}`,
           oninput: (event) => {
-            const entered = parse(event.target.value);
+            const entered = parse(event.target.value, this._decimal);
             draft.typed.set(name, event.target.value);
             if (Number.isNaN(entered)) {
               draft.errors = [...draft.errors.filter((error) => error.setting !== name), { setting: name, error: "invalid" }];
@@ -599,7 +642,7 @@
         const split = (period) => period && period.hot_water > 0 ? this._t("split", { heating: this._money(period.heating), hot_water: this._money(period.hot_water) }) : null;
         const marks = (period) => period && [
           period.estimated_days ? this._n("estimated_days", period.estimated_days) : null,
-          period.missing_days ? this._n("missing_days", period.missing_days) : null,
+          period.missing_days ? `${this._n("missing_days", period.missing_days)}: ${this._days(period.missing)}` : null,
         ].filter(Boolean).join(" · ");
         const row = (icon, key, label) => {
           const period = summary[key];
@@ -767,7 +810,7 @@
         this._field(draft, "kwh", this._label("kwh"), this._numberInput(draft, "kwh", { unit: "kWh", width: 110 })),
         h("div", { class: "field" }, h("div", { class: "label" }), h("div", { class: "control" }, this._billResult(draft))),
       ];
-      const remove = draft.isNew ? null : this._ask(draft, this._t("delete_bill_text"), this._t("delete_bill"), () => this._deleteBill(draft));
+      const remove = draft.isNew ? null : this._ask(draft, this._deleteBillText(draft.id), this._t("delete_bill"), () => this._deleteBill(draft));
       return h("div", { class: "sub", "data-form": draft.key }, fields,
         draft.errors.filter((error) => error.setting === "base").map((error) => h("div", { class: "error", role: "alert" }, this._errorText(error))),
         this._foot(draft, () => this._saveBill(draft), { create: draft.isNew, remove }));
@@ -776,7 +819,12 @@
     /** What the check says while a bill is typed; its place is kept, so nothing jumps. */
     _billResult(draft) {
       const check = draft.check;
-      if (!check) return h("div", { class: "res empty" }, this._t(draft.changes ? "checking" : "bill_enter"));
+      if (!check && !draft.isNew && !draft.asked) {
+        // A stored bill shows what it is now: the same check, with the bill in place of itself.
+        draft.asked = true;
+        this._checkBillSoon(draft, 0);
+      }
+      if (!check) return h("div", { class: "res empty" }, this._t(draft.changes || !draft.isNew ? "checking" : "bill_enter"));
       if (check.error) return h("div", { class: "res bad", role: "status" }, this._errorText({ error: check.error, placeholders: check.placeholders }));
       const lines = [
         h("b", null, this._t("bill_factor", {
@@ -789,7 +837,7 @@
       return h("div", { class: "res", role: "status" }, lines);
     }
 
-    _checkBillSoon(draft) {
+    _checkBillSoon(draft, delay = 400) {
       clearTimeout(this._timers.get(draft.key));
       draft.check = null;
       const bill = { kwh: draft.get("kwh"), from: draft.get("from"), to: draft.get("to") };
@@ -803,7 +851,17 @@
           draft.check = { error: err?.message || String(err) };
         }
         this._render();
-      }, 400));
+      }, delay));
+    }
+
+    /** What its tariffs take instead, said before deleting. */
+    _deleteBillText(key) {
+      const after = this._data.gas.bills.find((bill) => bill.key === key)?.if_deleted;
+      if (!after) return this._t("delete_bill_text");
+      if (after.refused.length) return this._errorText({ error: "bill_needed", placeholders: { tariffs: after.refused.join(", ") } });
+      if (!after.others.length) return this._t("delete_bill_text");
+      const each = after.others.map((other) => this._t("delete_bill_each", { date: this._date(other.tariff), from: this._date(other.from), to: this._date(other.to) }));
+      return `${each.join(" ")} ${this._t("delete_bill_ask")}`;
     }
 
     async _saveBill(draft) {
