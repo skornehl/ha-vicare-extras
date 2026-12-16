@@ -587,6 +587,43 @@ Good to know:
   from the statistics. They stay as they are and do not follow later tariff
   changes; `kept_cost_days` in the diagnostics says how many there are.
 
+### Settings page (since v1.7)
+
+The gear of ViCare Extras (*Settings → Devices & services → ViCare Extras*)
+opens a page for administrators with everything about the gas costs in one
+place. It stores exactly what the dialogs and actions store, with the same
+checks, and only what you changed.
+
+![The tariffs and bills on the settings page](docs/settings-gas.png)
+
+- **Overview:** the costs of yesterday, last month, this year and last year,
+  and what is missing: days inside a tariff without a gas value, a bill that no
+  longer gives a factor, no tariff at all.
+- **Gas:** the tariffs with their prices (in cents where the currency has them)
+  and their costs so far. A **bill** is entered once and goes into every tariff
+  of its time; the page shows the factor while you type, and before saving which
+  tariffs get it. If a tariff that runs on already has an older bill of its own,
+  it keeps it: a new tariff with the same prices begins on the first day of the
+  new bill instead, so the years before do not change. The page says so before
+  saving; delete that new tariff to undo it.
+- **Old months:** paste month, heating and hot water from a spreadsheet (tab,
+  semicolon or spaces; decimal comma or point; 2021-08, 08/2021 or 08.2021; a
+  first line with headers is understood). It is checked like
+  [`import_gas_months`](#vicare_extrasimport_gas_months) before anything is
+  saved. Below are all known months by year with where they come from; entered
+  ones can be changed and taken out.
+- **More:** the options of the integration.
+
+![Old months on the settings page](docs/settings-months.png)
+
+If somebody else changed something in the meantime, nothing is saved and the
+page says so; your changes stay. Changes you did not save are kept when you
+leave the page. After an update the page says when it is not the same version as
+ViCare Extras: reload it then.
+
+To have the gear open the options dialog again, choose *⋮ → Reconfigure* and
+switch off *Settings page*. The page stays at `/vicare-extras-settings`.
+
 ## Actions
 
 All actions have the optional field `device_id`: the ViCare device to use.
@@ -971,7 +1008,9 @@ Settings -> Devices & services -> ViCare Extras -> Configure:
 | Import daily gas consumption into long-term statistics | off | see [Daily gas in the long-term statistics](#daily-gas-in-the-long-term-statistics-opt-in) |
 
 Gas prices are not an option but entries of their own, see
-[Gas tariffs and costs](#gas-tariffs-and-costs-since-v16).
+[Gas tariffs and costs](#gas-tariffs-and-costs-since-v16). The gear opens the
+[settings page](#settings-page-since-v17) with these options under *More*; *⋮ →
+Reconfigure* gives the gear back to the options dialog.
 
 ## Removal
 

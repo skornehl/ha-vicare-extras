@@ -131,7 +131,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
     if families:
         _async_start_statistics_import(hass, entry, coordinator, families)
     try:
-        await async_show_page(hass)
+        await async_show_page(hass, entry)
     except Exception:  # noqa: BLE001 - ViCare Extras works without its page
         _LOGGER.exception("Could not set up the settings page")
     return True

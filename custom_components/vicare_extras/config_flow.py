@@ -33,6 +33,7 @@ from .const import (
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
+    CONF_SETTINGS_PAGE,
     DOMAIN,
     SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
@@ -105,6 +106,23 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema(_calorific_schema(None))
         )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """What the gear opens: the settings page or the options dialog.
+
+        Here, because the gear itself opens the page: this form does not need it.
+        """
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            return self.async_update_reload_and_abort(
+                entry, data_updates={CONF_SETTINGS_PAGE: bool(user_input[CONF_SETTINGS_PAGE])}
+            )
+        schema = vol.Schema(
+            {vol.Required(CONF_SETTINGS_PAGE, default=entry.data.get(CONF_SETTINGS_PAGE, True)): BooleanSelector()}
+        )
+        return self.async_show_form(step_id="reconfigure", data_schema=schema)
 
     @staticmethod
     @callback

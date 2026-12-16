@@ -13,9 +13,11 @@ false, and the page asks again.
 
 The log only names what was changed: no prices, bills or quantities.
 
-The page is registered without a place in the sidebar. ViCare Extras works
-without it: when the frontend is missing or something fails here, only the
-page is not there.
+The gear of the integration opens it, and the page is in no sidebar. Home
+Assistant links to the options dialog nowhere else then, so "Reconfigure" has a
+switch that gives the gear back to the dialog: that form does not need the page.
+ViCare Extras works without it: when the frontend is missing or something fails
+here, the gear opens the dialog.
 """
 
 from __future__ import annotations
@@ -51,6 +53,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_ALLOW_RAW_COMMANDS,
+    CONF_SETTINGS_PAGE,
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
@@ -116,15 +119,16 @@ _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # browser keeps a page under its name until it loads everything again, so after
 # an update only a new name brings the new page. The file takes the version from
 # its address.
-PAGE_VERSION = "5"
+PAGE_VERSION = "6"
 PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
 PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
 PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"
 # Not "vicare-extras": that may well be a dashboard of the user.
 PAGE_PATH = "vicare-extras-settings"
-# Whether the file is served, and whether the page is registered.
+# Whether the file is served, and what the gear opens since the page was
+# registered: our domain, or None for the dialog.
 _SERVED: HassKey[bool] = HassKey(f"{DOMAIN}_page_served")
-_SHOWN: HassKey[bool] = HassKey(f"{DOMAIN}_page_shown")
+_GEAR: HassKey[str | None] = HassKey(f"{DOMAIN}_page_gear")
 # How a tariff gets from m³ to kWh on the page.
 CONF_CONVERSION = "conversion"
 BY_BILL, BY_CALORIFIC = "bill", "calorific"
@@ -188,27 +192,32 @@ async def async_serve_page(hass: HomeAssistant) -> None:
     hass.data[_SERVED] = True
 
 
-async def async_show_page(hass: HomeAssistant) -> None:
-    """Register the page, once; without a title it is in no sidebar.
+async def async_show_page(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Register the page, or change what the gear opens; without a title it is in no sidebar.
 
-    Not again when the entry loads again: whoever is on the page stays there.
+    Nothing happens without a change: saving on the page loads the entry again,
+    and whoever is on it must not be thrown out.
     """
-    if not hass.data.get(_SERVED) or hass.data.get(_SHOWN):
+    gear = DOMAIN if entry.data.get(CONF_SETTINGS_PAGE, True) else None
+    if not hass.data.get(_SERVED) or (_GEAR in hass.data and hass.data[_GEAR] == gear):
         return
+    async_hide_page(hass)
     await async_register_panel(
         hass,
         frontend_url_path=PAGE_PATH,
         webcomponent_name=PAGE_ELEMENT,
         module_url=f"{PAGE_URL}?v={PAGE_VERSION}",
         require_admin=True,
+        config_panel_domain=gear,
     )
-    hass.data[_SHOWN] = True
+    hass.data[_GEAR] = gear
 
 
 @callback
 def async_hide_page(hass: HomeAssistant) -> None:
     """Take the page away, if it is ours."""
-    if hass.data.pop(_SHOWN, False):
+    if _GEAR in hass.data:
+        del hass.data[_GEAR]
         async_remove_panel(hass, PAGE_PATH)
 
 

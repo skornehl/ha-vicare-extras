@@ -31,6 +31,7 @@ VERSIONS = {
     "3": "2bfc2b531362a4d4c5957b2e9871770dd6a978acc19bcb06782ae01ee351e94c",
     "4": "46eb825756ab0325fedff96bd9fb5791872f8be67965c9de2bc5f2448e814474",
     "5": "fdb6684a8d9f99d12c4d006402ca872f83e904da04e9095864b4fbfb894eab9f",
+    "6": "072277629f330ea86cbce83cce9a212b75fb4d6a8e569c2cfa8b3d9d344a615d",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -82,7 +83,9 @@ def test_every_error_of_vicare_extras_has_a_text() -> None:
     code = "".join((PAGE_FILE.parent.parent / name).read_text("utf-8") for name in ("settings_page.py", "tariffs.py", "months_table.py"))
     problems = set(re.findall(r'"(table_[a-z]+)"', code))
     errors = set(re.findall(r'_Wrong\([^,]+, "([a-z_]+)"', code)) | set(re.findall(r'BillAnswer\(error="([a-z_]+)"', code))
-    assert {"bill_no_tariff", "bill_days_missing", "table_ambiguous", "table_columns"} <= errors | problems
+    # What check_conversion answers: the commands pass it on as it is.
+    errors |= set(re.findall(r'return \{CONF_[A-Z_]+: "([a-z_]+)"\}', code))
+    assert {"bill_no_tariff", "bill_days_missing", "table_ambiguous", "table_columns", "conversion_missing", "factor_out_of_range"} <= errors | problems
     for language in ("en", "de", "nl"):
         texts = read_page_texts(language)
         assert not [p for p in problems if p not in texts["text"]], language
@@ -173,3 +176,48 @@ async def test_the_page_in_a_browser(frontend, page) -> None:  # noqa: F811
     assert not failed, "\n\n".join(failed)
     assert len(results) >= 30
     assert DOMAIN in SCRIPT
+
+
+async def _reconfigure(hass, entry, **user_input: Any) -> Any:
+    flow = hass.config_entries.flow
+    form = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+    assert form["step_id"] == "reconfigure"
+    shown = {str(key): key.default() for key in form["data_schema"].schema}
+    result = await flow.async_configure(form["flow_id"], {**shown, **user_input})
+    await settle(hass)
+    return shown, result
+
+
+def _gear(hass) -> str | None:
+    """What the gear of ViCare Extras opens: the page, or None for the dialog."""
+    panels = hass.data.get(DATA_PANELS, {}).items()
+    return next((path for path, panel in panels if panel.config_panel_domain == DOMAIN), None)
+
+
+async def test_the_gear_opens_the_page_and_can_open_the_dialog_again(frontend, page) -> None:  # noqa: F811
+    view = await page()
+    hass, entry = view.setup.hass, view.setup.entry
+    assert _gear(hass) == PAGE_PATH
+    shown, result = await _reconfigure(hass, entry, settings_page=False)
+    assert (shown, result["reason"]) == ({"settings_page": True}, "reconfigure_successful")
+    assert entry.data["settings_page"] is False and _gear(hass) is None
+    # The page is still there for whoever knows its address, and the options dialog is back.
+    assert _panel(hass) is not None
+    options = await hass.config_entries.options.async_init(entry.entry_id)
+    assert options["step_id"] == "init"
+    hass.config_entries.options.async_abort(options["flow_id"])
+    # Also after loading again.
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await settle(hass)
+    assert _gear(hass) is None
+    await _reconfigure(hass, entry, settings_page=True)
+    assert _gear(hass) == PAGE_PATH
+
+
+async def test_reconfigure_without_the_page(setup) -> None:  # noqa: F811
+    """Without a frontend the gear opens the dialog, and the switch can be set all the same."""
+    await setup.start()
+    assert _gear(setup.hass) is None
+    _, result = await _reconfigure(setup.hass, setup.entry, settings_page=False)
+    assert result["reason"] == "reconfigure_successful"
+    assert setup.entry.data["settings_page"] is False

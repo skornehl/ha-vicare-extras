@@ -23,6 +23,8 @@ CONF_IMPORT_ELECTRICITY = "import_electricity_statistics"
 CONF_IMPORT_GAS = "import_gas_statistics"
 # Config subentries with the gas prices from a date on (costs.py).
 SUBENTRY_GAS_TARIFF = "gas_tariff"
+# Entry data: whether the gear opens the settings page (default) or the dialog.
+CONF_SETTINGS_PAGE = "settings_page"
 
 # How often the already-fetched PyViCare cache is re-read. This never
 # touches the network - the core integration owns all API traffic.
