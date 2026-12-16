@@ -1,0 +1,266 @@
+<!doctype html>
+<!--
+  Tests of the settings page in a browser, with a made-up Home Assistant.
+  tests/test_settings_page_ui_hass.py fills in the script and what ViCare Extras
+  answers, opens it in headless Chromium and reads #result.
+-->
+<html>
+<head><meta charset="utf-8"></head>
+<body>
+<pre id="result">running</pre>
+<script id="data" type="application/json">__DATA__</script>
+<script type="module">
+import "__SCRIPT__";
+
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const { answer: ANSWER, texts: TEXTS, element: ELEMENT } = DATA;
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: Boolean(ok), detail: detail === undefined ? "" : typeof detail === "string" ? detail : JSON.stringify(detail) });
+}
+const is = (name, found, wanted) => check(name, JSON.stringify(found) === JSON.stringify(wanted), { found, wanted });
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const copy = (value) => JSON.parse(JSON.stringify(value));
+
+/** What ViCare Extras does: answer, keep what is sent, refuse an old revision. */
+class Server {
+  constructor(answer = ANSWER) {
+    this.answer = copy(answer);
+    this.sent = [];
+    this.result = null;
+    this.error = null;
+    this.ready = true;
+  }
+  get() {
+    return { ...copy(this.answer), ready: this.ready };
+  }
+  handle(message) {
+    const command = message.type.replace("vicare_extras/settings/", "");
+    if (command === "get") return this.get();
+    if (command === "read_table") {
+      const months = message.text.trim().split("\n").map((line) => line.split("\t")).filter((cells) => /^\d{4}-\d\d$/.test(cells[0]))
+        .map(([month, heating, hot_water]) => ({ month, heating: Number(heating.replace(",", ".")), hot_water: Number(hot_water.replace(",", ".")) }));
+      return { months, problems: [], columns: {} };
+    }
+    this.sent.push(copy(message));
+    if (this.error) throw this.error;
+    if (this.result) return copy(this.result);
+    if (command === "check_bill") return { error: null, placeholders: {}, quantity: 500, days: 365, estimated_days: 12, missing: [], factor: 10.25, tariffs: ["2025-01-01"], split: "2025-06-01", refused: [] };
+    if (command === "check_months") return { saved: false, unit: "m³", months: message.months.map((m) => ({ month: m.month, heating: { use: "whole_month" }, hot_water: { use: "whole_month" } })), differences: [], years: [] };
+    return { saved: true, ...this.get() };
+  }
+}
+
+function makeHass(server, { language = "en" } = {}) {
+  const asked = [];
+  return {
+    asked,
+    locale: { language },
+    language,
+    async callWS(message) {
+      asked.push(copy(message));
+      await tick();
+      if (message.type === "vicare_extras/settings/texts") return TEXTS[message.language] || TEXTS.en;
+      return server.handle(message);
+    },
+  };
+}
+
+/** The page, opened like Home Assistant does it. */
+class Page {
+  reloads = 0;
+  static async open(options = {}) {
+    const page = new Page();
+    page.server = options.server || new Server(options.answer);
+    page.hass = makeHass(page.server, options);
+    await page.show(options.element || ELEMENT);
+    return page;
+  }
+  async show(element) {
+    this.node = document.createElement(element);
+    this.node._reload = () => { this.reloads += 1; };
+    document.body.append(this.node);
+    this.node.hass = this.hass;
+    await this.settle();
+  }
+  async settle(ms = 0) {
+    for (let i = 0; i < 8; i++) await tick();
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
+    for (let i = 0; i < 8; i++) await tick();
+  }
+  leave() { this.node.remove(); }
+  close() { this.node._drafts.clear(); this.node._paste = null; this.leave(); }
+  get root() { return this.node.shadowRoot; }
+  get text() { return this.root.querySelector("main")?.textContent || ""; }
+  at(focus) {
+    const found = this.root.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
+    if (!found) throw new Error(`nothing to press: ${focus} in ${[...this.root.querySelectorAll("[data-focus]")].map((n) => n.dataset.focus).join(", ")}`);
+    return found;
+  }
+  has(focus) { return Boolean(this.root.querySelector(`[data-focus="${CSS.escape(focus)}"]`)); }
+  async press(...focuses) {
+    for (const focus of focuses) {
+      this.at(focus).click();
+      await this.settle();
+    }
+  }
+  async type(focus, value, ms = 0) {
+    const input = this.at(focus);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await this.settle(ms);
+  }
+  async date(focus, value) {
+    const input = this.at(focus);
+    input.value = value;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await this.settle();
+  }
+  go(tab) { return this.press(`tab:${tab}`); }
+  sent(command) { return this.server.sent.filter((message) => message.type === `vicare_extras/settings/${command}`); }
+}
+
+const gas = ANSWER.gas;
+const tariff = gas.tariffs.at(-1);
+const bill = gas.bills[0];
+const device = gas.devices[0];
+
+async function tests() {
+  is("the element has the version in its name", Boolean(customElements.get(ELEMENT)), true);
+
+  // Tabs and texts
+  let page = await Page.open();
+  is("tabs", [...page.root.querySelectorAll("nav button")].map((b) => b.textContent), ["Overview", "Gas", "Old months", "More"]);
+  check("no text is missing", !page.root.textContent.includes("⟨"), page.root.textContent.match(/⟨\w+⟩/g));
+  check("costs of yesterday", page.text.includes("Yesterday") && page.text.includes("€"), page.text.slice(0, 400));
+  page.close();
+  // Two devices: each has its name.
+  const two = copy(ANSWER);
+  two.gas.devices.push({ ...copy(two.gas.devices[0]), id: "other", name: "Second" });
+  page = await Page.open({ answer: two });
+  check("a name is text, never HTML", page.text.includes("<b>Boiler</b>") && page.text.includes("Second") && !page.root.querySelector("main p b"), page.text.slice(0, 200));
+  for (const tab of ["gas", "months", "more"]) {
+    await page.go(tab);
+    check(`no text is missing on ${tab}`, !page.root.textContent.includes("⟨"), page.root.textContent.match(/⟨\w+⟩/g));
+  }
+  page.close();
+
+  // Prices in the small unit of the currency
+  page = await Page.open();
+  await page.go("gas");
+  check("prices in ct", page.text.includes("ct per kWh"), page.text.slice(0, 600));
+  await page.press(`tariff:${tariff.id}`);
+  is("the price is typed in ct", page.at(`tariff:${tariff.id}:price`).value, new Intl.NumberFormat("en", { maximumFractionDigits: 6 }).format(tariff.data.price * 100).replace(/,/g, ""));
+  await page.type(`tariff:${tariff.id}:price`, "12,5");
+  await page.press(`tariff:${tariff.id}:save`);
+  is("only what was changed is sent, in the unit it is stored in", page.sent("save_tariff").map((m) => [m.tariff, m.changes, m.revision]), [[tariff.id, { price: 0.125 }, tariff.revision]]);
+  page.close();
+
+  // Somebody else was faster
+  let server = new Server();
+  server.error = { code: "changed", message: "The tariff changed in the meantime" };
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`);
+  await page.type(`tariff:${tariff.id}:price`, "9");
+  await page.press(`tariff:${tariff.id}:save`);
+  check("it says so and keeps the change", page.text.includes("Somebody else changed this") && page.node._drafts.get(`tariff:${tariff.id}`).changes === 1, page.text.slice(0, 300));
+  check("the first thing that is wrong has the focus", page.root.activeElement?.classList.contains("message"), page.root.activeElement?.outerHTML);
+  page.close();
+
+  // Errors at their field
+  server = new Server();
+  server.result = { saved: false, errors: [{ setting: "valid_from", error: "date_exists", placeholders: {} }] };
+  page = await Page.open({ server });
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`);
+  await page.date(`tariff:${tariff.id}:valid_from`, "2024-06-01");
+  await page.press(`tariff:${tariff.id}:save`);
+  check("the dialog's text for the error", page.text.includes(TEXTS.en.error.date_exists), page.text.slice(0, 600));
+  check("the tab shows that something is wrong", page.at("tab:gas").classList.contains("wrong"));
+  page.close();
+
+  // A bill: the factor while it is typed, and the new tariff it makes
+  page = await Page.open();
+  await page.go("gas");
+  await page.press("bill:add");
+  await page.date("bill:new:from", "2025-06-01");
+  await page.date("bill:new:to", "2026-05-31");
+  await page.type("bill:new:kwh", "5250", 500);
+  is("the check is asked once typing stops", page.sent("check_bill").map((m) => m.bill), [{ kwh: 5250, from: "2025-06-01", to: "2026-05-31" }]);
+  check("the factor is shown", page.text.includes("10.250 kWh per m³"), page.text.slice(0, 900));
+  check("the new tariff is said before saving, with its date and how to undo it", page.text.includes("From 06/01/2025 on a new tariff") && page.text.includes("delete the tariff from 06/01/2025"), page.text.slice(0, 1200));
+  await page.press("bill:new:save");
+  is("the bill is sent", page.sent("save_bill").map((m) => [m.bill, m.revision]), [[{ kwh: 5250, from: "2025-06-01", to: "2026-05-31" }, gas.revision]]);
+  page.close();
+
+  // Old months from a table
+  page = await Page.open();
+  await page.go("months");
+  await page.type("paste", "2021-08\t12,4\t31,6\n2021-09\t27,3\t33,8", 400);
+  check("months found", page.text.includes("2 months found"), page.text.slice(0, 500));
+  await page.press("paste:check");
+  is("checked first", page.sent("check_months").map((m) => [m.device_id, m.months.length]), [[device.id, 2]]);
+  await page.press("paste:save");
+  is("then entered", page.sent("save_months").map((m) => [m.device_id, m.months, m.revision]), [[device.id, [{ month: "2021-08", heating: 12.4, hot_water: 31.6 }, { month: "2021-09", heating: 27.3, hot_water: 33.8 }], device.revision]]);
+  page.close();
+
+  // Options with the bar at the bottom
+  page = await Page.open();
+  await page.go("more");
+  check("no bar without changes", !page.root.querySelector(".bar"));
+  await page.press("switch:import_gas_statistics");
+  check("the bar with one change", page.root.querySelector(".bar")?.textContent.includes("1 change"));
+  await page.press("options:new:save");
+  is("only the changed option", page.sent("save_options").map((m) => m.changes), [{ import_gas_statistics: true }]);
+  page.close();
+
+  // Unsaved changes survive leaving the page, also into another version
+  page = await Page.open();
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`);
+  await page.type(`tariff:${tariff.id}:price`, "13");
+  page.leave();
+  page = await Page.open();
+  is("kept", [page.node._tab, page.node._drafts.get(`tariff:${tariff.id}`)?.get("price")], ["gas", 0.13]);
+  page.close();
+
+  // Another version of ViCare Extras: reload, but not over unsaved changes
+  page = await Page.open({ answer: { ...ANSWER, page_version: "2" } });
+  check("it says so", page.root.querySelector(".outdated")?.textContent.includes("not the same version"));
+  await page.go("more");
+  await page.press("switch:allow_raw_commands", "reload");
+  is("held while something is not saved", page.reloads, 0);
+  check("and says why", page.root.querySelector(".outdated").textContent.includes("Save or discard"));
+  await page.press("options:new:discard", "reload");
+  is("reloaded", page.reloads, 1);
+  page.close();
+
+  // Without a gas device there is only More
+  page = await Page.open({ answer: { ...ANSWER, gas: null } });
+  is("only More", [...page.root.querySelectorAll("nav button")].map((b) => b.textContent), ["More"]);
+  page.close();
+
+  // In German, with euros
+  page = await Page.open({ language: "de" });
+  await page.go("gas");
+  check("ct je kWh", page.text.includes("ct je kWh"), page.text.slice(0, 400));
+  page.close();
+
+  // While the costs are worked out again it asks again
+  server = new Server();
+  server.ready = false;
+  page = await Page.open({ server });
+  check("it says it is working", page.text.includes("worked out again"));
+  server.ready = true;
+  await page.settle(600);
+  check("and stops once they are", !page.text.includes("worked out again"), page.text.slice(0, 200));
+  page.close();
+}
+
+tests().catch((err) => check("the tests ran", false, String(err?.stack || err))).finally(() => {
+  document.getElementById("result").textContent = JSON.stringify(results);
+});
+</script>
+</body>
+</html>

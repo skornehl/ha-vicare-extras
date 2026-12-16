@@ -49,8 +49,10 @@ class Page:
 @pytest.fixture
 async def page(setup, hass_ws_client):  # noqa: F811
     async def open_page(*tariffs: dict[str, Any], **kw: Any) -> Page:
+        # The web server first, as in Home Assistant: the page is served at the start.
+        client = await hass_ws_client(setup.hass)
         await setup.start(*tariffs, **kw)
-        return Page(setup, await hass_ws_client(setup.hass))
+        return Page(setup, client)
 
     return open_page
 

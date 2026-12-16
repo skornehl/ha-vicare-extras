@@ -1,4 +1,4 @@
-"""The commands of the settings page: what it reads and how it stores changes.
+"""The settings page: served from www/, what it reads and how it stores changes.
 
 Only for administrators. Everything is stored as the dialogs and actions store
 it: the options of the entry, gas tariffs as subentries with a bill in every
@@ -12,11 +12,16 @@ loads once (see __init__.py). Until the costs are worked out again `ready` is
 false, and the page asks again.
 
 The log only names what was changed: no prices, bills or quantities.
+
+The page is registered without a place in the sidebar. ViCare Extras works
+without it: when the frontend is missing or something fails here, only the
+page is not there.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from datetime import date, timedelta
 import hashlib
 import json
@@ -26,6 +31,9 @@ from typing import TYPE_CHECKING, Any
 
 
 
+from homeassistant.components.frontend import async_remove_panel
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.components.panel_custom import async_register_panel
 from homeassistant.components.websocket_api import async_register_command
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.const import ERR_NOT_FOUND
@@ -74,6 +82,7 @@ from .costs import (
 from .gas_actions import CIRCUITS, SCHEMA_IMPORT, months_lock, read_months, still_loaded
 from .months_table import read_table
 from .schema import vol
+from .texts import read_page_texts
 from .tariffs import (
     BillPlan,
     Span,
@@ -102,6 +111,20 @@ ERR_CHANGED = "changed"
 # The coordinator that was loaded when something was stored: its costs are those
 # from before until the entry has loaded again, so the page is not ready.
 _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
+
+# Change it with every change of the page: a test compares it with the file. A
+# browser keeps a page under its name until it loads everything again, so after
+# an update only a new name brings the new page. The file takes the version from
+# its address.
+PAGE_VERSION = "1"
+PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
+PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
+PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"
+# Not "vicare-extras": that may well be a dashboard of the user.
+PAGE_PATH = "vicare-extras-settings"
+# Whether the file is served, and whether the page is registered.
+_SERVED: HassKey[bool] = HassKey(f"{DOMAIN}_page_served")
+_SHOWN: HassKey[bool] = HassKey(f"{DOMAIN}_page_shown")
 # How a tariff gets from m³ to kWh on the page.
 CONF_CONVERSION = "conversion"
 BY_BILL, BY_CALORIFIC = "bill", "calorific"
@@ -142,6 +165,7 @@ SUMMARY = {
 def async_setup_settings_page(hass: HomeAssistant) -> None:
     """Register the commands of the page, once per run."""
     for command in (
+        websocket_texts,
         websocket_get,
         websocket_save_options,
         websocket_save_tariff,
@@ -154,6 +178,46 @@ def async_setup_settings_page(hass: HomeAssistant) -> None:
         websocket_save_months,
     ):
         async_register_command(hass, command)
+
+
+async def async_serve_page(hass: HomeAssistant) -> None:
+    """Serve the file of the page, once per run."""
+    if not await hass.async_add_executor_job(PAGE_FILE.is_file):
+        raise FileNotFoundError(PAGE_FILE)
+    await hass.http.async_register_static_paths([StaticPathConfig(PAGE_URL, str(PAGE_FILE), cache_headers=False)])
+    hass.data[_SERVED] = True
+
+
+async def async_show_page(hass: HomeAssistant) -> None:
+    """Register the page, once; without a title it is in no sidebar.
+
+    Not again when the entry loads again: whoever is on the page stays there.
+    """
+    if not hass.data.get(_SERVED) or hass.data.get(_SHOWN):
+        return
+    await async_register_panel(
+        hass,
+        frontend_url_path=PAGE_PATH,
+        webcomponent_name=PAGE_ELEMENT,
+        module_url=f"{PAGE_URL}?v={PAGE_VERSION}",
+        require_admin=True,
+    )
+    hass.data[_SHOWN] = True
+
+
+@callback
+def async_hide_page(hass: HomeAssistant) -> None:
+    """Take the page away, if it is ours."""
+    if hass.data.pop(_SHOWN, False):
+        async_remove_panel(hass, PAGE_PATH)
+
+
+@require_admin
+@websocket_command({vol.Required("type"): f"{DOMAIN}/settings/texts", vol.Required("language"): str})
+@async_response
+async def websocket_texts(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
+    """Send the texts of the page in the language of the user."""
+    connection.send_result(msg["id"], await hass.async_add_executor_job(read_page_texts, msg["language"]))
 
 
 class _Refused(Exception):
@@ -251,6 +315,9 @@ def answer(hass: HomeAssistant, entry: ConfigEntry, *, stored: bool = False) -> 
     # An unreadable diary never works anything out: there is nothing to wait for.
     worked_out = entry.entry_id not in before and (tracker is None or not tracker.readable or tracker.ready)
     return {
+        # A page of another version says that it is one.
+        "page_version": PAGE_VERSION,
+        "entry_id": entry.entry_id,
         # Not loaded: ViCare Extras is not running, the page cannot change much.
         "loaded": coordinator is not None,
         "ready": not stored and coordinator is not None and worked_out,
