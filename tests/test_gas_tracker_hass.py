@@ -40,6 +40,7 @@ from .gas_setup import (
     add_core_entry,
     add_core_sensor,
     add_extras_entry,
+    add_gas_statistic,
     changes,
     entity_id,
     local,
@@ -74,9 +75,20 @@ class Setup:
         self.vicare = add_core_entry(hass, self.boiler)
         self.entry: Any = None
         self.unit = "cubicMeter"
+        self._moves = 0
+
+    def move_to(self, now: datetime) -> None:
+        """Set the clock, each time a little later than asked for.
+
+        After a round step, like exactly 5 minutes, a timer of the recorder can
+        be due a fraction of a microsecond later. The stopped clock never gets
+        there, and the event loop waits for it without pause.
+        """
+        self._moves += 1
+        self.freezer.move_to(now + timedelta(seconds=1.37 * self._moves))
 
     def report(self, now: datetime, device: int = 0) -> None:
-        self.freezer.move_to(now)
+        self.move_to(now)
         self.boiler.report(self.house.features(now, self.unit), now, device)
 
     async def start(self, *tariffs: dict, today: date = TODAY, options: dict | None = None) -> None:
@@ -92,7 +104,7 @@ class Setup:
         if report:
             self.report(now)
         else:
-            self.freezer.move_to(now)
+            self.move_to(now)
         await self.entry.runtime_data.async_refresh()
         await settle(self.hass)
 
@@ -179,7 +191,7 @@ def _core(setup: Setup, first: date, last: date, share: float = 1.0) -> None:
 async def test_costs_of_the_past_and_of_today(setup, writes) -> None:
     hass = setup.hass
     _core(setup, date(2025, 10, 31), date(2025, 12, 8), share=0.98)
-    await setup.start(tariff("2025-01-01"), options={CONF_IMPORT_GAS: True})
+    await setup.start(tariff("2025-01-01"))
 
     # Days from the core sensors, scaled to Viessmann's month, and from the lists.
     heating = await changes(hass, HEATING)
@@ -229,15 +241,18 @@ async def test_costs_of_the_past_and_of_today(setup, writes) -> None:
 
 
 async def test_statistics_of_others_are_only_read(setup, writes) -> None:
+    """Our own gas statistic belongs to the diary only with the import switched on."""
     hass = setup.hass
     _core(setup, date(2025, 11, 1), date(2025, 12, 8))
     await settle(hass)
     foreign = ("sensor.core_heating_today", "sensor.core_hot_water_today")
     before = [await rows(hass, sid) for sid in foreign]
-    await setup.start(tariff("2025-01-01"), tariff("2025-11-16", price=0.2), options={CONF_IMPORT_GAS: True})
     own = f"vicare_extras:{IDENT}_gas_heating"
+    add_gas_statistic(hass, own, {date(2025, 6, 1) + timedelta(days=i): 2.0 for i in range(7)})
+    await settle(hass)
     ours = await rows(hass, own)
     assert len(ours) == 7
+    await setup.start(tariff("2025-01-01"), tariff("2025-11-16", price=0.2))
     await setup.change_tariff("2025-11-16", price=0.3)
     await setup.delete_tariff("2025-01-01")
     await setup.delete_tariff("2025-11-16")
@@ -511,12 +526,12 @@ async def test_lost_diary_keeps_the_old_costs(setup, hass_storage, caplog) -> No
     await setup.crash()
     del hass_storage[DIARY]
     # Only the newest days are left in the lists.
-    now = local(TODAY, 13)
+    now = local(TODAY, 13, 5)
     features = setup.house.features(now)
     for feat in features:
         feat["properties"] = {"day": feat["properties"]["day"]}
     setup.boiler.report(features, now)
-    setup.freezer.move_to(now)
+    setup.move_to(now)
     await setup.restart()
     after = {sid: await changes(hass, sid) for sid in COSTS}
     for sid in COSTS:
@@ -547,7 +562,7 @@ async def test_lost_diary_keeps_the_total_of_a_half_known_day(setup, hass_storag
     heating, hot_water = setup.house.features(now)
     heating["properties"] = {"day": heating["properties"]["day"]}
     setup.boiler.report([heating, hot_water], now)
-    setup.freezer.move_to(now)
+    setup.move_to(now)
     await setup.restart()
     assert {sid: await changes(hass, sid) for sid in COSTS} == before
 
@@ -568,7 +583,7 @@ async def test_diary_from_an_old_backup(setup, hass_storage) -> None:
     for feat in features:
         feat["properties"] = {"day": feat["properties"]["day"]}
     setup.boiler.report(features, now)
-    setup.freezer.move_to(now)
+    setup.move_to(now)
     await setup.restart()
     after = await changes(hass, HEATING)
     assert after.keys() == before.keys()
@@ -617,7 +632,7 @@ async def test_midnight(setup, writes) -> None:
     _core(setup, date(2025, 11, 1), date(2025, 12, 8))
     await setup.start(tariff("2025-11-16"))
     late = local(TODAY, 23, 55)
-    setup.freezer.move_to(late)
+    setup.move_to(late)
     features = setup.house.features(late)
     for feat in features:
         feat["properties"]["day"]["value"][0] = {"heating": 4.8, "dhw": 1.0}[feat["feature"].rsplit(".", 1)[1]]
@@ -652,7 +667,7 @@ async def test_restart_without_current_data(setup, writes) -> None:
     features = [f for f in setup.house.features(local(TODAY)) if f["feature"].endswith("heating")]
     features[0]["properties"] = {"other": {"type": "number", "value": 1}}
     setup.boiler.report(features, local(TODAY, 12, 2))
-    setup.freezer.move_to(local(TODAY, 12, 2))
+    setup.move_to(local(TODAY, 12, 2))
     writes.clear()
     await setup.restart()
     assert await changes(hass, TOTAL) == before
@@ -670,7 +685,8 @@ async def test_diary_older_than_the_statistics(setup, hass_storage, writes, chea
     await setup.start(tariff("2025-11-16", price=0.2))
     before = await changes(hass, HEATING)
     await setup.crash()
-    for circuit in hass_storage[DIARY]["data"]["devices"][IDENT]["circuits"].values():
+    circuits = hass_storage[DIARY]["data"]["devices"][IDENT]["circuits"]
+    for circuit in (circuits["heating"], circuits["dhw"]):
         del circuit["days"]["2025-12-09"]
         circuit["running_day"], circuit["running_months"] = None, {}
         # All of December from the diary, so nothing is filled from the month.
@@ -684,7 +700,7 @@ async def test_diary_older_than_the_statistics(setup, hass_storage, writes, chea
     features = [f for f in setup.house.features(local(TODAY)) if f["feature"].endswith("heating")]
     features[0]["properties"] = {"other": {"type": "number", "value": 1}}
     setup.boiler.report(features, local(TODAY, 12, 2))
-    setup.freezer.move_to(local(TODAY, 12, 2))
+    setup.move_to(local(TODAY, 12, 2))
     writes.clear()
     await setup.restart()
     after = await changes(hass, HEATING)
@@ -693,7 +709,7 @@ async def test_diary_older_than_the_statistics(setup, hass_storage, writes, chea
     assert after["2025-12-08"] == (5.0 if cheaper else 10.0)
     assert "clear" not in {what for what, _, _ in writes}
     # The next poll brings them back.
-    await setup.poll(local(TODAY, 13))
+    await setup.poll(local(TODAY, 13, 5))
     assert (await changes(hass, HEATING))["2025-12-09"] == (5.0 if cheaper else 10.0)
 
 
@@ -729,7 +745,7 @@ async def test_clock_behind_after_a_power_cut(setup, writes) -> None:
     before = await rows(hass, TOTAL)
     await setup.crash()
     writes.clear()
-    setup.freezer.move_to(local(date(2025, 11, 20)))
+    setup.move_to(local(date(2025, 11, 20)))
     await setup.restart()
     assert len(await rows(hass, TOTAL)) == len(before)
     assert "clear" not in {what for what, _, _ in writes}
@@ -936,7 +952,7 @@ async def test_fuel_cell_without_a_total_yet(setup) -> None:
         return [heating, hot_water, total, fuel_cell]
 
     setup.house = SimpleNamespace(features=_with_total)
-    await setup.poll(local(TODAY, 13))
+    await setup.poll(local(TODAY, 13, 5))
     await setup.poll(local(TODAY + timedelta(days=1), 12))
     state = setup.state("gas_cost_previous_day")
     assert (state.state, state.attributes["missing_days"]) == ("17.0", 0)

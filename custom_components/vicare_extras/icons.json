@@ -597,6 +597,12 @@
     },
     "get_schedule": {
       "service": "mdi:calendar-search"
+    },
+    "import_gas_months": {
+      "service": "mdi:calendar-import"
+    },
+    "remove_imported_gas_months": {
+      "service": "mdi:calendar-remove"
     }
   }
 }

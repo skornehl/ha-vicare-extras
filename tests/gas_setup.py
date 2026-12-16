@@ -16,6 +16,7 @@ from homeassistant.components.recorder.models import (
     StatisticMetaData,
 )
 from homeassistant.components.recorder.statistics import (
+    async_add_external_statistics,
     async_import_statistics,
     statistics_during_period,
 )
@@ -140,12 +141,23 @@ def entity_id(hass, key: str, ident: str = IDENT) -> str | None:
 class House:
     """What the house really burned per day; the lists and the core sensors are made from it."""
 
-    def __init__(self, gas: Callable[[date], tuple[float, float]], built: date = date(2020, 1, 1)) -> None:
+    def __init__(
+        self,
+        gas: Callable[[date], tuple[float, float]],
+        built: date = date(2020, 1, 1),
+        circuits: tuple[str, ...] = ("heating", "dhw"),
+        extra: float = 0.0,
+    ) -> None:
+        """`circuits`: which lists the device has; `extra`: gas a fuel cell burns on top."""
         self._gas = gas
         self._built = built
+        self._circuits = circuits
+        self._extra = extra
 
-    def used(self, day: date) -> tuple[float, float]:
-        return self._gas(day) if day >= self._built else (0.0, 0.0)
+    def used(self, day: date) -> tuple[float, float, float]:
+        """Heating, hot water and all gas of a day."""
+        heating, hot_water = self._gas(day)[:2] if day >= self._built else (0.0, 0.0)
+        return heating, hot_water, heating + hot_water + (self._extra if day >= self._built else 0.0)
 
     def _sum(self, first: date, last: date, circuit: int) -> float:
         days = (last - first).days + 1
@@ -160,7 +172,9 @@ class House:
         today, hour = dt_util.as_local(now).date(), dt_util.as_local(now).hour
         share = 0.1 if hour == 12 else hour / 25
         out = []
-        for circuit, name in enumerate(("heating", "dhw")):
+        for circuit, name in enumerate(("heating", "dhw", "total")):
+            if name not in self._circuits:
+                continue
             running = round(self.used(today)[circuit] * share, 3)
             day = [running, *(self.used(today - timedelta(days=i))[circuit] for i in range(1, 8))]
             month, first = [], today.replace(day=1)
@@ -183,6 +197,8 @@ class House:
                         timestamp=dt_util.as_utc(now).isoformat(),
                     )
                 )
+        if self._extra:
+            out.append(feature("heating.fuelCell.statistics", {"operationHours": num(1)}))
         return out
 
     def counter(
@@ -245,3 +261,17 @@ def tariff(valid_from: str, price: float = 0.1, factor: float = 10.0, standing: 
         "data": data, "subentry_type": SUBENTRY_GAS_TARIFF, "title": valid_from,
         "unique_id": valid_from, "subentry_id": f"tariff_{valid_from}",
     }
+
+
+def add_gas_statistic(hass, sid: str, days: dict[date, float], unit: str = "m³") -> None:
+    """Rows of our own gas statistic, as an earlier release wrote them."""
+    total, data = 0.0, []
+    for day, value in sorted(days.items()):
+        total = round(total + value, 3)
+        data.append(StatisticData(start=local(day, 0), state=value, sum=total))
+    metadata = StatisticMetaData(
+        mean_type=StatisticMeanType.NONE, has_sum=True, name="E3 Vitodens 200 gas (daily, Viessmann)",
+        source=DOMAIN, statistic_id=sid, unit_class={"m³": "volume", "kWh": "energy"}[unit],
+        unit_of_measurement=unit,
+    )
+    async_add_external_statistics(hass, metadata, data)

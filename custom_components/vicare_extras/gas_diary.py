@@ -14,7 +14,7 @@ complete one arrives.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import date
 import logging
@@ -27,7 +27,7 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN
 from .coordinator import ExtrasDevice, fetch_date
 from .descriptions import array_unit, has_enabled, prop, prop_unit
-from .gas_costs import KWH, LIST, M3, RUNNING, SOURCES, Measured
+from .gas_costs import KWH, LIST, M3, OWN, RUNNING, SOURCES, Measured, month_label
 from .power_check import (
     FUEL_CELL_PREFIX,
     GAS_PREFIX,
@@ -43,7 +43,7 @@ _LOGGER = logging.getLogger(__name__)
 DIARY_STORE_VERSION = 1
 
 UNITS = (M3, KWH)
-# Circuits of a device; `total` is only used where it is more than the others.
+# Circuits of a device. Costs use `total` only where it is more than the others.
 HEATING, HOT_WATER, TOTAL = "heating", "dhw", "total"
 
 
@@ -108,6 +108,8 @@ class Circuit:
     days: dict[date, Measured] = field(default_factory=dict)
     months: dict[str, float] = field(default_factory=dict)
     years: dict[str, float] = field(default_factory=dict)
+    # Months the user entered (gas_actions.py), apart from the measured ones.
+    imported: dict[str, float] = field(default_factory=dict)
     # Days of a core sensor that cannot be right, with the reason.
     rejected: dict[date, str] = field(default_factory=dict)
     # Today, and the months without a closed value: the last one seen while
@@ -228,14 +230,30 @@ class Circuit:
             return self.days
         return {**self.days, today: Measured(self.running_day[1], RUNNING)}
 
+    @property
+    def own(self) -> bool:
+        """Whether the device itself has values for it.
+
+        Not if there are only months the user entered, or days from our own
+        statistic, which after a lost diary may have come from such months.
+        """
+        return bool(
+            self.months
+            or self.years
+            or self.running_day
+            or self.running_months
+            or any(measured.source != OWN for measured in self.days.values())
+        )
+
     def __bool__(self) -> bool:
-        return bool(self.days or self.months or self.years or self.running_day or self.running_months)
+        return bool(self.days or self.imported or self.own)
 
     def dump(self) -> dict[str, Any]:
         return {
             "days": {d.isoformat(): [m.value, m.source, m.complete] for d, m in sorted(self.days.items())},
             "months": dict(sorted(self.months.items())),
             "years": dict(sorted(self.years.items())),
+            "imported": dict(sorted(self.imported.items())),
             "rejected": {d.isoformat(): reason for d, reason in sorted(self.rejected.items())},
             "running_day": [self.running_day[0].isoformat(), self.running_day[1]] if self.running_day else None,
             "running_months": {
@@ -255,6 +273,7 @@ class Circuit:
             },
             months={str(k): float(v) for k, v in data["months"].items()},
             years={str(k): float(v) for k, v in data["years"].items()},
+            imported={str(k): float(v) for k, v in data.get("imported", {}).items()},
             rejected={date.fromisoformat(k): str(v) for k, v in data["rejected"].items()},
             running_day=(date.fromisoformat(running_day[0]), float(running_day[1])) if running_day else None,
             running_months={
@@ -278,19 +297,61 @@ class Device:
     recorder_read: date | None = None
     # Last day the device reported any gas value.
     last_seen: date | None = None
-    # Costs the recorder has of days this diary cannot know, because it was
-    # lost or is older than the recorder: {circuit: {day: cost}}. So the
-    # history of the costs survives without it.
+    # What our statistics have of days this diary cannot know, for example
+    # because it was lost: {part of the statistic: {day: cost or gas}}. So
+    # their history survives without it.
     kept: dict[str, dict[date, float]] = field(default_factory=dict)
+    # Entered months that were taken out again, by circuit: only their days may
+    # disappear from our gas statistic. Emptied once they are gone there.
+    removed: dict[str, set[str]] = field(default_factory=dict)
     # The device changed its unit; already reported. In memory only.
     other_unit: bool = False
 
     def circuit(self, name: str) -> Circuit:
         return self.circuits.setdefault(name, Circuit())
 
-    def names(self) -> tuple[str, ...]:
-        """The circuits this device needs."""
-        return (HEATING, HOT_WATER, TOTAL) if self.uses_total else (HEATING, HOT_WATER)
+    def entered_months(self) -> set[str]:
+        """Months the user entered for any circuit."""
+        return {label for circuit in self.circuits.values() for label in circuit.imported}
+
+    def closed_months(self, entered: Collection[str]) -> dict[str, dict[str, float]]:
+        """Viessmann's months by circuit.
+
+        The lists also have the months before the device was connected, as 0.
+        Where the user entered such a month (`entered`), that 0 is not a value.
+        """
+        first = [label for c in self.circuits.values() for label, value in c.months.items() if value]
+        first += [
+            month_label(min(days))
+            for c in self.circuits.values()
+            if (days := [day for day, measured in c.days.items() if measured.value])
+        ]
+        # Without any gas yet, for example after a change of the boiler in
+        # summer, all of them are from before.
+        used = min(first, default="9999")
+        return {
+            name: {
+                label: value
+                for label, value in circuit.months.items()
+                if value or label >= used or label not in entered
+            }
+            for name, circuit in self.circuits.items()
+        }
+
+    def import_month(self, name: str, label: str, value: float) -> None:
+        """Enter the gas of a closed month; replaces an earlier entry."""
+        self.circuit(name).imported[label] = value
+        self.removed.get(name, set()).discard(label)
+
+    def remove_months(self, first: str | None, last: str | None) -> dict[str, dict[str, float]]:
+        """Take entered months out again; returns them as {month: {circuit: value}}."""
+        out: dict[str, dict[str, float]] = {}
+        for name, circuit in self.circuits.items():
+            for label in sorted(circuit.imported):
+                if (first is None or label >= first) and (last is None or label <= last):
+                    out.setdefault(label, {})[name] = circuit.imported.pop(label)
+                    self.removed.setdefault(name, set()).add(label)
+        return dict(sorted(out.items()))
 
     def dump(self) -> dict[str, Any]:
         return {
@@ -304,6 +365,7 @@ class Device:
                 name: {day.isoformat(): cost for day, cost in sorted(days.items())}
                 for name, days in self.kept.items()
             },
+            "removed": {name: sorted(labels) for name, labels in self.removed.items() if labels},
         }
 
     @classmethod
@@ -320,6 +382,7 @@ class Device:
                 str(name): {date.fromisoformat(day): float(cost) for day, cost in days.items()}
                 for name, days in data["kept"].items()
             },
+            removed={str(name): {str(label) for label in labels} for name, labels in data.get("removed", {}).items()},
         )
 
 
@@ -371,7 +434,7 @@ class Diary:
         if (device.model, device.uses_total, device.last_seen) != (snapshot.model, uses_total, today):
             device.model, device.uses_total, device.last_seen = snapshot.model, uses_total, today
             changed = True
-        for name in device.names():
+        for name in (HEATING, HOT_WATER, TOTAL):
             changed |= device.circuit(name).read(snapshot.features, name, snapshot.array_status, today)
         return changed
 

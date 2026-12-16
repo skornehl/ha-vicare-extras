@@ -122,6 +122,18 @@
     }
   },
   "exceptions": {
+    "gas_unit_changed": {
+      "message": "Das Gerät meldet sein Gas jetzt in einer anderen Einheit als das Gas-Tagebuch, das in {unit} geführt wird. Es wurde nichts eingetragen."
+    },
+    "gas_entry_reloaded": {
+      "message": "ViCare Extras wurde gleichzeitig neu geladen, zum Beispiel weil ein Tarif geändert wurde. Bitte die Aktion noch einmal ausführen."
+    },
+    "gas_month_not_closed": {
+      "message": "{month} ist noch nicht vorbei. Nur abgeschlossene Monate lassen sich nachtragen."
+    },
+    "gas_month_twice": {
+      "message": "{month} steht zweimal in der Liste."
+    },
     "gas_diary_unreadable": {
       "message": "Das gespeicherte Gas-Tagebuch lässt sich nicht lesen."
     },
@@ -421,6 +433,42 @@
         "schedule": {
           "name": "Zeitprogramm",
           "description": "Welches Zeitprogramm."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "ViCare-Gerät. Nötig, wenn mehrere Geräte die Aktion unterstützen."
+        }
+      }
+    },
+    "import_gas_months": {
+      "name": "Alte Gasmonate nachtragen",
+      "description": "Trägt den Gasverbrauch von Monaten nach, die ViCare Extras nicht gemessen hat, für die Kosten und die Gasstatistik. Prüft nur, solange das nicht ausgeschaltet wird. Nur für Administratoren.",
+      "fields": {
+        "months": {
+          "name": "Monate",
+          "description": "Liste mit month (2021-08), heating und hot_water, in der Einheit des Geräts (m³ oder kWh). Ein Monat, der noch einmal eingetragen wird, ersetzt den alten Wert."
+        },
+        "dry_run": {
+          "name": "Nur prüfen",
+          "description": "Antwortet, wie jeder Monat verwendet würde und wie weit er abweicht, ohne etwas zu speichern."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "ViCare-Gerät. Nötig, wenn mehrere Geräte die Aktion unterstützen."
+        }
+      }
+    },
+    "remove_imported_gas_months": {
+      "name": "Nachgetragene Gasmonate entfernen",
+      "description": "Entfernt Monate wieder, die mit der Aktion import_gas_months nachgetragen wurden. Gemessene Werte bleiben. Nur für Administratoren.",
+      "fields": {
+        "first_month": {
+          "name": "Erster Monat",
+          "description": "Zum Beispiel 2021-08. Leer lassen, um mit dem ältesten zu beginnen."
+        },
+        "last_month": {
+          "name": "Letzter Monat",
+          "description": "Zum Beispiel 2022-12. Leer lassen, um mit dem neuesten zu enden."
         },
         "device_id": {
           "name": "Gerät",

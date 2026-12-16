@@ -7,8 +7,13 @@ the recorder knows (our own gas statistic, the "today" sensors of the core
 integration), work out all costs again, and write what differs into three
 external statistics per device, `vicare_extras:<device>_gas_cost_<part>`.
 
-Nothing else is ever written or cleared: the statistics of the core sensors
-and our own gas statistic are only read.
+With the gas import switched on it also writes our gas statistic
+(`vicare_extras:<device>_gas_<circuit>`) from the diary, today included, with
+entered months and whatever else the lists have lost. statistics_import.py
+then leaves gas out, so there is never a second writer.
+
+Nothing else is ever written or cleared: the statistics of other integrations
+are only read.
 
 Losing nothing when Home Assistant stops in between:
 
@@ -20,6 +25,9 @@ Losing nothing when Home Assistant stops in between:
   (a tariff was deleted or starts later). The diary is on disk before that,
   and both jobs are queued in one step. If the second one is lost, the next
   comparison finds the statistic empty and writes all of it.
+- A day our gas statistic has, but the diary does not, is taken into the diary
+  (Device.kept) before anything is cleared. Its rows may only disappear for
+  months the user took out again (Device.removed).
 - A diary that cannot be read is left alone, and nothing is written.
 - If the diary is gone, or older than the recorder, the costs of the days it
   cannot know are taken over into it (Device.kept).
@@ -27,11 +35,12 @@ Losing nothing when Home Assistant stops in between:
 
 from __future__ import annotations
 
+import asyncio
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, datetime, time, timedelta
-from functools import partial
+from datetime import date, datetime, time, timedelta, tzinfo
+from functools import lru_cache, partial
 import logging
 from time import monotonic as time_monotonic
 from typing import Any
@@ -51,7 +60,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN, VICARE_DOMAIN
+from .commands import validation_error
+from .const import CONF_IMPORT_GAS, DOMAIN, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry
 from .gas_costs import (
     CORE_LIST,
@@ -63,15 +73,26 @@ from .gas_costs import (
     Quantity,
     Range,
     Tariff,
+    check_month,
     daily_costs,
     daily_quantities,
     fill_years,
+    month_label,
     summarize,
     used_range,
+    year_length,
 )
 from .gas_diary import HEATING, HOT_WATER, TOTAL, Device, Diary, diary_store
 from .power_check import GAS
-from .statistics_import import RETRY_SECONDS, UNIT_CLASSES, hour_start, row_day, statistic_id
+from .statistics_import import (
+    CIRCUITS,
+    RETRY_SECONDS,
+    UNIT_CLASSES,
+    async_same_unit,
+    hour_start,
+    row_day,
+    statistic_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,9 +125,14 @@ COSTS = {
     "dhw": "gas cost hot water",
     "total": "gas cost total incl. standing charge",
 }
+# Parts of our gas statistic, named as in statistics_import.py, and their circuit.
+GAS_PARTS = {f"gas_{circuit}": (f"gas {label}", circuit) for circuit, label in CIRCUITS}
 
 # Steps of the API a day may have on top of what its counter showed.
 LATE_STEPS = 10
+CIRCUIT_NAMES = (HEATING, HOT_WATER, TOTAL)
+# Circuits in the answers of the actions
+ANSWER_NAMES = {HEATING: "heating", HOT_WATER: "hot_water"}
 # Why a day of a core sensor is not used.
 BACKWARDS = "backwards"
 TOO_HIGH = "too_high"
@@ -116,7 +142,9 @@ STUCK = "stuck"
 type Rows = dict[datetime, tuple[float, float]]
 
 
-def cost_statistic_id(identifier: str, part: str) -> str:
+def part_statistic_id(identifier: str, part: str) -> str:
+    if part in GAS_PARTS:
+        return statistic_id(identifier, GAS_PARTS[part][1], GAS)
     return statistic_id(identifier, f"cost_{part}", GAS)
 
 
@@ -163,25 +191,58 @@ def core_days(
     return days, rejected
 
 
-def cost_rows(values: dict[date, float]) -> Rows:
-    """Rows of a cost statistic; rounded from the exact sum, so nothing adds up."""
+@lru_cache(maxsize=10_000)
+def _row_start(day: date, _zone: tzinfo) -> datetime:
+    """hour_start, remembered: every value of today works out all rows again."""
+    return hour_start(day)
+
+
+def stored_day(start: datetime) -> date:
+    """Day a row of one of our statistics stands for.
+
+    The day at noon of it, not at its start: after the time zone was moved to
+    the west the old rows start on the evening before.
+    """
+    return row_day(start + timedelta(hours=12))
+
+
+def statistic_rows(values: dict[date, float]) -> Rows:
+    """Rows of a statistic; rounded from the exact sum, so nothing adds up."""
     rows: Rows = {}
     total = 0.0
+    zone = dt_util.get_default_time_zone()
     for day, value in sorted(values.items()):
         total += value
-        rows[hour_start(day)] = (round(value, 4), round(total, 4))
+        rows[_row_start(day, zone)] = (round(value, 4), round(total, 4))
     return rows
 
 
+class TrackerStopped(Exception):
+    """The entry was reloaded meanwhile; another tracker has the diary now."""
+
+
 class GasTracker:
-    """Diary, costs and cost statistics of all gas devices."""
+    """Diary, costs and statistics of all gas devices."""
 
     def __init__(
-        self, hass: HomeAssistant, entry: ViCareExtrasConfigEntry, tariffs: list[Tariff], diary: Diary | None
+        self,
+        hass: HomeAssistant,
+        entry: ViCareExtrasConfigEntry,
+        tariffs: list[Tariff],
+        diary: Diary | None,
+        readable: bool = True,
+        preview: bool = False,
     ) -> None:
         self.hass = hass
         self.tariffs = tariffs
         self.diary = diary or Diary()
+        # False if there is a diary that cannot be read: nothing may run then.
+        self.readable = readable
+        # Only collects, to answer a check without a diary; saves nothing.
+        self._preview = preview
+        # After a reload another tracker has the diary: this one must not save.
+        self._stopped = False
+        self._writes_gas = bool(entry.options.get(CONF_IMPORT_GAS))
         # Costs by device, for the sensors
         self.periods: dict[str, Periods] = {}
         self.today = dt_util.now().date()
@@ -191,8 +252,13 @@ class GasTracker:
         # What the costs were worked out from; None: work them out in any case
         self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str]] | None = None
         self._quantities: dict[str, dict[str, dict[date, Quantity]]] = {}
-        # Rows each cost statistic should have
+        # What each day of a statistic should have, and its rows
+        self._values: dict[str, dict[str, dict[date, float]]] = {}
         self._targets: dict[str, dict[str, Rows]] = {}
+        # Statistics the recorder has without any row that should go
+        self._tidy: set[str] = set()
+        # Gas statistics already reported as stored in another unit
+        self._unit_changed: set[str] = set()
         # Devices whose costs in the recorder were compared with the diary
         self._checked: set[str] = set()
         # Statistics compared with the recorder at least once
@@ -202,6 +268,8 @@ class GasTracker:
         self._busy = False
         self._pending: dict[str, ExtrasDevice] | None = None
         self._failing = False
+        # Passes and actions change the diary one after the other.
+        self._lock = asyncio.Lock()
 
     # ------------------------------------------------------------ diary
     async def async_stop(self) -> None:
@@ -211,15 +279,20 @@ class GasTracker:
         writing. This one waits for it, so the next tracker, after a reload,
         does not read the file of before.
         """
+        self._stopped = True
         if self.diary.devices:
-            await self._async_save()
+            await self._store.async_save(self.diary.dump())
 
     async def _async_save(self) -> None:
+        if self._stopped:
+            raise TrackerStopped
         await self._store.async_save(self.diary.dump())
         self._unsaved = False
 
     @callback
     def _save_later(self, delay: int = SAVE_DELAY) -> None:
+        if self._preview or self._stopped:
+            return
         self._unsaved = True
 
         def _data() -> dict[str, Any]:
@@ -247,12 +320,15 @@ class GasTracker:
                     "rejected_days": dict(sorted(Counter(circuit.rejected.values()).items())),
                     "months": len(circuit.months),
                     "years": len(circuit.years),
+                    "imported_months": len(circuit.imported),
                 }
                 for name, circuit in sorted(device.circuits.items())
             },
             "months_with_estimated_days": sum(p.estimated for p in periods.month.values()),
             "months_with_missing_days": sum(p.missing_days > 0 for p in periods.month.values()),
-            "kept_cost_days": len(set().union(*device.kept.values())),
+            "writes_gas_statistic": self._writes_gas,
+            "kept_cost_days": len(set().union(*(days for part, days in device.kept.items() if part in COSTS))),
+            "kept_gas_days": len(set().union(*(days for part, days in device.kept.items() if part in GAS_PARTS))),
         }
 
     # --------------------------------------------------------- listeners
@@ -280,28 +356,11 @@ class GasTracker:
 
     async def _async_pass(self, devices: dict[str, ExtrasDevice]) -> None:
         try:
-            now = dt_util.now()
-            today = now.date()
-            changed = self.diary.close_days(today)
-            for snapshot in devices.values():
-                changed |= self.diary.read(snapshot, today)
-            if changed:
-                self._save_later()
-            if all(device.recorder_read for device in self.diary.devices.values()):
-                # A new diary waits for the recorder, so the costs do not
-                # start with a week and jump a moment later.
-                self._work_out(today)
-            if (
-                "recorder" not in self.hass.config.components
-                or not await get_instance(self.hass).async_db_ready
-            ):
-                self._work_out(today)
-                return
-            await self._async_read_recorder(now)
-            self._work_out(today)
-            for identifier, device in self.diary.devices.items():
-                for part in COSTS:
-                    await self._async_write(identifier, device, part)
+            async with self._lock:
+                if await self._async_collect(devices):
+                    await self._async_write_all()
+        except TrackerStopped:
+            return
         except Exception:  # noqa: BLE001 - costs must never break the other entities
             # Once per failure streak, not on every poll.
             _LOGGER.log(
@@ -312,6 +371,136 @@ class GasTracker:
             self._failing = True
         else:
             self._failing = False
+
+    async def _async_collect(self, devices: dict[str, ExtrasDevice]) -> bool:
+        """Bring the diary and the costs up to date; whether there is a recorder to write to."""
+        now = dt_util.now()
+        today = now.date()
+        changed = self.diary.close_days(today)
+        for snapshot in devices.values():
+            changed |= self.diary.read(snapshot, today)
+        if changed:
+            self._save_later()
+        new = not all(device.recorder_read for device in self.diary.devices.values())
+        if not new:
+            # A new diary waits for the recorder, so the costs do not start
+            # with a week and jump a moment later.
+            self._work_out(today)
+        recorder = "recorder" in self.hass.config.components and await get_instance(self.hass).async_db_ready
+        if recorder:
+            await self._async_read_recorder(now)
+            if new and not self._preview:
+                # On disk before anything is written, see the module doc.
+                await self._async_save()
+        self._work_out(today)
+        return recorder
+
+    async def _async_write_all(self) -> None:
+        for identifier, device in self.diary.devices.items():
+            for part in COSTS:
+                await self._async_write(identifier, device, part)
+            if not self._writes_gas:
+                continue
+            for part in GAS_PARTS:
+                await self._async_write(identifier, device, part)
+            if device.removed and self._tidy.issuperset(part_statistic_id(identifier, p) for p in GAS_PARTS):
+                device.removed.clear()
+                self._save_later()
+
+    # ------------------------------------------------------------ entered months
+    async def async_import_months(
+        self,
+        devices: dict[str, ExtrasDevice],
+        identifier: str,
+        months: dict[str, dict[str, float]],
+        dry_run: bool,
+    ) -> dict[str, Any] | None:
+        """Check months ({month: {circuit: value}}) against the diary and, unless `dry_run`, enter them.
+
+        Returns the answer of the action, None if nothing is known of the device.
+        The caller reloads the entry afterwards; the statistics are written then.
+        Raises TrackerStopped, before anything is entered, if the entry was
+        reloaded while this waited.
+        """
+        async with self._lock:
+            await self._async_collect(devices)
+            if self._stopped:
+                raise TrackerStopped
+            device = self.diary.devices.get(identifier)
+            if device is None:
+                return None
+            if device.other_unit:
+                # The user enters what the device shows now, the diary has the old unit.
+                raise validation_error("gas_unit_changed", unit=device.unit)
+            answer = self._check_months(device, months)
+            if not dry_run:
+                for label, values in months.items():
+                    for name, value in values.items():
+                        device.import_month(name, label, value)
+                await self._async_save()
+            return answer
+
+    async def async_remove_months(
+        self, identifier: str, first: str | None, last: str | None
+    ) -> dict[str, dict[str, float]]:
+        """Take entered months out again, like async_import_months."""
+        async with self._lock:
+            if self._stopped:
+                raise TrackerStopped
+            device = self.diary.devices.get(identifier)
+            removed = device.remove_months(first, last) if device is not None else {}
+            if removed:
+                await self._async_save()
+            return removed
+
+    def _check_months(self, device: Device, months: dict[str, dict[str, float]]) -> dict[str, Any]:
+        """How every entered month is used, and the closed years with them."""
+        answer: dict[str, Any] = {"unit": device.unit, "writes_gas_statistic": self._writes_gas}
+        viessmann = device.closed_months(device.entered_months() | months.keys())
+        checked: list[dict[str, Any]] = [
+            {
+                "month": label,
+                **{
+                    ANSWER_NAMES[name]: check_month(
+                        device.circuit(name).days, label, value, viessmann.get(name, {}).get(label), device.unit
+                    )
+                    for name, value in sorted(months[label].items(), reverse=True)
+                },
+            }
+            for label in sorted(months)
+        ]
+        answer["differences"] = [
+            {"month": month["month"], "circuit": name, **month[name]}
+            for month in checked
+            for name in ANSWER_NAMES.values()
+            if name in month and month[name]["differs"]
+        ]
+        years = []
+        for year in sorted({label[:4] for label in months}):
+            if int(year) >= self.today.year:
+                continue
+            entry: dict[str, Any] = {"year": year}
+            for name, shown in ANSWER_NAMES.items():
+                circuit = device.circuit(name)
+                entered = {label: values[name] for label, values in months.items() if name in values}
+                days = daily_quantities(
+                    circuit.measured(self.today),
+                    viessmann.get(name, {}),
+                    device.unit,
+                    self.today,
+                    circuit.running_months,
+                    circuit.imported | entered,
+                )
+                of_year = [q.value for day, q in days.items() if day.year == int(year)]
+                total, known = round(sum(of_year), 3), circuit.years.get(year)
+                entry[shown] = {
+                    "total": total,
+                    "missing_days": year_length(int(year)) - len(of_year),
+                    "viessmann": known,
+                    "difference": None if known is None else round(total - known, 3),
+                }
+            years.append(entry)
+        return answer | {"years": years, "months": checked}
 
     # ------------------------------------------------------------ costs
     @callback
@@ -324,8 +513,9 @@ class GasTracker:
                     dict(circuit.months),
                     dict(circuit.years),
                     dict(circuit.running_months),
+                    dict(circuit.imported),
                 )
-                for name in device.names()
+                for name in CIRCUIT_NAMES
                 if (circuit := device.circuits.get(name))
             }
             for identifier, device in self.diary.devices.items()
@@ -338,13 +528,13 @@ class GasTracker:
         self.today, self._basis = today, (basis, seen, needs_total)
         if not self._unsaved:
             self._save_later(RUNNING_SAVE_DELAY)
-        self._quantities = {
-            identifier: {
-                name: daily_quantities(days, months, self.diary.devices[identifier].unit, today, running)
-                for name, (days, months, _, running) in circuits.items()
+        self._quantities = {}
+        for identifier, device in self.diary.devices.items():
+            months = device.closed_months(device.entered_months())
+            self._quantities[identifier] = {
+                name: daily_quantities(days, months[name], device.unit, today, running, imported)
+                for name, (days, _, _, running, imported) in basis[identifier].items()
             }
-            for identifier, circuits in basis.items()
-        }
         used = {key: used_range(circuits.values(), seen[key]) for key, circuits in self._quantities.items()}
         for identifier, device in self.diary.devices.items():
             others = [r for key, r in used.items() if key != identifier and r is not None]
@@ -357,19 +547,62 @@ class GasTracker:
         heating, hot_water = quantities.get(HEATING, {}), quantities.get(HOT_WATER, {})
         # Empty, not None: without a value yet the days are not complete.
         total = quantities.get(TOTAL, {}) if device.uses_total else None
-        costs = daily_costs(heating, hot_water, total, device.unit, self.tariffs, others)
+        # What the device itself reports; the user may have entered more.
+        own = {name for name, circuit in device.circuits.items() if circuit.own}
+        entered_only = {HEATING, HOT_WATER} - own
+        costs = daily_costs(heating, hot_water, total, device.unit, self.tariffs, others, entered_only)
         periods = summarize(costs, self.today)
-        needed = quantities.keys() | ({TOTAL} if device.uses_total else set())
+        counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}
+        needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else set())
         years = {name: device.circuit(name).years for name in needed}
-        fill_years(periods, quantities, years, device.unit, self.tariffs, self.today, others)
+        fill_years(periods, counted, years, device.unit, self.tariffs, self.today, others)
         self.periods[identifier] = periods
-        targets = {
+        values = {
             "heating": {day: cost.heating for day, cost in costs.items() if day in heating},
             "dhw": {day: cost.hot_water for day, cost in costs.items() if day in hot_water},
             "total": {day: cost.total for day, cost in costs.items()},
         }
-        self._add_kept(device, targets)
-        self._targets[identifier] = {part: cost_rows(values) for part, values in targets.items()}
+        self._add_kept(device, values)
+        if self._writes_gas:
+            for part, (_, name) in GAS_PARTS.items():
+                days = (
+                    self._total_gas(device, quantities, own)
+                    if name == TOTAL
+                    else {day: quantity.value for day, quantity in quantities.get(name, {}).items()}
+                )
+                values[part] = {**device.kept.get(part, {}), **days}
+        self._values[identifier] = values
+        self._targets[identifier] = {part: statistic_rows(days) for part, days in values.items()}
+
+    @staticmethod
+    def _total_gas(
+        device: Device, quantities: dict[str, dict[date, Quantity]], own: set[str]
+    ) -> dict[date, float]:
+        """All gas of each day, for our gas statistic.
+
+        Heating + hot water, if no circuit the device reports is missing. The
+        total it reports counts instead where one of them is only an estimate
+        or missing, and always on a device with a fuel cell. There, entered
+        months have no total: they are heating + hot water again.
+        """
+        total = quantities.get(TOTAL, {})
+        parts = {name: quantities[name] for name in (HEATING, HOT_WATER) if name in quantities}
+        entered = device.entered_months()
+        out: dict[date, float] = {}
+        for day in {day for days in (total, *parts.values()) for day in days}:
+            known = [days[day] for days in parts.values() if day in days]
+            complete = bool(known) and all(day in days for name, days in parts.items() if name in own)
+            whole = total.get(day)
+            if device.uses_total:
+                add_up = whole is None and complete and month_label(day) in entered
+            else:
+                exact = not any(quantity.estimated for quantity in known)
+                add_up = complete and (whole is None or whole.estimated or exact)
+            if add_up:
+                out[day] = sum(quantity.value for quantity in known)
+            elif whole is not None:
+                out[day] = whole.value
+        return out
 
     def _add_kept(self, device: Device, targets: dict[str, dict[date, float]]) -> None:
         """Costs taken over from the recorder, for what cannot be worked out."""
@@ -438,18 +671,14 @@ class GasTracker:
             self._checked.add(identifier)
             # Shortly after midnight yesterday is read once more.
             device.recorder_read = today if settled else today - timedelta(days=1)
-            if read is None:
-                # On disk before anything is written, see the module doc.
-                await self._async_save()
-            else:
-                self._save_later()
+            self._save_later()
 
     def _sources(self, identifier: str, device: Device, own: bool) -> dict[str, tuple[str, str]]:
         """Statistic -> (circuit, source). The registry knows the core sensors by their
         unique ID, whatever their entity ID or language."""
         registry = er.async_get(self.hass)
         out: dict[str, tuple[str, str]] = {}
-        for name in device.names():
+        for name in CIRCUIT_NAMES:
             if own:
                 out[statistic_id(identifier, name, GAS)] = (name, OWN)
             for source, key in CORE_SENSORS[name]:
@@ -463,8 +692,8 @@ class GasTracker:
         circuit = device.circuit(name)
         if source == OWN:
             for start, (state, _) in rows.items():
-                if (day := row_day(start)) < today:
-                    circuit.set_day(day, Measured(round(state, 3), OWN))
+                if (day := stored_day(start)) < today:
+                    circuit.set_day(day, Measured(round(state, 4), OWN))
             return
         days, rejected = core_days(rows, source, STEP[device.unit], today)
         if partly and rows:
@@ -484,7 +713,7 @@ class GasTracker:
         was last in use.
         """
         since = device.recorder_read
-        sids = {cost_statistic_id(identifier, part): part for part in COSTS}
+        sids = {part_statistic_id(identifier, part): part for part in COSTS}
         start = BEGINNING if since is None else hour_start(since)
         stored = await self._async_rows(start, set(sids))
         if not any(stored.values()):
@@ -492,11 +721,13 @@ class GasTracker:
         self._work_out(today)
         quantities = self._quantities.get(identifier, {})
         known = {name: set(quantities.get(name, {})) for name in (HEATING, HOT_WATER)}
-        known["total"] = {day for days in quantities.values() for day in days}
+        known["total"] = known[HEATING] | known[HOT_WATER]
+        if device.uses_total:
+            known["total"] |= quantities.get(TOTAL, {}).keys()
         unknown: set[date] = set()
         for sid, part in sids.items():
             for row, (cost, _) in stored[sid].items():
-                day = row_day(row)
+                day = stored_day(row)
                 if day < today and (day not in known[part] or (part == "total" and day in unknown)):
                     device.kept.setdefault(part, {})[day] = cost
                     unknown.add(day)
@@ -512,17 +743,20 @@ class GasTracker:
 
     async def _async_write(self, identifier: str, device: Device, part: str) -> None:
         """Make the statistic in the recorder equal to what was worked out."""
-        sid = cost_statistic_id(identifier, part)
+        sid = part_statistic_id(identifier, part)
         target = self._targets[identifier][part]
         rows, checked = self._stored.get(sid, (None, 0.0))
         fresh = rows is not None and time_monotonic() - checked < RETRY_SECONDS
         if fresh and rows is target:
             return  # nothing changed, no database query
+        gas = part in GAS_PARTS
         if rows is None or not fresh:
+            if gas and not await async_same_unit(self.hass, sid, device.unit, self._unit_changed):
+                return
             found = (await self._async_rows(BEGINNING, {sid}))[sid]
             rows = {start: (round(state, 4), round(total, 4)) for start, (state, total) in found.items()}
             checked = time_monotonic()
-        target = self._with_latest(target, rows)
+        target = self._with_unknown(identifier, device, part, rows) if gas else self._with_latest(target, rows)
         gone = rows.keys() - target.keys()
         changed = {start: row for start, row in target.items() if rows.get(start) != row}
         if gone:
@@ -534,14 +768,15 @@ class GasTracker:
             get_instance(self.hass).async_clear_statistics([sid])
             changed = target
         if changed:
+            label = GAS_PARTS[part][0] if gas else COSTS[part]
             metadata = StatisticMetaData(
                 mean_type=StatisticMeanType.NONE,
                 has_sum=True,
-                name=f"{device.model} {COSTS[part]} (daily, Viessmann)",
+                name=f"{device.model} {label} (daily, Viessmann)",
                 source=DOMAIN,
                 statistic_id=sid,
-                unit_class=None,
-                unit_of_measurement=self.hass.config.currency,
+                unit_class=UNIT_CLASSES[device.unit] if gas else None,
+                unit_of_measurement=device.unit if gas else self.hass.config.currency,
             )
             statistics = [
                 StatisticData(start=start, state=state, sum=total)
@@ -551,9 +786,34 @@ class GasTracker:
             _LOGGER.debug("Wrote %s day(s) into %s", len(statistics), sid)
         if gone or sid not in self._compared:
             self._stored.pop(sid, None)  # look again in the next pass
+            self._tidy.discard(sid)
         else:
             self._stored[sid] = (target, checked)
+            self._tidy.add(sid)
         self._compared.add(sid)
+
+    def _with_unknown(self, identifier: str, device: Device, part: str, rows: Rows) -> Rows:
+        """Keep the gas of stored days the diary knows nothing about, by taking it over.
+
+        Left out are days of months the user took out again, and a day that is
+        there twice because the time zone changed.
+        """
+        name = GAS_PARTS[part][1]
+        removed = device.removed.get(name, set())
+        if name == TOTAL:
+            removed = set().union(*device.removed.values())
+        values = self._values[identifier][part]
+        unknown = {
+            day: state
+            for start, (state, _) in rows.items()
+            if (day := stored_day(start)) not in values and month_label(day) not in removed
+        }
+        if unknown:
+            device.kept.setdefault(part, {}).update(unknown)
+            self._save_later()
+            values.update(unknown)
+            self._targets[identifier][part] = statistic_rows(values)
+        return self._targets[identifier][part]
 
     def _with_latest(self, target: Rows, rows: Rows) -> Rows:
         """Keep the newest stored days while the diary has not caught up with them.
@@ -566,11 +826,11 @@ class GasTracker:
         if not target:
             return target
         end = max(target)
-        newest = row_day(end)
+        newest = stored_day(end)
         late = {
             start: state
             for start, (state, _) in rows.items()
-            if start > end and row_day(start) > newest and self.today - row_day(start) < READ_AGAIN
+            if start > end and stored_day(start) > newest and self.today - stored_day(start) < READ_AGAIN
         }
         if not late:
             return target

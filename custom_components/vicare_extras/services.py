@@ -19,6 +19,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from .commands import async_execute, validation_error
 from .const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
 from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
+from .gas_actions import async_register_gas_services
 from .schedules import Features, ServiceHelpers, async_register_schedule_services
 from .schema import vol
 
@@ -181,6 +182,6 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(DOMAIN, "cancel_holiday", cancel_holiday, SCHEMA_CANCEL)
     async_register_admin_service(hass, DOMAIN, "execute_command", execute_command, SCHEMA_EXECUTE)
-    async_register_schedule_services(
-        hass, ServiceHelpers(coordinator=coordinator, resolve_device=resolve_device)
-    )
+    helpers = ServiceHelpers(coordinator=coordinator, resolve_device=resolve_device)
+    async_register_schedule_services(hass, helpers)
+    async_register_gas_services(hass, helpers)

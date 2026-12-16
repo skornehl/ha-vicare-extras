@@ -122,6 +122,18 @@
     }
   },
   "exceptions": {
+    "gas_unit_changed": {
+      "message": "Het apparaat meldt het gas nu in een andere eenheid dan het gasdagboek, dat in {unit} wordt bijgehouden. Er is niets ingevoerd."
+    },
+    "gas_entry_reloaded": {
+      "message": "ViCare Extras is tegelijkertijd opnieuw geladen, bijvoorbeeld omdat een tarief is gewijzigd. Voer de actie nog een keer uit."
+    },
+    "gas_month_not_closed": {
+      "message": "{month} is nog niet voorbij. Alleen afgesloten maanden kunnen worden ingevoerd."
+    },
+    "gas_month_twice": {
+      "message": "{month} staat twee keer in de lijst."
+    },
     "gas_diary_unreadable": {
       "message": "Het opgeslagen gasdagboek kan niet worden gelezen."
     },
@@ -421,6 +433,42 @@
         "schedule": {
           "name": "Tijdprogramma",
           "description": "Welk tijdprogramma."
+        },
+        "device_id": {
+          "name": "Apparaat",
+          "description": "ViCare-apparaat. Nodig als meerdere apparaten de actie ondersteunen."
+        }
+      }
+    },
+    "import_gas_months": {
+      "name": "Oude gasmaanden invoeren",
+      "description": "Voert het gasverbruik in van maanden die ViCare Extras niet heeft gemeten, voor de kosten en de gasstatistieken. Controleert alleen, tenzij je dat uitschakelt. Alleen voor beheerders.",
+      "fields": {
+        "months": {
+          "name": "Maanden",
+          "description": "Lijst met month (2021-08), heating en hot_water, in de eenheid van het apparaat (m³ of kWh). Een maand die opnieuw wordt ingevoerd, vervangt de oude waarde."
+        },
+        "dry_run": {
+          "name": "Alleen controleren",
+          "description": "Antwoordt hoe elke maand zou worden gebruikt en hoeveel die afwijkt, zonder iets op te slaan."
+        },
+        "device_id": {
+          "name": "Apparaat",
+          "description": "ViCare-apparaat. Nodig als meerdere apparaten de actie ondersteunen."
+        }
+      }
+    },
+    "remove_imported_gas_months": {
+      "name": "Ingevoerde gasmaanden verwijderen",
+      "description": "Verwijdert maanden die met de actie import_gas_months zijn ingevoerd. Gemeten waarden blijven. Alleen voor beheerders.",
+      "fields": {
+        "first_month": {
+          "name": "Eerste maand",
+          "description": "Bijvoorbeeld 2021-08. Laat leeg om met de oudste te beginnen."
+        },
+        "last_month": {
+          "name": "Laatste maand",
+          "description": "Bijvoorbeeld 2022-12. Laat leeg om met de nieuwste te eindigen."
         },
         "device_id": {
           "name": "Apparaat",

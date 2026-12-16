@@ -417,10 +417,13 @@ Gas consumption*.
   midnight. Add `_total` **or** `_heating` and `_dhw`, not all three, and not
   next to the core integration's gas sensor or a real gas meter (double
   counting).
+- With a gas tariff or entered months it comes from the diary and has more, see
+  [Gas statistic from the diary](#gas-statistic-from-the-diary).
 - If the API changes the unit of a device, nothing more is written and the log
   says so: m³ and kWh cannot share one sum. Delete the statistic under
   *Developer tools → Statistics* to start again (**this deletes its
-  history**).
+  history**). Once there is a gas diary, also remove ViCare Extras and set it
+  up again: the diary keeps the old unit.
 
 ### Gas tariffs and costs (since v1.6)
 
@@ -458,14 +461,15 @@ tariff.
   for example month.
 - **Energy dashboard:** open the gas source and choose *Use an entity tracking
   the total costs*: `…_gas_cost_heating` for heating, `…_gas_cost_dhw` for hot
-  water. **Never `…_gas_cost_total`**, it is for cards: next to the other two
-  it would count twice. This works with the core integration's gas sensors
+  water. **Never `…_gas_cost_total` next to these two**, it would count
+  everything twice. This works with the core integration's gas sensors
   and with [our daily gas statistic](#daily-gas-in-the-long-term-statistics-opt-in).
   The cost of a day is one bar at midnight.
   - The **standing charge is not in** heating and hot water, so the dashboard
     shows the cost of the gas alone.
-  - A device that reports only its total gas has nothing in these two. Use
-    `…_gas_cost_total` there; it includes the standing charge.
+  - If the total gas is your only gas source, for example with a fuel cell or a
+    device that reports nothing else, use `…_gas_cost_total` for it. It includes
+    the standing charge.
 
 **Where the quantities come from.** With the first tariff ViCare Extras starts
 a diary of the gas per day, month and year, so nothing is lost when
@@ -490,6 +494,43 @@ before midnight is missing; they are scaled to the month value. They only count
 as estimated when they are off by more than 5 % and more than 0.1 m³ (1 kWh)
 per day.
 
+#### Entering old months
+
+The lists reach back a year at most. Older months, for example from a table of
+your own, can be entered with the action
+[`vicare_extras.import_gas_months`](#vicare_extrasimport_gas_months): one
+number per month for heating and hot water.
+
+1. Run it as it is. It only checks, and answers how each month would be used
+   and which ones do not fit what is known (`differences`). Closed years are
+   compared with Viessmann's year value, as long as the device still has it.
+   That is how you notice a table that slipped by a row.
+2. Run it again with `dry_run: false`.
+3. Enter the tariffs of that time.
+
+A month is spread evenly over its days: week, month and year are right, the
+day view shows equal bars. A statistic cannot mark them as estimated. Entered
+months never win against measured values: with days missing they fill the rest,
+and where Viessmann has the month they are not used. Only a difference small
+enough to be rounding (see above: 5 % or 0.1 m³ per day) is evened out, by
+scaling the days of the core sensors to the month. The zeros in Viessmann's
+list from before the boiler was connected do not count as a month it has.
+
+[`vicare_extras.remove_imported_gas_months`](#vicare_extrasremove_imported_gas_months)
+takes them out again and leaves measured values alone.
+
+#### Gas statistic from the diary
+
+With **Import daily gas consumption into long-term statistics** switched on,
+[our gas statistic](#daily-gas-in-the-long-term-statistics-opt-in) comes from
+the diary as soon as there is one (after the first tariff or entered month). It
+then also has today's gas, the older days and months from the diary, and the
+months you entered. Heating and hot water then match their costs on every day,
+so it is the better source for the Energy dashboard; **replace** the core
+integration's gas sensor with it, do not add it. It has one bar per day, the
+core's sensor one per hour. `…_gas_total` is heating + hot water; where one of
+them is only estimated, the total the device measured counts instead.
+
 Good to know:
 
 - The costs depend on Viessmann's gas quantities, which are estimated by the
@@ -502,8 +543,9 @@ Good to know:
 - The gas energy sensors keep using the calorific value of the options, so
   their running totals do not jump with a new tariff.
 - If you delete all tariffs, the sensors and the cost statistics go, the diary
-  stays. Removing ViCare Extras deletes the diary and leaves the cost
-  statistics.
+  stays. Removing ViCare Extras deletes the diary and leaves the statistics.
+  Set up again, it takes the gas from our gas statistic; entered months then
+  count as measured days and cannot be taken out one by one any more.
 - If the diary is lost, costs of days it can no longer work out are taken over
   from the statistics. They stay as they are and do not follow later tariff
   changes; `kept_cost_days` in the diagnostics says how many there are.
@@ -556,6 +598,47 @@ every feature with its commands and parameters.
 | `feature` | yes | feature name, e.g. `heating.dhw.temperature.hygiene` |
 | `command` | yes | command name, e.g. `setTemperature` |
 | `params` | no | parameters as an object, e.g. `{"targetTemperature": 65}`; default `{}` |
+
+### `vicare_extras.import_gas_months`
+
+Enters the gas of old months, see [Entering old months](#entering-old-months).
+Admin only.
+
+| Field | Required | Description |
+|---|---|---|
+| `months` | yes | list with `month` (`2021-08`) and `heating`, `hot_water` or both, in the unit of the device (m³ or kWh). Only closed months. A month entered again replaces the old value |
+| `dry_run` | no | only check, store nothing; default `true` |
+
+```yaml
+action: vicare_extras.import_gas_months
+data:
+  dry_run: true
+  months:
+    - {month: "2021-08", heating: 10.0, hot_water: 12.5}
+    - {month: "2021-09", heating: 45.0, hot_water: 13.0}
+```
+
+The answer has
+
+- `differences`: the months that are off by more than 5 % and more than 0.1 m³
+  (1 kWh) per day, from Viessmann's month (`viessmann`) or from the measured
+  days (`measured`). `difference` is the entered value minus the known one.
+- `years`: for each closed year the total with the entered months, how many
+  days are still missing, and Viessmann's year value if the device has it.
+- `months`: every month with its `use`: `whole_month` (nothing else is known),
+  `missing_days` (fills what was not measured) or `not_needed`.
+- `writes_gas_statistic`: `false` if the gas import is switched off in the
+  options; the months then only count for the costs.
+
+### `vicare_extras.remove_imported_gas_months`
+
+Takes entered months out again. Admin only. The answer lists them in the form
+`import_gas_months` takes.
+
+| Field | Required | Description |
+|---|---|---|
+| `first_month` | no | first month, e.g. `2021-08`; empty: from the oldest one |
+| `last_month` | no | last month; empty: to the newest one |
 
 ### Schedule actions
 

@@ -187,3 +187,34 @@ get_schedule:
       selector:
         device:
           integration: vicare
+
+import_gas_months:
+  fields:
+    months:
+      required: true
+      example: '[{"month": "2021-08", "heating": 10.0, "hot_water": 12.5}]'
+      selector:
+        object:
+    dry_run:
+      default: true
+      selector:
+        boolean:
+    device_id:
+      selector:
+        device:
+          integration: vicare
+
+remove_imported_gas_months:
+  fields:
+    first_month:
+      example: "2021-08"
+      selector:
+        text:
+    last_month:
+      example: "2022-12"
+      selector:
+        text:
+    device_id:
+      selector:
+        device:
+          integration: vicare

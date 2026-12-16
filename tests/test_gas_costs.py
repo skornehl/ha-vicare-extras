@@ -17,6 +17,7 @@ from custom_components.vicare_extras.gas_costs import (
     Measured,
     Quantity,
     Tariff,
+    check_month,
     daily_costs,
     daily_quantities,
     fill_years,
@@ -282,6 +283,104 @@ def test_running_month_says_nothing_about_later_days() -> None:
 
 def test_months_after_today_are_ignored() -> None:
     assert daily_quantities({}, {"2025-12": 90.0}, M3, day(11, 10)) == {}
+
+
+# --------------------------------------------------------------- entered months
+
+
+def entered(measured, value: float, label: str, months: dict[str, float] | None = None):
+    return daily_quantities(measured, months or {}, M3, TODAY, imported={label: value})
+
+
+def test_entered_month_with_a_tariff_change_in_a_leap_year() -> None:
+    """Nothing but the month is known, the price changes on 8 February 2024."""
+    old = Tariff(day(7, 1, 2023), 0.10, 10.0, 366.0)
+    new = Tariff(day(2, 8, 2024), 0.12, 11.0, 732.0)
+    quantities = entered({}, 116.0, "2024-02")
+    assert (len(quantities), {q.value for q in quantities.values()}) == (29, {4.0})
+    costs = daily_costs(quantities, {}, None, M3, [old, new])
+    assert costs[day(2, 7, 2024)].total == pytest.approx(4 * 10 * 0.10 + 1)
+    assert costs[day(2, 8, 2024)].total == pytest.approx(4 * 11 * 0.12 + 2)
+    month = summarize(costs, TODAY).month["2024-02"]
+    assert month.cost == pytest.approx(7 * (4.0 + 1) + 22 * (5.28 + 2))
+    assert (month.quantity, month.estimated_days, month.missing_days) == (116, 29, 0)
+
+
+def test_entered_month_fills_only_what_was_not_measured() -> None:
+    """The 17th began late with 1.5 m³, the 18th to 31st have 4.5 m³ each."""
+    measured = {day(3, 17): Measured(1.5, CORE_LIST, complete=False), **days(day(3, 18), [4.5] * 14, CORE_LIST)}
+    quantities = entered(measured, 180.0, "2025-03")
+    assert total(quantities) == 180
+    assert {round(quantities[day(3, d)].value, 2) for d in range(1, 18)} == {6.88}
+    assert quantities[day(3, 18)] == Quantity(4.5)
+    assert estimated(quantities) == 17
+
+
+@pytest.mark.parametrize(
+    ("daily", "label", "value", "expected", "difference", "differs"),
+    [
+        (0.6, "2025-06", 20.0, 20.0, 2.0, False),  # within the limits: like Viessmann's month
+        (0.5, "2025-06", 20.0, 15.0, 5.0, True),  # the days win
+        (5.0, "2025-05", 230.0, 155.0, 75.0, True),  # a month in the wrong row
+        (5.0, "2025-05", 0.0, 155.0, -155.0, True),
+    ],
+)
+def test_measured_days_win_against_an_entered_month(daily, label, value, expected, difference, differs) -> None:
+    first = date.fromisoformat(f"{label}-01")
+    measured = days(first, [daily] * (30 if label.endswith("06") else 31), CORE_LIST)
+    quantities = entered(measured, value, label)
+    assert (total(quantities), estimated(quantities)) == (expected, 0)
+    answer = check_month(measured, label, value, None, M3)
+    assert (answer["use"], answer["difference"], answer["differs"]) == ("not_needed", difference, differs)
+
+
+def test_entered_month_is_the_second_choice() -> None:
+    """Viessmann's month counts first; what it showed while the month ran counts last."""
+    assert total(entered({}, 100.0, "2025-11", {"2025-11": 120.0})) == 120
+    running = {"2025-11": (60.0, day(11, 15))}
+    assert total(daily_quantities({}, {}, M3, TODAY, running, {"2025-11": 100.0})) == 100
+
+
+def test_entered_month_counts_where_the_list_was_reset() -> None:
+    """Viessmann says 0, but there was gas on some days: that is no value, the entered month is."""
+    some = days(day(11, 21), [4.0] * 10)
+    quantities = entered(some, 100.0, "2025-11", {"2025-11": 0.0})
+    assert (total(quantities), len(quantities), estimated(quantities)) == (100, 30, 20)
+    answer = check_month(some, "2025-11", 100.0, 0.0, M3)
+    assert (answer["use"], answer["viessmann"], answer["differs"]) == ("missing_days", None, False)
+    # Without an entered one only the days count, and without any gas the 0 does.
+    assert total(month_of(some, 0.0)) == 40
+    assert len(month_of(some, 0.0)) == 10
+    assert total(entered({}, 100.0, "2025-11", {"2025-11": 0.0})) == 0
+
+
+def test_incomplete_days_count_in_the_check() -> None:
+    """They measured at least that much; so the month is too low already."""
+    measured = {
+        day(11, 1): Measured(30.0, CORE_LIST, complete=False),
+        **days(day(11, 21), [4.0] * 10),
+    }
+    answer = check_month(measured, "2025-11", 50.0, None, M3)
+    assert (answer["measured_days"], answer["measured"]) == (10, 70)
+    assert (answer["use"], answer["difference"], answer["differs"]) == ("missing_days", -20, True)
+    assert check_month(measured, "2025-11", 80.0, None, M3)["difference"] is None
+
+
+def test_check_of_an_entered_month() -> None:
+    assert check_month({}, "2025-11", 100.0, None, M3) == {
+        "value": 100.0, "use": "whole_month", "measured_days": 0, "measured": 0,
+        "viessmann": None, "difference": None, "differs": False,
+    }
+    some = days(day(11, 21), [4.0] * 10)
+    answer = check_month(some, "2025-11", 100.0, None, M3)
+    assert (answer["use"], answer["measured_days"], answer["measured"]) == ("missing_days", 10, 40)
+    assert (answer["difference"], answer["differs"]) == (None, False)
+    # Ten days already have more than the whole month.
+    answer = check_month(some, "2025-11", 30.0, None, M3)
+    assert (answer["use"], answer["difference"], answer["differs"]) == ("missing_days", -10, True)
+    answer = check_month(some, "2025-11", 100.0, 120.0, M3)
+    assert (answer["use"], answer["difference"], answer["differs"]) == ("not_needed", -20, True)
+    assert check_month(some, "2025-11", 119.0, 120.0, M3)["differs"] is False
 
 
 # --------------------------------------------------------------- which value counts

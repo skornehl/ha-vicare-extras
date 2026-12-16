@@ -108,9 +108,12 @@ async def _two_days(hass, freezer):
     return entry
 
 
-async def test_nothing_changes_without_a_tariff(recorder_mock, extras_hass, hass_storage, freezer) -> None:
+async def test_nothing_changes_without_a_tariff(
+    recorder_mock, extras_hass, hass_storage, freezer, monkeypatch
+) -> None:
     hass = extras_hass
-    sys.modules.pop("custom_components.vicare_extras.gas_tracker", None)
+    # Put back afterwards: the tests of the tracker patch the module they imported.
+    monkeypatch.delitem(sys.modules, "custom_components.vicare_extras.gas_tracker", raising=False)
     entry = await _two_days(hass, freezer)
     result = await _snapshot(hass, entry)
     expected = json.loads(BASELINE.read_text())

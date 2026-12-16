@@ -14,14 +14,20 @@ How the days and the month value of one circuit go together:
   API per day (0.1 m³ or 1 kWh) counts as a real one and marks them as
   estimated. Days from Viessmann's own day list are never scaled.
 - No month value: the measured days count, the others stay empty.
+
+Viessmann's value of a month counts first. A month the user entered
+(gas_actions.py) counts where Viessmann has none; it never wins against days
+that were measured, a real difference is only reported. Last comes what
+Viessmann showed while the month was running: it only fills missing days.
 """
 
 from __future__ import annotations
 
 from calendar import isleap, monthrange
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from enum import Enum
 from typing import Any
 
 CONF_VALID_FROM = "valid_from"
@@ -64,7 +70,7 @@ class Tariff:
     standing_charge: float = 0.0  # per year, gross
 
     def standing_per_day(self, day: date) -> float:
-        return self.standing_charge / (366 if isleap(day.year) else 365)
+        return self.standing_charge / year_length(day.year)
 
 
 def conversion_factor(data: Mapping[str, Any]) -> float | None:
@@ -83,6 +89,10 @@ def read_tariff(data: Mapping[str, Any]) -> Tariff:
         conversion_factor(data),
         float(data.get(CONF_STANDING_CHARGE) or 0),
     )
+
+
+def year_length(year: int) -> int:
+    return 366 if isleap(year) else 365
 
 
 def tariff_on(tariffs: list[Tariff], day: date) -> Tariff | None:
@@ -145,24 +155,42 @@ def _spread(days: list[date], measured: Mapping[date, Measured], rest: float) ->
     return {day: Quantity(value, not (nothing and value == 0)) for day, value in out.items()}
 
 
+class Source(Enum):
+    """Where the value of a month comes from."""
+
+    VIESSMANN = "viessmann"
+    IMPORTED = "imported"
+    RUNNING = "running"
+
+
+def was_reset(month: float | None, measured: Iterable[Measured]) -> bool:
+    """Whether Viessmann's month is not a value: 0, although there was gas."""
+    return month == 0 and any(m.complete and m.value > 0 for m in measured)
+
+
+def really_differs(month: float, total: float, days: int, unit: str) -> bool:
+    """Whether a month and the sum of its days differ by more than the API's rounding."""
+    difference = abs(month - total)
+    return difference > REAL_DEVIATION * month and difference > STEP[unit] * days + 1e-9
+
+
 def merge_month(
     measured: Mapping[date, Measured],
     first: date,
     last: date,
     month: float | None,
     unit: str,
-    closed: bool = True,
+    source: Source = Source.VIESSMANN,
 ) -> dict[date, Quantity]:
     """Gas of each day from `first` to `last`, see the module doc.
 
-    `last` is the last day of the month, or today in the running month. A
-    month value that is not `closed` only fills missing days, it may lag
-    behind the days.
+    `last` is the last day of the month, or today in the running month.
     """
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     full = {day: measured[day].value for day in days if day in measured and measured[day].complete}
-    # A month of 0 that had gas is a list that was reset, not a value.
-    if month is None or (month == 0 and any(full.values())):
+    # A 0 the user entered is a value, but takes nothing away from what was measured.
+    reset = source is not Source.IMPORTED and was_reset(month, (measured[day] for day in full))
+    if month is None or reset:
         return {
             day: Quantity(measured[day].value, not measured[day].complete) for day in days if day in measured
         }
@@ -171,10 +199,11 @@ def merge_month(
     if open_days := [day for day in days if day not in full]:
         return out | _spread(open_days, measured, month - total)
     core = {day: value for day, value in full.items() if measured[day].source not in _VIESSMANN}
-    difference = abs(month - total)
-    if not closed or not core or difference < 1e-6:
+    if source is Source.RUNNING or month == 0 or not core or abs(month - total) < 1e-6:
         return out
-    real = difference > REAL_DEVIATION * month and difference > STEP[unit] * len(days) + 1e-9
+    real = really_differs(month, total, len(days), unit)
+    if real and source is Source.IMPORTED:
+        return out
     core_total = sum(core.values())
     target = max(month - (total - core_total), 0.0)
     for day, value in core.items():
@@ -186,12 +215,19 @@ def month_label(day: date) -> str:
     return f"{day.year}-{day.month:02d}"
 
 
+def month_days(label: str) -> tuple[date, date]:
+    """First and last day of a month."""
+    first = date.fromisoformat(f"{label}-01")
+    return first, first.replace(day=monthrange(first.year, first.month)[1])
+
+
 def daily_quantities(
     measured: Mapping[date, Measured],
     months: Mapping[str, float],
     unit: str,
     today: date,
     running_months: Mapping[str, tuple[float, date]] | None = None,
+    imported: Mapping[str, float] | None = None,
 ) -> dict[date, Quantity]:
     """Gas of every known day up to today, one circuit.
 
@@ -200,30 +236,77 @@ def daily_quantities(
     was seen: it says nothing about the days after. It is still used after the
     month until the closed value is there.
     """
-    running_months = running_months or {}
+    running_months, imported = running_months or {}, imported or {}
     by_month: dict[str, dict[date, Measured]] = {}
     for day, value in measured.items():
         if day <= today:
             by_month.setdefault(month_label(day), {})[day] = value
     now = month_label(today)
     out: dict[date, Quantity] = {}
-    for label in sorted(by_month.keys() | months.keys() | running_months.keys()):
+    for label in sorted(by_month.keys() | months.keys() | running_months.keys() | imported.keys()):
         if label > now:
             continue
-        first = date.fromisoformat(f"{label}-01")
         days = by_month.get(label, {})
-        last = first.replace(day=monthrange(first.year, first.month)[1])
+        first, last = month_days(label)
         if label == now:
             # Without a value for today it is not missing, the day just started.
             last = today if today in days else today - timedelta(days=1)
-        if label in months:
+        if label in months and not (label in imported and was_reset(months[label], days.values())):
             out |= merge_month(days, first, last, months[label], unit)
+            continue
+        if label in imported:
+            out |= merge_month(days, first, last, imported[label], unit, Source.IMPORTED)
             continue
         running = running_months.get(label)
         until = min(running[1], last) if running else last
-        out |= merge_month(days, first, until, running[0] if running else None, unit, closed=False)
+        out |= merge_month(days, first, until, running[0] if running else None, unit, Source.RUNNING)
         out |= merge_month(days, until + timedelta(days=1), last, None, unit)
     return dict(sorted(out.items()))
+
+
+# How an entered month is used, see check_month.
+WHOLE_MONTH = "whole_month"
+MISSING_DAYS = "missing_days"
+NOT_NEEDED = "not_needed"
+
+
+def check_month(
+    measured: Mapping[date, Measured], label: str, value: float, viessmann: float | None, unit: str
+) -> dict[str, Any]:
+    """How an entered month is used, and how far it is off from what is known.
+
+    `difference` is the entered value minus Viessmann's month, or minus the
+    days if all of them were measured. If what was measured, also on
+    incomplete days, is already more gas than the whole month, it is that
+    (negative) difference.
+    """
+    first, last = month_days(label)
+    length = (last - first).days + 1
+    here = [m for day, m in measured.items() if first <= day <= last]
+    days = [m for m in here if m.complete]
+    total = sum(m.value for m in here)
+    if was_reset(viessmann, here):
+        viessmann = None
+    if viessmann is not None:
+        known, differs = viessmann, really_differs(viessmann, value, length, unit)
+    elif len(days) == length or total > value:
+        # The same comparison as in merge_month.
+        known, differs = total, really_differs(value, total, length, unit)
+    else:
+        known, differs = None, False
+    return {
+        "value": value,
+        "use": NOT_NEEDED
+        if viessmann is not None or len(days) == length
+        else MISSING_DAYS
+        if days
+        else WHOLE_MONTH,
+        "measured_days": len(days),
+        "measured": round(total, 3),
+        "viessmann": viessmann,
+        "difference": None if known is None else round(value - known, 3),
+        "differs": differs,
+    }
 
 
 # ------------------------------------------------------------------ costs
@@ -278,12 +361,15 @@ def daily_costs(
     unit: str,
     tariffs: list[Tariff],
     others: Iterable[Range] = (),
+    entered_only: Collection[str] = (),
 ) -> dict[date, DayCost]:
     """Cost of every day that has a tariff and any gas value.
 
     `total` is given for devices that burn more than heating + hot water.
+    `entered_only` names the circuits the device itself knows nothing of: they
+    count where the user entered months, and are not missing anywhere else.
     """
-    parts = [part for part in (heating, hot_water) if part]
+    parts = [part for name, part in (("heating", heating), ("dhw", hot_water)) if part and name not in entered_only]
     others = list(others)
     out: dict[date, DayCost] = {}
     for day in sorted(heating.keys() | hot_water.keys() | (total or {}).keys()):
@@ -291,7 +377,7 @@ def daily_costs(
         factor = 1.0 if unit == KWH else tariff.factor if tariff else None
         if tariff is None or factor is None:
             continue
-        known = [part[day] for part in parts if day in part]
+        known = [part[day] for part in (heating, hot_water) if day in part]
         everything = total.get(day) if total else None
         if everything is not None:
             quantity = everything.value
@@ -362,8 +448,7 @@ def _length(label: str, until: date) -> int:
     if len(label) == 4:
         first, last = date(int(label), 1, 1), date(int(label), 12, 31)
     else:
-        first = date.fromisoformat(f"{label}-01")
-        last = first.replace(day=monthrange(first.year, first.month)[1])
+        first, last = month_days(label)
     return (min(last, until) - first).days + 1
 
 
@@ -398,7 +483,8 @@ def fill_years(
     """Complete a closed year from Viessmann's year values, only for the sensor.
 
     `quantities` and `years` hold the known days and the year values by
-    circuit. A year value below the days known counts as much as the days.
+    circuit. A year value below the days known counts as much as the days, and
+    so does a circuit that is not in `years`.
     Only with one tariff for the whole year: the rest cannot be split between two prices. It is not written
     to the daily statistics, nobody knows on which days the gas was used.
     """
@@ -416,9 +502,10 @@ def fill_years(
         if factor is None or not period.missing_days or len(values) < len(years):
             continue
         used = {
-            circuit: max(value, sum(q.value for day, q in quantities.get(circuit, {}).items() if day.year == year))
-            for circuit, value in values.items()
+            circuit: sum(q.value for day, q in days.items() if day.year == year)
+            for circuit, days in quantities.items()
         }
+        used |= {circuit: max(value, used.get(circuit, 0.0)) for circuit, value in values.items()}
         # A fuel cell burns gas that is neither heating nor hot water.
         parts = used.get("heating", 0.0) + used.get("dhw", 0.0)
         quantity = max(used.get("total", 0.0), parts)
