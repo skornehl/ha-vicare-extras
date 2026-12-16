@@ -44,17 +44,26 @@ from .test_gas_tracker_hass import (  # noqa: F401 - fixtures
 
 BASELINE = Path(__file__).parent / "fixtures" / "gas_1_6_0.json"
 STORED = (DIARY, "vicare_extras.extras_entry.arrays")
-# A boiler, one with a fuel cell that came in July, and an old one in kWh that came in October.
-# What the core missed of the old one is more than 5 %, but less than a step of 1 kWh a day.
+# A boiler, one with a fuel cell that came in July, an old one in kWh that came in
+# October, and one with nothing but the summary. What the core missed of the old one
+# is more than 5 %, but less than a step of 1 kWh a day.
 HOUSES = (
-    (House(_gas), "cubicMeter"),
-    (House(_gas, date(2025, 7, 10), extra=2.0), "cubicMeter"),
-    (House(lambda day: (12.0, 10.0), date(2025, 10, 3)), "kilowattHour"),
+    (House(_gas), "cubicMeter", False),
+    (House(_gas, date(2025, 7, 10), circuits=("heating", "dhw", "total"), extra=2.0), "cubicMeter", False),
+    (House(lambda day: (12.0, 10.0), date(2025, 10, 3)), "kilowattHour", False),
+    (House(lambda day: (4.0, 1.5)), "cubicMeter", True),
 )
-IDENTS = tuple(IDENT.replace("_1", f"_{n}") for n in (1, 2, 3))
+IDENTS = tuple(IDENT.replace("_1", f"_{n}") for n in (1, 2, 3, 4))
 PARTS = ("cost_heating", "cost_dhw", "cost_total", "heating", "dhw", "total")
 SIDS = tuple(f"{DOMAIN}:{ident}_gas_{part}" for ident in IDENTS for part in PARTS)
 LAST = TODAY + timedelta(days=3)
+RENAMED = "sensor.fuel_cell_last_month"
+
+
+def _entity(hass, ident: str, key: str) -> str:
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{ident}-extras-{key}")
+    assert entity_id is not None
+    return entity_id
 
 
 def _tariffs() -> list[dict[str, Any]]:
@@ -64,15 +73,15 @@ def _tariffs() -> list[dict[str, Any]]:
     return [
         tariff("2022-01-01", 0.07, 10.4, 120.0),
         {**billed, "data": billed["data"] | {"bill": bill}},
-        tariff("2025-11-16", 0.12, 10.6, 182.5),
+        tariff("2025-11-16", 0.14, 10.6, 182.5),
     ]
 
 
 def _report(setup: Setup, now: datetime, stuck: bool = False) -> None:
     """All three devices at `now`; with `stuck` the first one still has the lists of the day before."""
     setup.move_to(now)
-    for number, (house, unit) in enumerate(HOUSES):
-        features = house.features(now, unit)
+    for number, (house, unit, summary) in enumerate(HOUSES):
+        features = house.features(now, unit, summary)
         if stuck and number == 0:
             for old, new in zip(house.features(now - timedelta(days=1), unit), features, strict=True):
                 new["properties"] = old["properties"]
@@ -101,8 +110,19 @@ def _add_costs(hass, ident: str, first: date, values: dict[str, float]) -> None:
 async def _history(setup: Setup) -> list[Any]:
     """Four days with everything a diary can hold; the answers of the actions."""
     hass = setup.hass
-    for number, unit, first in ((0, "m³", date(2025, 8, 20)), (2, "kWh", date(2025, 10, 5))):
-        for circuit, key in enumerate(("gas_consumption_heating_today", "hotwater_gas_consumption_today")):
+    core = {
+        0: ("gas_consumption_heating_today", "hotwater_gas_consumption_today"),
+        1: (None, None, "gas_consumption_total_today"),
+        2: ("gas_consumption_heating_today", "hotwater_gas_consumption_today"),
+        3: ("gas_summary_consumption_heating_currentday", "hotwater_gas_summary_consumption_heating_currentday"),
+    }
+    for number, unit, first in (
+        (0, "m³", date(2025, 8, 20)), (1, "m³", date(2025, 8, 1)), (2, "kWh", date(2025, 10, 5)),
+        (3, "m³", date(2025, 11, 10)),
+    ):
+        for circuit, key in enumerate(core[number]):
+            if key is None:
+                continue
             counter = HOUSES[number][0].counter(first, date(2025, 12, 8), circuit, 0.93)
             if number == 0:
                 # Two jumps of the counter: these days are rejected.
@@ -124,6 +144,9 @@ async def _history(setup: Setup) -> list[Any]:
     assert await hass.config_entries.async_setup(setup.entry.entry_id)
     await settle(hass)
     await _poll(setup, local(TODAY))
+    # Renamed by the user.
+    registry = er.async_get(hass)
+    registry.async_update_entity(_entity(hass, IDENTS[1], "gas_cost_previous_month"), new_entity_id=RENAMED)
 
     device = er.async_get(hass).async_get(
         er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{IDENT}-extras-gas_cost_previous_day")
@@ -147,7 +170,7 @@ async def _history(setup: Setup) -> list[Any]:
         )
         await settle(hass)
     await _poll(setup, local(TODAY + timedelta(days=1), 13))
-    await setup.change_tariff("2025-11-16", price=0.13)
+    await setup.change_tariff("2025-11-16", price=0.15)
     await _poll(setup, local(TODAY + timedelta(days=2), 14), stuck=True)
     await _poll(setup, local(LAST, 15))
     return answers
@@ -213,14 +236,21 @@ def _plain(value: Any) -> Any:
 
 
 async def test_gas_works_as_in_1_6_0(setup, hass_storage) -> None:  # noqa: F811
-    setup.boiler.devices += type(setup.boiler)(3).devices[1:]
+    setup.boiler.devices += type(setup.boiler)(len(HOUSES)).devices[1:]
     answers = await _history(setup)
     result = {
         "answers": answers,
         "sensors": await _sensors(setup),
         "statistics": await _statistics(setup.hass),
         "diagnostics": await _diagnostics(setup),
-        "tariffs": [dict(subentry.data) for subentry in setup.entry.subentries.values()],
+        "options": dict(setup.entry.options),
+        "subentries": [
+            {
+                "subentry_id": subentry.subentry_id, "subentry_type": subentry.subentry_type,
+                "unique_id": subentry.unique_id, "title": subentry.title, "data": dict(subentry.data),
+            }
+            for subentry in setup.entry.subentries.values()
+        ],
     }
     assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
     await settle(setup.hass)
@@ -235,13 +265,20 @@ async def test_gas_works_as_in_1_6_0(setup, hass_storage) -> None:  # noqa: F811
 async def test_start_with_what_1_6_0_stored(setup, hass_storage, writes) -> None:  # noqa: F811
     """The diary is read and saved as it was, the sensors are the same, and no row is written again."""
     hass, before = setup.hass, json.loads(BASELINE.read_text())
-    setup.boiler.devices += type(setup.boiler)(3).devices[1:]
+    setup.boiler.devices += type(setup.boiler)(len(HOUSES)).devices[1:]
     hass_storage.update(json.loads(json.dumps(before["stored"])))
     _add_statistics(hass, before["statistics"])
     await settle(hass)
-    tariffs = [new | {"data": data} for new, data in zip(_tariffs(), before["tariffs"], strict=True)]
     _report(setup, local(LAST, 15))
-    setup.entry = add_extras_entry(hass, {CONF_IMPORT_GAS: True}, subentries_data=tariffs)
+    setup.entry = add_extras_entry(hass, before["options"], subentries_data=before["subentries"])
+    # The entities as 1.6.0 left them, one renamed: a cost sensor that is not
+    # there in time would be removed, and come back with its old name.
+    registry = er.async_get(hass)
+    for unique_id, sensor in before["sensors"].items():
+        registry.async_get_or_create(
+            "sensor", DOMAIN, unique_id, config_entry=setup.entry,
+            suggested_object_id=sensor["entity_id"].removeprefix("sensor."),
+        )
     assert await hass.config_entries.async_setup(setup.entry.entry_id)
     await settle(hass)
     await _poll(setup, local(LAST, 15) + timedelta(minutes=5))
@@ -251,3 +288,4 @@ async def test_start_with_what_1_6_0_stored(setup, hass_storage, writes) -> None
     await settle(hass)
     assert await _statistics(hass) == before["statistics"]
     assert _plain(hass_storage[DIARY]) == before["stored"][DIARY]
+

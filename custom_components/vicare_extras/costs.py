@@ -438,7 +438,7 @@ def daily_use(
 
 @dataclass(slots=True)
 class BillCheck:
-    """The gas of a billing period."""
+    """The gas of a billing period; bills are for gas only."""
 
     bill: Bill
     quantity: float = 0.0  # m³

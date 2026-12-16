@@ -24,7 +24,8 @@ def enabled(features: Features, name: str) -> dict[str, Any] | None:
     return feature if feature is not None and feature.get("isEnabled", True) else None
 
 
-@dataclass(frozen=True)
+# eq=False: compared and hashed as the object it is, so it can be a key.
+@dataclass(frozen=True, eq=False)
 class CostKind:
     """One kind of energy with tariffs."""
 

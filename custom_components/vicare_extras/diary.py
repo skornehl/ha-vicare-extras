@@ -5,7 +5,7 @@ after one or two. The diary keeps them, so the cost of any day can be worked
 out again when a price changes. It holds quantities only, never costs; the
 one exception is `kept`, see Device.
 
-Each kind of energy (cost_kinds.py) has its own, and only with a tariff
+Each kind of energy (cost_kinds.py) has its own, from its first tariff on
 (cost_tracker.py).
 
 The running day and month are replaced by closed values later. The last value
@@ -374,11 +374,13 @@ class Device:
         }
 
     @classmethod
-    def load(cls, data: dict[str, Any], units: Iterable[str]) -> Device:
-        read, seen, units = data["recorder_read"], data["last_seen"], list(units)
+    def load(cls, data: dict[str, Any], units: Collection[str]) -> Device:
+        read, seen = data["recorder_read"], data["last_seen"]
+        if data["unit"] not in units:
+            raise ValueError(data["unit"])
         return cls(
             model=str(data["model"]),
-            unit=units[units.index(data["unit"])],
+            unit=str(data["unit"]),
             circuits={str(name): Circuit.load(c) for name, c in data["circuits"].items()},
             uses_total=bool(data["uses_total"]),
             recorder_read=date.fromisoformat(read) if read else None,

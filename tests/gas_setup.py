@@ -227,6 +227,7 @@ CORE_IDS = {
     "hotwater_gas_consumption_today": "sensor.core_hot_water_today",
     "gas_summary_consumption_heating_currentday": "sensor.core_heating_current_day",
     "hotwater_gas_summary_consumption_heating_currentday": "sensor.core_hot_water_current_day",
+    "gas_consumption_total_today": "sensor.core_total_today",
 }
 
 

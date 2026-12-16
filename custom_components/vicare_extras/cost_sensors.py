@@ -49,7 +49,7 @@ def cost_sensors(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> 
 
 
 def _label(period: str, running: bool, today: date) -> str:
-    """Name of the running or the previous period, as in the gas history sensors."""
+    """Name of the running or the previous period, as in the history sensors."""
     if period == "day":
         return (today if running else today - timedelta(days=1)).isoformat()
     if period == "month":
@@ -58,7 +58,7 @@ def _label(period: str, running: bool, today: date) -> str:
 
 
 class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
-    """Cost of all a device used in one period, including the standing charge."""
+    """Cost of all a device used in one period, including a standing charge."""
 
     _attr_device_class = SensorDeviceClass.MONETARY
     _attr_suggested_display_precision = 2

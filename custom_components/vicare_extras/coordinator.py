@@ -288,7 +288,8 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         self.arrays = ArrayCheck()
         self._arrays_store = arrays_store(hass, entry.entry_id)
         self._arrays_unsaved = False
-        # Costs by kind of energy ("gas"), only with a tariff, see cost_tracker.py
+        # The cost trackers by kind of energy ("gas"): with a tariff or a diary,
+        # see cost_tracker.py
         self.costs: dict[str, CostTracker] = {}
 
     async def _async_setup(self) -> None:
@@ -297,7 +298,7 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
 
     @property
     def gas(self) -> CostTracker | None:
-        """The gas costs, for the actions and the bill; None without a gas tariff."""
+        """The tracker of the gas costs, for the actions and the bill; None without tariff and diary."""
         return self.costs.get(GAS.name)
 
     # ------------------------------------------------------------ overlap

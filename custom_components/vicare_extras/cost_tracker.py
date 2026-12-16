@@ -112,7 +112,7 @@ READ_AGAIN = timedelta(days=10)
 # Before any statistic of Home Assistant.
 BEGINNING = datetime(2000, 1, 1, tzinfo=dt_util.UTC)
 
-# Parts of the cost statistics
+# Parts of the cost statistics, see CostTracker._cost_labels
 COSTS = ("heating", "dhw", "total")
 
 # Steps of the API a day may have on top of what its counter showed.
