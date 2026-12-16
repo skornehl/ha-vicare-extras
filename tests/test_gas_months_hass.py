@@ -43,6 +43,7 @@ from .test_gas_tracker_hass import (  # noqa: F401 - fixtures
     COSTS,
     DIARY,
     HEATING,
+    HOT_WATER,
     TODAY,
     TOTAL,
     Setup,
@@ -251,6 +252,19 @@ async def test_months_before_the_boiler_was_connected(setup) -> None:
     months = await changes(hass, GAS_TOTAL, "month")
     assert (months["2025-03-01"], months["2025-04-01"], months["2025-10-01"]) == (124.0, 0.0, 124.0)
     assert (await changes(hass, HEATING, "month"))["2025-03-01"] == 93.0
+
+
+async def test_only_the_heating_of_the_month_it_was_connected(setup) -> None:
+    """The heating counts as entered. Hot water keeps what Viessmann has since then."""
+    setup.house = House(_gas, built=date(2025, 9, 10))
+    await setup.start(tariff("2021-08-01"), options=IMPORT)
+    before = await changes(setup.hass, HOT_WATER, "month")
+    assert before["2025-09-01"] == 21.0
+    answer = await _enter(setup, [{"month": "2025-09", "heating": 90.0}])
+    assert answer["months"][0]["heating"]["use"] == "whole_month"
+    assert (await changes(setup.hass, HEATING, "month"))["2025-09-01"] == 90.0
+    assert await changes(setup.hass, HOT_WATER, "month") == before
+    assert (await changes(setup.hass, GAS_TOTAL, "month"))["2025-09-01"] == 111.0
 
 
 async def test_new_boiler_that_has_not_burned_anything_yet(setup) -> None:

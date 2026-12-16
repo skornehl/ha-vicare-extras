@@ -475,7 +475,7 @@ class GasTracker:
     def _check_months(self, device: Device, months: dict[str, dict[str, float]]) -> dict[str, Any]:
         """How every entered month is used, and the closed years with them."""
         answer: dict[str, Any] = {"unit": device.unit, "writes_gas_statistic": self._writes_gas}
-        viessmann = device.closed_months(device.entered_months() | months.keys())
+        viessmann = device.closed_months(months)
         checked: list[dict[str, Any]] = [
             {
                 "month": label,
@@ -549,7 +549,7 @@ class GasTracker:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {}
         for identifier, device in self.diary.devices.items():
-            months = device.closed_months(device.entered_months())
+            months = device.closed_months()
             self._quantities[identifier] = {
                 name: daily_quantities(days, months[name], device.unit, today, running, imported)
                 for name, (days, _, _, running, imported) in basis[identifier].items()
