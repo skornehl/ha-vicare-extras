@@ -10,11 +10,22 @@
         "data_description": {
           "calorific_value": "Volgens je gasrekening. Maakt gasenergiesensoren in kWh aan voor apparaten die gas in m³ melden. Lees de opmerking in de opties voordat je deze later wijzigt."
         }
+      },
+      "reconfigure": {
+        "title": "Wat het tandwiel opent",
+        "description": "Het tandwiel van ViCare Extras opent zijn instellingenpagina. Zet dit uit en het opent weer het optiedialoog; de pagina blijft bereikbaar op /vicare-extras-settings.",
+        "data": {
+          "settings_page": "Instellingenpagina"
+        },
+        "data_description": {
+          "settings_page": "Uit: het tandwiel opent het optiedialoog."
+        }
       }
     },
     "abort": {
       "no_vicare": "Stel eerst de ViCare-integratie in.",
-      "single_instance_allowed": "ViCare Extras is al ingesteld."
+      "single_instance_allowed": "ViCare Extras is al ingesteld.",
+      "reconfigure_successful": "Opgeslagen."
     }
   },
   "options": {
@@ -1363,7 +1374,7 @@
     "page_advanced": "Geavanceerd",
     "page_diagnostics": "Diagnose",
     "page_diagnostics_text": "Om bij een probleemmelding te voegen. Zonder prijzen en rekeningen.",
-    "page_dialog_note": "De dialogen en acties van ViCare Extras blijven zoals ze zijn.",
+    "page_dialog_note": "De dialogen en acties van ViCare Extras blijven zoals ze zijn. Onder ⋮ → Opnieuw configureren kun je instellen dat het tandwiel weer het optiedialoog opent.",
     "page_page_version": "pagina {version}"
   }
 }

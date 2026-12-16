@@ -10,11 +10,22 @@
         "data_description": {
           "calorific_value": "From your gas bill (Brennwert). Creates gas energy sensors in kWh for devices that report gas in m³. Do not change it later without reading the note in the options."
         }
+      },
+      "reconfigure": {
+        "title": "What the gear opens",
+        "description": "The gear of ViCare Extras opens its settings page. Switch this off and it opens the options dialog again; the page stays at /vicare-extras-settings.",
+        "data": {
+          "settings_page": "Settings page"
+        },
+        "data_description": {
+          "settings_page": "Off: the gear opens the options dialog."
+        }
       }
     },
     "abort": {
       "no_vicare": "Set up the core ViCare integration first.",
-      "single_instance_allowed": "ViCare Extras is already configured."
+      "single_instance_allowed": "ViCare Extras is already configured.",
+      "reconfigure_successful": "Saved."
     }
   },
   "options": {
@@ -1363,7 +1374,7 @@
     "page_advanced": "Advanced",
     "page_diagnostics": "Diagnostics",
     "page_diagnostics_text": "To attach to a report of a problem. Without prices and bills.",
-    "page_dialog_note": "The dialogs and actions of ViCare Extras stay as they are.",
+    "page_dialog_note": "The dialogs and actions of ViCare Extras stay as they are. Under ⋮ → Reconfigure you can have the gear open the options dialog again.",
     "page_page_version": "page {version}"
   }
 }

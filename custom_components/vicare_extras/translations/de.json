@@ -10,11 +10,22 @@
         "data_description": {
           "calorific_value": "Laut Gasrechnung. Legt Gasenergie-Sensoren in kWh für Geräte an, die Gas in m³ melden. Vor einer späteren Änderung den Hinweis in den Optionen lesen."
         }
+      },
+      "reconfigure": {
+        "title": "Was das Zahnrad öffnet",
+        "description": "Das Zahnrad von ViCare Extras öffnet seine Einstellungsseite. Schalte das aus, dann öffnet es wieder den Optionsdialog; die Seite bleibt unter /vicare-extras-settings erreichbar.",
+        "data": {
+          "settings_page": "Einstellungsseite"
+        },
+        "data_description": {
+          "settings_page": "Aus: Das Zahnrad öffnet den Optionsdialog."
+        }
       }
     },
     "abort": {
       "no_vicare": "Bitte zuerst die ViCare-Integration einrichten.",
-      "single_instance_allowed": "ViCare Extras ist bereits eingerichtet."
+      "single_instance_allowed": "ViCare Extras ist bereits eingerichtet.",
+      "reconfigure_successful": "Gespeichert."
     }
   },
   "options": {
@@ -1363,7 +1374,7 @@
     "page_advanced": "Für Fortgeschrittene",
     "page_diagnostics": "Diagnosedaten",
     "page_diagnostics_text": "Zum Anhängen an einen Fehlerbericht. Ohne Preise und Rechnungen.",
-    "page_dialog_note": "Die Dialoge und Aktionen von ViCare Extras bleiben, wie sie sind.",
+    "page_dialog_note": "Die Dialoge und Aktionen von ViCare Extras bleiben, wie sie sind. Unter ⋮ → Neu konfigurieren lässt sich einstellen, dass das Zahnrad wieder den Optionsdialog öffnet.",
     "page_page_version": "Seite {version}"
   }
 }
