@@ -36,9 +36,9 @@ def forced_program_circuits(device: ExtrasDevice) -> list[str]:
     return sorted(circuits)
 
 
-def program_switch_keys(device: ExtrasDevice) -> set[str]:
-    """Unique-id keys of the program switches, for the registry cleanup."""
-    return {_key(c) for c in forced_program_circuits(device)}
+def program_switch_keys(device: ExtrasDevice, skip: frozenset[str] = frozenset()) -> set[str]:
+    """Unique-id keys of the program switches, without those the core took over (core_overlap.py)."""
+    return {_key(c) for c in forced_program_circuits(device)} - skip
 
 
 class HoldScheduleProgramSwitch(ViCareExtrasBaseEntity, SwitchEntity):
@@ -74,4 +74,9 @@ class HoldScheduleProgramSwitch(ViCareExtrasBaseEntity, SwitchEntity):
 
 
 def program_switches(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> list[HoldScheduleProgramSwitch]:
-    return [HoldScheduleProgramSwitch(coordinator, device, c) for c in forced_program_circuits(device)]
+    keys = program_switch_keys(device, coordinator.overlap(device.identifier)[0])
+    return [
+        HoldScheduleProgramSwitch(coordinator, device, c)
+        for c in forced_program_circuits(device)
+        if _key(c) in keys
+    ]

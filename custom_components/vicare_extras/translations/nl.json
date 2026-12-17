@@ -203,6 +203,12 @@
     "not_vicare_device": {
       "message": "{device} is geen ViCare-apparaat."
     },
+    "other_part": {
+      "message": "{device} hoort niet bij {feature}. Kies het bijbehorende apparaat of het ViCare-apparaat zelf."
+    },
+    "room_without_schedule": {
+      "message": "{device} is een kamer. Deze tijdprogramma's horen bij een verwarmingscircuit of bij het warm water, kies het ViCare-apparaat of een verwarmingscircuit."
+    },
     "no_device_with_feature": {
       "message": "Geen ViCare-apparaat meldt {feature}."
     },
@@ -413,7 +419,7 @@
       "fields": {
         "schedule": {
           "name": "Tijdprogramma",
-          "description": "heating (laagste verwarmingscircuit met tijdprogramma), heating_circuit_N, dhw (warm water) of circulation (circulatie)."
+          "description": "heating (laagste verwarmingscircuit met tijdprogramma, of dat waarvan het apparaat gekozen is), heating_circuit_N, dhw (warm water) of circulation (circulatie)."
         },
         "days": {
           "name": "Dagen",
@@ -543,7 +549,7 @@
     },
     "schedule": {
       "options": {
-        "heating": "Verwarming (laagste verwarmingscircuit met tijdprogramma)",
+        "heating": "Verwarming (gekozen of laagste circuit)",
         "dhw": "Warm water",
         "circulation": "Circulatie"
       }

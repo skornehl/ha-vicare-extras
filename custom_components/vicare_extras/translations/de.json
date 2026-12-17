@@ -203,6 +203,12 @@
     "not_vicare_device": {
       "message": "{device} ist kein ViCare-Gerät."
     },
+    "other_part": {
+      "message": "{device} passt nicht zu {feature}. Bitte das zugehörige Gerät wählen oder das ViCare-Gerät selbst."
+    },
+    "room_without_schedule": {
+      "message": "{device} ist ein Raum. Diese Zeitprogramme gehören zu einem Heizkreis oder zum Warmwasser, bitte das ViCare-Gerät oder einen Heizkreis wählen."
+    },
     "no_device_with_feature": {
       "message": "Kein ViCare-Gerät meldet {feature}."
     },
@@ -413,7 +419,7 @@
       "fields": {
         "schedule": {
           "name": "Zeitprogramm",
-          "description": "heating (niedrigster Heizkreis mit Zeitprogramm), heating_circuit_N, dhw (Warmwasser) oder circulation (Zirkulation)."
+          "description": "heating (niedrigster Heizkreis mit Zeitprogramm oder der, dessen Gerät gewählt ist), heating_circuit_N, dhw (Warmwasser) oder circulation (Zirkulation)."
         },
         "days": {
           "name": "Tage",
@@ -543,7 +549,7 @@
     },
     "schedule": {
       "options": {
-        "heating": "Heizung (niedrigster Heizkreis mit Zeitprogramm)",
+        "heating": "Heizung (gewählter oder niedrigster Heizkreis)",
         "dhw": "Warmwasser",
         "circulation": "Zirkulation"
       }

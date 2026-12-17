@@ -11,6 +11,7 @@ from custom_components.vicare_extras import core_overlap as co
 from custom_components.vicare_extras.coordinator import ExtrasDevice
 from custom_components.vicare_extras.descriptions import build_specs
 from custom_components.vicare_extras.hygiene import hygiene_keys
+from custom_components.vicare_extras.programs import program_switch_keys
 
 PUMP_FEATURES = {
     "heating.boiler.pumps.internal": {
@@ -348,6 +349,13 @@ TAKEOVER_FEATURES = {
         "properties": {"value": {"type": "number", "value": 35, "unit": "celsius"}}
     },
     **{
+        f"heating.circuits.{circuit}.operating.programs.forcedLastFromSchedule": {
+            "properties": {"active": {"type": "boolean", "value": False}},
+            "commands": {"activate": {"isExecutable": True}, "deactivate": {"isExecutable": False}},
+        }
+        for circuit in ("0", "1")
+    },
+    **{
         f"heating.heat.production.summary.{circuit}": {
             "properties": {
                 period: {"type": "number", "value": 12.5, "unit": "kilowattHour"}
@@ -378,10 +386,11 @@ CORE_WITH_EVERYTHING = frozenset(
 
 
 def _takeover_keys(core_keys, created=None, circuits=None) -> set[str]:
-    """Keys of the curated, generic and writable (hygiene) entities Extras creates."""
+    """Keys of the curated, generic and writable entities Extras creates."""
     dev = ExtrasDevice("gateway_device", "E3_Vitodens_200", dict(TAKEOVER_FEATURES))
     overlap = co.taken_over(core_keys, created, circuits)
-    return {spec.key for spec in build_specs(dev, None, overlap)} | hygiene_keys(dev, overlap[0])
+    keys = {spec.key for spec in build_specs(dev, None, overlap)}
+    return keys | hygiene_keys(dev, overlap[0]) | program_switch_keys(dev, overlap[0])
 
 
 async def test_every_takeover_names_a_curated_entity() -> None:
@@ -395,7 +404,9 @@ async def test_every_takeover_names_a_curated_entity() -> None:
 async def test_a_new_core_takes_over_everything_it_created() -> None:
     keys = _takeover_keys(CORE_WITH_EVERYTHING, circuits=lambda platform, key: {"0", "1"})
     assert not keys & set(co.CORE_TAKEOVER)
-    assert not any(key.endswith("_target_supply_temperature") for key in keys)
+    assert not any(key.endswith(("_target_supply_temperature", "_hold_schedule_program")) for key in keys)
+    # The core has the switch only: that the program runs is still shown here.
+    assert {"circuit_0_program_forcedLastFromSchedule", "circuit_1_program_forcedLastFromSchedule"} <= keys
     # The features do not come back as generic diagnostics, one per property.
     feats = [f for _, _, fs in co.CORE_TAKEOVER.values() for f in fs]
     feats += [f.format(circuit=c) for _, _, fs in co.CORE_TAKEOVER_CIRCUITS.values() for f in fs for c in ("0", "1")]
@@ -485,6 +496,14 @@ async def test_the_readme_links_every_takeover_to_its_core_pull_request() -> Non
         if key.startswith("burner_stops_") and key.endswith("_allstops"):
             shown = "burner_stops_<reason>_allstops"
         assert any(f"`{shown}`" in row for row in rows), f"README has no row with a core PR link for {key}"
+    generic = [row for row in rows if row.startswith("| generic ")]
+    for feats in [*co.CORE_TAKEOVER_GENERIC.values(), *co.CORE_TAKEOVER_GENERIC_PARTS.values()]:
+        for feat in feats:
+            # The feature, and the property if the core takes only that one.
+            shown = [f"`{name}`" for name in feat.replace("{part}", "N").split(" ")]
+            assert any(all(name in row for name in shown) for row in generic), (
+                f"README has no row with a core PR link for {feat}"
+            )
 
 
 CORE_WITH_LEGIONELLA_CONTROLS = frozenset({("switch", "dhw_hygiene"), ("number", "dhw_hygiene_temperature")})
@@ -588,3 +607,156 @@ async def test_generic_heat_pump_values_leave_with_the_core() -> None:
         }
     )
     assert generic(core) == set()
+
+
+# ---------------------------------------------------------------- generic diagnostics
+
+
+def _generic_keys(features: dict[str, dict], core_keys, registry: _Registry, monkeypatch) -> set[str]:
+    """The generic diagnostics of a device, with these core entities in the registry."""
+    monkeypatch.setattr(co.er, "async_get", lambda hass: registry)
+    dev = ExtrasDevice("gw_dev", "E3_Device", features)
+    return {spec.key for spec in build_specs(dev, None, co.device_overlap(None, frozenset(core_keys), "gw_dev"))}
+
+
+def _number(*names: str) -> dict:
+    return {"properties": {name: {"type": "number", "value": 7} for name in names}}
+
+
+WATER = {
+    "water.softener.salt.level.days": _number("remaining"),
+    "water.consumption.flow.current": _number("value"),
+    "water.consumption.flow.max": _number("value"),
+    "water.consumption.summary": _number("currentDay", "lastSevenDays", "total"),
+}
+WATER_KEYS = [("sensor", key) for key in ("salt_supply", "water_flow", "water_consumption_today", "water_consumption_total")]
+
+
+async def test_the_core_takes_single_properties_of_the_water_summary(monkeypatch) -> None:
+    """The core does not read lastSevenDays, so that one must not get lost."""
+    registry = _Registry([_entry(f"sensor.{key}", "vicare", f"gw_dev-{key}") for _, key in WATER_KEYS])
+    assert _generic_keys(WATER, WATER_KEYS, registry, monkeypatch) == {
+        "x_water_consumption_flow_max_value",
+        "x_water_consumption_summary_lastsevendays",
+    }
+    # Each on its own: the total is disabled in the core, so it stays.
+    registry.entities["sensor.water_consumption_total"].disabled_by = "user"
+    assert "x_water_consumption_summary_total" in _generic_keys(WATER, WATER_KEYS, registry, monkeypatch)
+    # An older core, or one that did not create them, changes nothing.
+    everything = _generic_keys(WATER, [], registry, monkeypatch)
+    assert len(everything) == 6
+    assert _generic_keys(WATER, WATER_KEYS, _Registry([]), monkeypatch) == everything
+
+
+async def test_rooms_are_taken_over_one_by_one(monkeypatch) -> None:
+    features = {
+        f"rooms.{room}.{name}": {"properties": properties}
+        for room in ("0", "1")
+        for name, properties in {
+            "sensors.humidity": {"status": {"type": "string", "value": "connected"}, "value": {"type": "number", "value": 44}},
+            "sensors.openWindow": {"value": {"type": "boolean", "value": False}},
+            "condensationRisk": {"value": {"type": "boolean", "value": False}},
+            "co2": {"concentration": {"type": "number", "value": 600}},
+        }.items()
+    }
+    core = [("sensor", "room_humidity"), ("binary_sensor", "room_window_open"), ("binary_sensor", "room_condensation_risk")]
+    # Room 1 has no core window entity, and its condensation risk is disabled there.
+    registry = _Registry(
+        [
+            *[_entry(f"{platform}.{key}_0", "vicare", f"gw_dev-{key}-0") for platform, key in core],
+            _entry("sensor.humidity_1", "vicare", "gw_dev-room_humidity-1"),
+            _disabled("binary_sensor.risk_1", "vicare", "gw_dev-room_condensation_risk-1"),
+        ]
+    )
+    assert _generic_keys(features, core, registry, monkeypatch) == {
+        "x_rooms_0_sensors_humidity_status",
+        "x_rooms_0_co2_concentration",
+        "x_rooms_1_sensors_humidity_status",
+        "x_rooms_1_co2_concentration",
+        "x_rooms_1_sensors_openwindow_value",
+        "x_rooms_1_condensationrisk_value",
+    }
+
+
+async def test_a_room_sensor_is_no_room(monkeypatch) -> None:
+    """A room sensor has `room_humidity` as a device: that says nothing about the rooms of a room control."""
+    registry = _Registry([_entry("sensor.humidity", "vicare", "gw_dev-room_humidity")])
+    features = {"rooms.0.sensors.humidity": _number("value")}
+    assert _generic_keys(features, [("sensor", "room_humidity")], registry, monkeypatch) == {
+        "x_rooms_0_sensors_humidity_value"
+    }
+
+
+STRING_KEYS = [("sensor", "photovoltaic_string_{part}_power"), ("sensor", "photovoltaic_string_{part}_voltage")]
+
+
+async def test_photovoltaic_strings_are_taken_over_one_by_one(monkeypatch) -> None:
+    """The number of the string stands inside the core's key. Its voltage is disabled by default."""
+    features = {f"photovoltaic.string.{n}.{name}": _number("value") for n in (0, 2) for name in ("power", "voltage")}
+    registry = _Registry(
+        [
+            _entry("sensor.p0", "vicare", "gw_dev-photovoltaic_string_0_power"),
+            _disabled("sensor.v0", "vicare", "gw_dev-photovoltaic_string_0_voltage"),
+            _entry("sensor.v2", "vicare", "gw_dev-photovoltaic_string_2_voltage"),
+            _entry("sensor.other", "vicare", "gw_other-photovoltaic_string_2_power"),
+        ]
+    )
+    assert _generic_keys(features, STRING_KEYS, registry, monkeypatch) == {
+        "x_photovoltaic_string_0_voltage_value",
+        "x_photovoltaic_string_2_power_value",
+    }
+
+
+async def test_keys_the_core_builds_at_setup(monkeypatch) -> None:
+    """The descriptions of the strings are in no tuple of the module, a name in it tells they are there."""
+    modules = {"sensor": SimpleNamespace(get_photovoltaic_strings=lambda api: [])}
+
+    async def get_platform(platform):
+        return modules.get(platform, SimpleNamespace())
+
+    async def get_integration(hass, domain):
+        return SimpleNamespace(async_get_platform=get_platform)
+
+    monkeypatch.setattr(co, "async_get_integration", get_integration)
+    assert await co.async_core_keys(None) == frozenset(STRING_KEYS)
+    modules.clear()
+    assert await co.async_core_keys(None) == frozenset()
+
+
+async def test_every_generic_takeover_names_a_feature_extras_would_show() -> None:
+    """Otherwise an entry does nothing: a wrong feature, or one that is covered or excluded anyway."""
+    from custom_components.vicare_extras.const import is_covered, is_excluded
+
+    for feats in [*co.CORE_TAKEOVER_GENERIC.values(), *co.CORE_TAKEOVER_GENERIC_PARTS.values()]:
+        for feat in feats:
+            name = feat.format(part="0").partition(" ")[0]
+            assert not is_covered(name) and not is_excluded(name), feat
+
+
+def _core_circuit_unique_id(key: str, circuit: str) -> str:
+    """The unique ID the installed core gives an entity of a heating circuit."""
+    import inspect
+
+    from homeassistant.components.vicare.entity import ViCareEntity
+    from PyViCare.PyViCareHeatingDevice import HeatingCircuit
+    from PyViCare.PyViCareUtils import PyViCareNotSupportedFeatureError
+
+    class Service:
+        def getProperty(self, accessor, name):
+            raise PyViCareNotSupportedFeatureError(name)
+
+    api = SimpleNamespace(service=Service(), accessor=None)
+    config = SimpleNamespace(
+        getConfig=lambda: SimpleNamespace(serial="gw"), getModel=lambda: "E3_Device", getId=lambda: "0"
+    )
+    component = HeatingCircuit(api, circuit)
+    if "device_config" in inspect.signature(ViCareEntity).parameters:
+        return ViCareEntity(key, "dev", config, api, component).unique_id
+    return ViCareEntity(key, SimpleNamespace(config=config, api=api, serial="dev", name=None), component).unique_id
+
+
+async def test_unique_ids_of_the_core_name_the_circuit() -> None:
+    """core_components() relies on it. It is the same since each circuit has its own device (HA 2027.1)."""
+    unique_id = _core_circuit_unique_id("target_supply_temperature", "1")
+    registry = _Registry([_entry("sensor.c1", "vicare", unique_id)])
+    assert co.core_components(registry, "gw_dev", "sensor", "target_supply_temperature") == {"1"}

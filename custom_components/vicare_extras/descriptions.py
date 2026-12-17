@@ -1247,6 +1247,8 @@ def _generic(dev: ExtrasDevice, handled: set[str]) -> list[Spec]:
                 continue
             ptype = p.get("type")
             name = f"{fname} {pname}"
+            if name in handled:
+                continue  # the core has this property, not the whole feature
             key = f"x_{_slug(fname)}_{_slug(pname)}"
             if ptype == "boolean":
                 specs.append(

@@ -10,7 +10,7 @@ import pytest
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 
-from custom_components.vicare_extras.const import DOMAIN, VICARE_DOMAIN
+from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
 
 from .common import feature
 from .test_init_hass import IDENT, _features, _setup
@@ -241,3 +241,105 @@ async def test_actions_need_a_loaded_entry(extras_hass, extras) -> None:
     entry = extras_hass.config_entries.async_entries(DOMAIN)[0]
     assert await extras_hass.config_entries.async_unload(entry.entry_id)
     assert await _error(extras_hass, "cancel_holiday", {"program": "holiday"}) == "not_loaded"
+
+
+# ---------------------------------------------------------------- rooms and heating circuits
+
+
+def _part_device(hass, kind: str, number: str, name: str) -> str:
+    """The device the core gives a room or (from HA 2027.1 on) a heating circuit; returns its ID."""
+    registry = dr.async_get(hass)
+    (vicare,) = hass.config_entries.async_entries(VICARE_DOMAIN)
+    parent = registry.async_get_or_create(
+        config_entry_id=vicare.entry_id, identifiers={(VICARE_DOMAIN, IDENT)}, name="Boiler"
+    )
+    identifiers = {(VICARE_DOMAIN, f"{IDENT}_{kind}_{number}")}
+    if hasattr(registry, "async_get_or_create_child"):
+        return registry.async_get_or_create_child(
+            config_entry_id=vicare.entry_id, identifiers=identifiers, parent_device_id=parent.id, name=name
+        ).id
+    # Home Assistant before child devices: a device like any other.
+    return registry.async_get_or_create(config_entry_id=vicare.entry_id, identifiers=identifiers, name=name).id
+
+
+CIRCUIT_1_SCHEDULE = "heating.circuits.1.heating.schedule"
+SATURDAY = {"schedule": "heating", "days": ["sat"], "entries": [{"start": "08:00", "end": "22:00"}]}
+
+
+async def test_heating_means_the_circuit_whose_device_is_chosen(extras_hass, extras) -> None:
+    await _replace(extras, _schedule(CIRCUIT_1_SCHEDULE, ["normal", "comfort"], _week()))
+    circuits = {number: _part_device(extras_hass, "circuit", number, f"Heating circuit {number}") for number in "01"}
+    for number, device_id in circuits.items():
+        await _call(extras_hass, "set_schedule_day", {**SATURDAY, "device_id": device_id})
+        response = await _call(extras_hass, "get_schedule", {"schedule": "heating", "device_id": device_id})
+        assert response["feature"] == f"heating.circuits.{number}.heating.schedule"
+    assert [feature for feature, _, _ in extras.calls] == [CIRCUIT_SCHEDULE, CIRCUIT_1_SCHEDULE]
+    # Its own number is the same circuit, and the hot water belongs to the whole device.
+    await _call(extras_hass, "reset_schedule", {"schedule": "heating_circuit_1", "device_id": circuits["1"]})
+    await _call(extras_hass, "reset_schedule", {"schedule": "dhw", "device_id": circuits["1"]})
+    # Without a circuit's device nothing changes: the lowest one.
+    await _call(extras_hass, "reset_schedule", {"schedule": "heating"})
+    assert extras.calls[2:] == [
+        (CIRCUIT_1_SCHEDULE, "resetSchedule", {}),
+        (DHW_SCHEDULE, "resetSchedule", {}),
+        (CIRCUIT_SCHEDULE, "resetSchedule", {}),
+    ]
+
+
+async def test_a_circuit_device_never_writes_another_circuit(extras_hass, extras) -> None:
+    """Circuit 0 has a schedule; whoever chooses circuit 1 or 2 must not change it."""
+    disabled = _schedule(CIRCUIT_1_SCHEDULE, ["normal"], _week())
+    await _replace(extras, {**disabled, "isEnabled": False})
+    for number in "12":
+        device_id = _part_device(extras_hass, "circuit", number, f"Heating circuit {number}")
+        assert await _error(extras_hass, "set_schedule_day", {**SATURDAY, "device_id": device_id}) == "no_schedule"
+        data = {"schedule": "heating_circuit_0", "device_id": device_id}
+        with pytest.raises(ServiceValidationError) as err:
+            await _call(extras_hass, "reset_schedule", data)
+        assert err.value.translation_key == "other_part"
+        assert err.value.translation_placeholders == {
+            "device": f"Heating circuit {number}",
+            "feature": CIRCUIT_SCHEDULE,
+        }
+    assert extras.calls == []
+
+
+async def test_schedules_do_not_take_a_room(extras_hass, extras) -> None:
+    device_id = _part_device(extras_hass, "room", "0", "Kitchen")
+    for schedule in ("heating", "heating_circuit_0", "dhw"):
+        data = {"schedule": schedule, "device_id": device_id}
+        assert await _error(extras_hass, "reset_schedule", data) == "room_without_schedule"
+    assert extras.calls == []
+
+
+async def test_holiday_with_the_device_of_a_circuit(extras_hass, extras) -> None:
+    """The holiday program is one of the whole device."""
+    device_id = _part_device(extras_hass, "circuit", "1", "Heating circuit 1")
+    data = {"program": "holiday", "start": "2027-01-02", "end": "2027-01-09", "device_id": device_id}
+    await _call(extras_hass, "set_holiday", data)
+    await _call(extras_hass, "cancel_holiday", {"program": "holiday", "device_id": device_id})
+    assert [command for _, command, _ in extras.calls] == ["schedule", "unschedule"]
+
+
+async def test_a_command_for_another_circuit_is_refused(extras_hass, extras) -> None:
+    entry = extras.coordinator.config_entry
+    extras_hass.config_entries.async_update_entry(entry, options={CONF_ALLOW_RAW_COMMANDS: True})
+    await extras_hass.async_block_till_done(wait_background_tasks=True)
+    device_id = _part_device(extras_hass, "circuit", "1", "Heating circuit 1")
+    data = {"feature": CIRCUIT_SCHEDULE, "command": "resetSchedule", "device_id": device_id}
+    assert await _error(extras_hass, "execute_command", data) == "other_part"
+    assert extras.calls == []
+    # A feature of the whole device goes through.
+    await _call(extras_hass, "execute_command", {**data, "feature": DHW_SCHEDULE})
+    assert extras.calls == [(DHW_SCHEDULE, "resetSchedule", {})]
+
+
+async def test_a_part_of_an_unknown_device_is_refused(extras_hass, extras) -> None:
+    registry = dr.async_get(extras_hass)
+    (vicare,) = extras_hass.config_entries.async_entries(VICARE_DOMAIN)
+    for ident in ("7633_dev_9_circuit_0", f"{IDENT}_circuit_x", f"{IDENT}_burner_0"):
+        device = registry.async_get_or_create(
+            config_entry_id=vicare.entry_id, identifiers={(VICARE_DOMAIN, ident)}, name=ident
+        )
+        data = {"program": "holiday", "device_id": device.id}
+        assert await _error(extras_hass, "cancel_holiday", data) == "not_vicare_device"
