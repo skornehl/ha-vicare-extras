@@ -25,7 +25,8 @@ properties do not map to one core entity, and they are disabled by default.
 
 A value of a heating circuit (CORE_TAKEOVER_CIRCUITS) is checked per circuit:
 the core names its entity `<device>-<key>-<circuit>`, and only the circuits
-it created are left out of Extras.
+it created are left out of Extras. The same goes for the generic diagnostics
+of a room or a photovoltaic string (CORE_TAKEOVER_GENERIC_PARTS).
 
 Limitation: description keys are collected from all description tuples of a
 platform module, not per description group (device, circuit, burner, ...).
@@ -188,10 +189,18 @@ CORE_TAKEOVER_CIRCUITS: dict[str, tuple[str, str, tuple[str, ...]]] = {
         "target_supply_temperature",
         ("heating.circuits.{circuit}.temperature",),
     ),
+    # home-assistant/core#197124 (open): the same commands as our switch
+    # (programs.py). Our binary sensor of the program stays, and with it the feature.
+    "circuit_{circuit}_hold_schedule_program": (
+        "switch",
+        "extended_heating",
+        (),
+    ),
 }
 
 # Features without a curated Extras entity that the core took over; they
-# only matter for the generic diagnostics.
+# only matter for the generic diagnostics. "<feature> <property>" is one
+# property only, where the core leaves others of the feature unread.
 CORE_TAKEOVER_GENERIC: dict[tuple[str, str], tuple[str, ...]] = {
     ("sensor", "boiler_internal_pump_modulation"): ("heating.boiler.pumps.internal.current",),
     # home-assistant/core#192458 (merged, HA 2026.12)
@@ -201,6 +210,40 @@ CORE_TAKEOVER_GENERIC: dict[tuple[str, str], tuple[str, ...]] = {
     ("sensor", "heating_rod_runtime_level_two"): ("heating.heatingRod.runtime",),
     # home-assistant/core#195299 (merged, HA 2027.1)
     ("sensor", "power_consumption_current"): ("heating.power.consumption.current",),
+    # home-assistant/core#154271 (merged, HA 2025.11)
+    ("binary_sensor", "valve"): ("fht.valve.state",),
+    # home-assistant/core#191742 (merged, HA 2026.12). The core does not read
+    # lastSevenDays of the summary.
+    ("sensor", "salt_supply"): ("water.softener.salt.level.days",),
+    ("sensor", "water_flow"): ("water.consumption.flow.current",),
+    ("sensor", "water_consumption_today"): ("water.consumption.summary currentDay",),
+    ("sensor", "water_consumption_total"): ("water.consumption.summary total",),
+    # home-assistant/core#196348 (open)
+    ("sensor", "fuel_level"): ("heating.device.fuel.current",),
+    ("sensor", "fuel_capacity"): ("heating.configuration.fuel.capacity",),
+    ("sensor", "fuel_minimum"): ("heating.device.fuel.minimal",),
+}
+
+# The same for what a device has several of: "{part}" is the number of the
+# room or string, in the features and, where the core puts it there, in its key.
+CORE_TAKEOVER_GENERIC_PARTS: dict[tuple[str, str], tuple[str, ...]] = {
+    # home-assistant/core#189617 (merged, HA 2026.12). The status of the
+    # humidity sensor is not in the core.
+    ("sensor", "room_humidity"): ("rooms.{part}.sensors.humidity value",),
+    # home-assistant/core#189839 (merged, HA 2026.12)
+    ("binary_sensor", "room_window_open"): ("rooms.{part}.sensors.openWindow",),
+    ("binary_sensor", "room_condensation_risk"): ("rooms.{part}.condensationRisk",),
+    # home-assistant/core#196136 (merged, HA 2027.1)
+    ("sensor", "photovoltaic_string_{part}_power"): ("photovoltaic.string.{part}.power",),
+    ("sensor", "photovoltaic_string_{part}_voltage"): ("photovoltaic.string.{part}.voltage",),
+}
+
+# Descriptions the core builds while it sets up, so that no tuple of its
+# platform module has them -> the name in that module that comes with them. If
+# the core renames it, the Extras diagnostics stay: a duplicate, nothing lost.
+CORE_KEYS_AT_SETUP: dict[tuple[str, str], str] = {
+    ("sensor", "photovoltaic_string_{part}_power"): "get_photovoltaic_strings",
+    ("sensor", "photovoltaic_string_{part}_voltage"): "get_photovoltaic_strings",
 }
 
 CoreKeys = frozenset[tuple[str, str]]
@@ -247,21 +290,26 @@ async def async_core_keys(hass: HomeAssistant) -> CoreKeys:
             )
             continue
         found |= {(platform, key) for key in description_keys(module)}
+        found |= {
+            (domain, key)
+            for (domain, key), name in CORE_KEYS_AT_SETUP.items()
+            if domain == platform and hasattr(module, name)
+        }
     return frozenset(found)
 
 
 def taken_over(
     core_keys: CoreKeys,
     created: Callable[[str, str], bool] | None = None,
-    circuits: Callable[[str, str], Iterable[str]] | None = None,
+    parts: Callable[[str, str], Iterable[str]] | None = None,
 ) -> Overlap:
     """Return (curated Extras keys to skip, features the core now covers).
 
     `created(platform, key)` tells whether the core created that entity for
     the device; None means "assume it did" (only the description keys count).
-    `circuits(platform, key)` gives the heating circuits the core created an
-    entity of `key` for; None means none (without the registry a circuit is
-    never left out).
+    `parts(platform, key)` gives the heating circuits, rooms or strings the core
+    created an entity of `key` for; None means none (without the registry a
+    part is never left out).
     """
 
     def provided(platform: str, key: str) -> bool:
@@ -277,12 +325,25 @@ def taken_over(
         if provided(platform, core_key):
             features.update(feats)
     for extras_key, (platform, core_key, feats) in CORE_TAKEOVER_CIRCUITS.items():
-        if (platform, core_key) not in core_keys or circuits is None:
+        if (platform, core_key) not in core_keys or parts is None:
             continue
-        for circuit in circuits(platform, core_key):
+        for circuit in parts(platform, core_key):
             skip.add(extras_key.format(circuit=circuit))
             features.update(feat.format(circuit=circuit) for feat in feats)
+    for (platform, core_key), feats in CORE_TAKEOVER_GENERIC_PARTS.items():
+        if (platform, core_key) not in core_keys or parts is None:
+            continue
+        for part in parts(platform, core_key):
+            features.update(feat.format(part=part) for feat in feats)
     return frozenset(skip), frozenset(features)
+
+
+def _enabled_core(entry: er.RegistryEntry, platform: str) -> bool:
+    return (
+        entry.platform == VICARE_DOMAIN
+        and entry.domain == platform
+        and getattr(entry, "disabled_by", None) is None
+    )
 
 
 def _enabled_core_entries(
@@ -291,11 +352,8 @@ def _enabled_core_entries(
     """Yield the enabled core entities whose unique ID is `unique_id` or starts with it and "-"."""
     prefix = f"{unique_id}-"
     for entry in registry.entities.values():
-        if (
-            entry.platform == VICARE_DOMAIN
-            and entry.domain == platform
-            and getattr(entry, "disabled_by", None) is None
-            and (entry.unique_id == unique_id or entry.unique_id.startswith(prefix))
+        if _enabled_core(entry, platform) and (
+            entry.unique_id == unique_id or entry.unique_id.startswith(prefix)
         ):
             yield entry
 
@@ -315,15 +373,18 @@ def core_entity_exists(
 def core_components(
     registry: er.EntityRegistry, identifier: str, platform: str, key: str
 ) -> set[str]:
-    """Return the component IDs (circuits, burners, ...) the core has `key` enabled for.
+    """Return the component IDs (circuits, rooms, ...) the core has `key` enabled for.
 
-    The core unique ID of such an entity is `<identifier>-<key>-<component id>`.
+    The core unique ID of such an entity is `<identifier>-<key>-<component id>`,
+    or the ID stands in the key itself, where `key` has "{part}". The device it
+    is on does not matter: since HA 2027.1 each heating circuit has its own.
     """
-    prefix = f"{identifier}-{key}-"
+    before, _, after = (key if "{part}" in key else f"{key}-{{part}}").partition("{part}")
+    pattern = re.compile(re.escape(f"{identifier}-{before}") + "(.+)" + re.escape(after))
     return {
-        entry.unique_id.removeprefix(prefix)
-        for entry in _enabled_core_entries(registry, platform, f"{identifier}-{key}")
-        if entry.unique_id.startswith(prefix)
+        match[1]
+        for entry in registry.entities.values()
+        if _enabled_core(entry, platform) and (match := pattern.fullmatch(entry.unique_id))
     }
 
 

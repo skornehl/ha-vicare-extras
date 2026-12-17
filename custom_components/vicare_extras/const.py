@@ -40,8 +40,9 @@ CORE_DEFAULT_INTERVAL = timedelta(seconds=60)
 
 # Features the core `vicare` integration already turns into entities.
 # Derived from the PyViCare getters the core integration calls (HA 2026.9,
-# PyViCare 2.62; extended for HA 2026.11.3, PyViCare 2.63). `{x}` stands for
-# an index (circuit, burner, ...).
+# PyViCare 2.62; extended for HA 2026.11.3, PyViCare 2.63). Compared with
+# HA 2026.12.2: what the core reads beyond this is in core_overlap.py. `{x}`
+# stands for an index (circuit, burner, ...).
 # Anything matching here is skipped by the generic entity builder so we
 # do not duplicate core entities. Curated descriptions below may still
 # use a covered feature on purpose (see hydraulicSeparator).

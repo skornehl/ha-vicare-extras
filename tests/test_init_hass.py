@@ -229,6 +229,43 @@ async def test_hold_schedule_program_switch_is_created_and_kept(extras_hass) -> 
     assert f"{IDENT}-extras-circuit_0_hold_schedule_program" in expected_unique_ids(entry.runtime_data, IDENT)
 
 
+async def test_core_takes_over_the_hold_switch_of_one_circuit(extras_hass, monkeypatch) -> None:
+    """The core has the switch of circuit 1 on its own device: ours goes, and the repair names the new one."""
+    hass = extras_hass
+
+    async def core_keys(hass):
+        return frozenset({("switch", "extended_heating")})
+
+    monkeypatch.setattr("custom_components.vicare_extras.async_core_keys", core_keys)
+    forced = [
+        feature(
+            f"heating.circuits.{circuit}.operating.programs.forcedLastFromSchedule",
+            {"active": {"type": "boolean", "value": False}},
+            commands={name: {"isExecutable": True, "params": {}} for name in ("activate", "deactivate")},
+        )
+        for circuit in (0, 1)
+    ]
+    entry, _, _, registry = await _setup(hass, {}, [("switch", "extended_heating-1")], [*_features(), *forced])
+    for circuit in (0, 1):
+        key = f"circuit_{circuit}_hold_schedule_program"
+        registry.async_get_or_create(
+            "switch", DOMAIN, f"{IDENT}-extras-{key}", config_entry=entry, suggested_object_id=f"extras_{key}"
+        )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert _uid(registry, "switch", "circuit_0_hold_schedule_program")
+    assert _uid(registry, "switch", "circuit_1_hold_schedule_program") is None
+    # Whether the program runs is still shown for both.
+    for circuit in (0, 1):
+        assert _uid(registry, "binary_sensor", f"circuit_{circuit}_program_forcedLastFromSchedule")
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_CORE_TAKEOVER)
+    (move,) = issue_moves(issue.data)
+    assert move["old"] == "switch.extras_circuit_1_hold_schedule_program"
+    assert move["core"] == registry.async_get_entity_id("switch", "vicare", f"{IDENT}-extended_heating-1")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def _setup_with_power(hass, import_on: bool, moved: bool = True):
     """Set up with yesterday's total array, then let midnight pass.
 

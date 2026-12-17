@@ -203,6 +203,12 @@
     "not_vicare_device": {
       "message": "{device} is not a ViCare device."
     },
+    "other_part": {
+      "message": "{device} does not go with {feature}. Choose the device it belongs to, or the ViCare device itself."
+    },
+    "room_without_schedule": {
+      "message": "{device} is a room. These schedules belong to a heating circuit or to the hot water, choose the ViCare device or a heating circuit."
+    },
     "no_device_with_feature": {
       "message": "No ViCare device reports {feature}."
     },
@@ -413,7 +419,7 @@
       "fields": {
         "schedule": {
           "name": "Schedule",
-          "description": "heating (lowest circuit with a schedule), heating_circuit_N, dhw or circulation."
+          "description": "heating (lowest circuit with a schedule, or the one whose device is chosen), heating_circuit_N, dhw or circulation."
         },
         "days": {
           "name": "Days",

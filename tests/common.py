@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from custom_components.vicare_extras.coordinator import ExtrasDevice
+from custom_components.vicare_extras.core_overlap import NO_OVERLAP, Overlap
 
 
 def num(value: float = 1, unit: str | None = None) -> dict[str, Any]:
@@ -69,6 +70,9 @@ class FakeCoordinator:
         self.updates = 0
         self.held = 0.0
         self.refresh_requests = 0
+
+    def overlap(self, identifier: str) -> Overlap:
+        return NO_OVERLAP
 
     def async_set_updated_data(self, data) -> None:
         self.data = data

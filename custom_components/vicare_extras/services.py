@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import date
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -20,13 +21,17 @@ from .commands import async_execute, validation_error
 from .const import CONF_ALLOW_RAW_COMMANDS, DOMAIN, VICARE_DOMAIN
 from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
 from .gas_actions import async_register_gas_services
-from .schedules import Features, ServiceHelpers, async_register_schedule_services
+from .schedules import Features, ServiceHelpers, Target, async_register_schedule_services
 from .schema import vol
 
 HOLIDAY_PROGRAMS = {
     "holiday": "heating.operating.programs.holiday",
     "holiday_at_home": "heating.operating.programs.holidayAtHome",
 }
+
+# The core gives rooms, and since HA 2027.1 heating circuits, a device of their
+# own: "<device>_room_<number>", "<device>_circuit_<number>".
+_PART_IDENTIFIER = re.compile(r"(.+)_(circuit|room)_(\d+)")
 
 _DEVICE = vol.Optional("device_id")
 SCHEMA_SET_HOLIDAY = vol.Schema(
@@ -67,26 +72,34 @@ def coordinator(hass: HomeAssistant) -> ViCareExtrasCoordinator:
     return entries[0].runtime_data
 
 
-def resolve_device(
+def resolve_target(
     hass: HomeAssistant,
     coord: ViCareExtrasCoordinator,
     supports: Callable[[Features], bool],
     label: str,
     device_id: str | None,
-) -> str:
-    """Return the identifier of the device a service call targets.
+) -> Target:
+    """Return the device a service call targets.
 
-    With a device_id that device is used. Without one exactly one device may
-    support the call; with several the caller has to choose.
+    With a device_id that device is used; the one of a room or a heating
+    circuit stands for the ViCare device it is part of. Without one exactly one
+    device may support the call; with several the caller has to choose.
     """
     if device_id:
         device = dr.async_get(hass).async_get(device_id)
         if device is None:
             raise validation_error("unknown_device_id", device_id=device_id)
-        for domain, ident in device.identifiers:
-            if domain == VICARE_DOMAIN and ident in coord.data:
-                return ident
-        raise validation_error("not_vicare_device", device=device.name_by_user or device.name)
+        name = device.name_by_user or device.name
+        idents = [ident for domain, ident in device.identifiers if domain == VICARE_DOMAIN]
+        for ident in idents:
+            if ident in coord.data:
+                return Target(ident, name)
+        for ident in idents:
+            if (m := _PART_IDENTIFIER.fullmatch(ident)) and m[1] in coord.data:
+                if m[2] == "room":
+                    return Target(m[1], name, room=m[3])
+                return Target(m[1], name, circuit=m[3])
+        raise validation_error("not_vicare_device", device=name)
     matches = [i for i, d in coord.data.items() if supports(d.features)]
     if not matches:
         stale = [i for i, d in coord.data.items() if not d.features]
@@ -96,7 +109,7 @@ def resolve_device(
         raise validation_error("no_device_with_feature", feature=label)
     if len(matches) > 1:
         raise validation_error("multiple_devices", feature=label, count=len(matches))
-    return matches[0]
+    return Target(matches[0])
 
 
 def _feature_resolver(feature: str) -> Callable[[Features], bool]:
@@ -112,8 +125,9 @@ async def _run(
     optimistic: dict[str, Any] | None = None,
 ) -> None:
     coord = coordinator(hass)
-    ident = resolve_device(hass, coord, _feature_resolver(feature), feature, call.data.get("device_id"))
-    await async_execute(hass, coord, ident, feature, command, params, optimistic)
+    target = resolve_target(hass, coord, _feature_resolver(feature), feature, call.data.get("device_id"))
+    target.require(feature)
+    await async_execute(hass, coord, target.identifier, feature, command, params, optimistic)
 
 
 def async_register_services(hass: HomeAssistant) -> None:
@@ -137,9 +151,9 @@ def async_register_services(hass: HomeAssistant) -> None:
         feature = HOLIDAY_PROGRAMS[call.data["program"]]
         end = call.data["end"].isoformat()
         coord = coordinator(hass)
-        ident = resolve_device(
+        ident = resolve_target(
             hass, coord, _feature_resolver(feature), feature, call.data.get("device_id")
-        )
+        ).identifier
         fdata = coord.data[ident].features.get(feature) or {}
         executable = ((fdata.get("commands") or {}).get("changeEndDate") or {}).get(
             "isExecutable", True
@@ -182,6 +196,6 @@ def async_register_services(hass: HomeAssistant) -> None:
     )
     hass.services.async_register(DOMAIN, "cancel_holiday", cancel_holiday, SCHEMA_CANCEL)
     async_register_admin_service(hass, DOMAIN, "execute_command", execute_command, SCHEMA_EXECUTE)
-    helpers = ServiceHelpers(coordinator=coordinator, resolve_device=resolve_device)
+    helpers = ServiceHelpers(coordinator=coordinator, resolve_target=resolve_target)
     async_register_schedule_services(hass, helpers)
     async_register_gas_services(hass, helpers)

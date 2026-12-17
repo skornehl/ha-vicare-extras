@@ -113,9 +113,9 @@ def async_register_gas_services(hass: HomeAssistant, helpers: ServiceHelpers) ->
         def supports(features: Features) -> bool:
             return GAS_COSTS.unit(features) is not None
 
-        identifier = helpers.resolve_device(
+        identifier = helpers.resolve_target(
             hass, coordinator, supports, "heating.gas.consumption", call.data.get("device_id")
-        )
+        ).identifier
         if coordinator.gas is not None and not coordinator.gas.readable:
             raise validation_error("gas_diary_unreadable")
         return coordinator, identifier

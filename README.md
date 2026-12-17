@@ -179,8 +179,8 @@ These features had disabled generic entities before (see below); those are
 removed now that the curated entities exist.
 
 What the core integration covers is derived from the PyViCare getters it
-calls, last updated for Home Assistant 2026.11.3 (heat pumps, buffers,
-ventilation, solar, ESS, TRVs).
+calls, last updated for Home Assistant 2026.12.2 (heat pumps, buffers,
+ventilation, solar, ESS, TRVs, rooms, water softeners).
 
 Every other enabled feature property that the core integration does not
 cover is created as a **disabled diagnostic entity**, so everything the API
@@ -227,9 +227,10 @@ under [Actions](#actions).
 ### Schedules (since v0.3)
 
 `schedule` is `heating` (the lowest heating circuit with an enabled
-schedule; before 1.0.0 always circuit 1), `heating_circuit_N`, `dhw` or
-`circulation`. The API only accepts a whole week, so day-level services read
-the current week, change the requested days and send it back.
+schedule, or the circuit whose device you choose; before 1.0.0 always circuit
+1), `heating_circuit_N`, `dhw` or `circulation`. The API only accepts a whole
+week, so day-level services read the current week, change the requested days
+and send it back.
 
 | Service | What it does |
 |---|---|
@@ -631,9 +632,17 @@ It is required when several devices support the action; with one device
 leave it out. Dates are `YYYY-MM-DD`, days are `mon`, `tue`, `wed`, `thu`,
 `fri`, `sat` and `sun`.
 
+Rooms, and from Home Assistant 2027.1 on heating circuits, are devices of their
+own. Such a device stands for the ViCare device it belongs to. If you choose a
+heating circuit, `heating` in the schedule actions means that circuit, and a
+schedule or feature of another circuit is refused. The schedule actions do not
+take a room.
+
 ### `vicare_extras.set_holiday`
 
-Schedules the holiday program for a date range.
+Schedules the holiday program for a date range. From Home Assistant 2027.1 on
+the core has `vicare.schedule_holiday` for this, see
+[Values that moved into the core integration](#values-that-moved-into-the-core-integration).
 
 | Field | Required | Description |
 |---|---|---|
@@ -654,7 +663,8 @@ start and the new end.
 
 ### `vicare_extras.cancel_holiday`
 
-Ends a running holiday program or cancels a scheduled one.
+Ends a running holiday program or cancels a scheduled one. From Home Assistant
+2027.1 on the core has `vicare.cancel_holiday` for this.
 
 | Field | Required | Description |
 |---|---|---|
@@ -720,7 +730,7 @@ Every schedule action has the required field `schedule`:
 
 | `schedule` | Schedule |
 |---|---|
-| `heating` | the lowest heating circuit with an enabled schedule |
+| `heating` | the heating circuit whose device is chosen, otherwise the lowest one with an enabled schedule |
 | `heating_circuit_N` | heating circuit N, e.g. `heating_circuit_1` |
 | `dhw` | hot water |
 | `circulation` | hot water circulation pump |
@@ -887,6 +897,13 @@ the value for, everything stays as before.
 | generic `heating.heat.production.current` | Heat production | [#192458](https://github.com/home-assistant/core/pull/192458) | 2026.12 |
 | Hydraulic separator temperature (`hydraulic_separator_temperature`) | Hydraulic separator temperature (on gas boilers from PyViCare 2.66.0 on) | [#192703](https://github.com/home-assistant/core/pull/192703) | 2026.12 |
 | generic `heating.heatingRod.runtime` | Heating rod runtime level 1 and 2 | [#191289](https://github.com/home-assistant/core/pull/191289) | 2026.12 |
+| generic `fht.valve.state` (floor heating) | Valve (binary sensor) | [#154271](https://github.com/home-assistant/core/pull/154271) | 2025.11 |
+| generic `water.softener.salt.level.days` | Salt supply | [#191742](https://github.com/home-assistant/core/pull/191742) | 2026.12 |
+| generic `water.consumption.flow.current` | Water flow | [#191742](https://github.com/home-assistant/core/pull/191742) | 2026.12 |
+| generic `water.consumption.summary`, `currentDay` and `total` | Water consumption today, Water consumption | [#191742](https://github.com/home-assistant/core/pull/191742) | 2026.12 |
+| generic `rooms.N.sensors.humidity`, `value` | Humidity, per room | [#189617](https://github.com/home-assistant/core/pull/189617) | 2026.12 |
+| generic `rooms.N.sensors.openWindow` | Window (binary sensor), per room | [#189839](https://github.com/home-assistant/core/pull/189839) | 2026.12 |
+| generic `rooms.N.condensationRisk` | Condensation risk (binary sensor), per room | [#189839](https://github.com/home-assistant/core/pull/189839) | 2026.12 |
 | Legionella protection running (`dhw_hygiene_active`) | DHW legionella protection | [#194939](https://github.com/home-assistant/core/pull/194939) | 2027.1 (merged, not in 2026.12.x) |
 | Boiler target temperature (`boiler_target_temperature`) | Boiler target temperature | [#194940](https://github.com/home-assistant/core/pull/194940) | 2027.1 (merged, not in 2026.12.x) |
 | Malfunction (`malfunction`) | Malfunction lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
@@ -894,19 +911,22 @@ the value for, everything stays as before.
 | Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | not merged yet |
 | Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | 2027.1 (merged, not in 2026.12.x) |
 | generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | 2027.1 (merged, not in 2026.12.x) |
+| generic `photovoltaic.string.N.power` and `photovoltaic.string.N.voltage` | PV string N power, PV string N voltage | [#196136](https://github.com/home-assistant/core/pull/196136) | 2027.1 (merged, not in 2026.12.x) |
+| Hold schedule program circuit N, switch (`circuit_N_hold_schedule_program`) | Extended heating (switch), per heating circuit | [#197124](https://github.com/home-assistant/core/pull/197124) | not merged yet |
+| generic `heating.device.fuel.current`, `heating.configuration.fuel.capacity` and `heating.device.fuel.minimal` (pellet boilers) | Fuel level, Fuel capacity, Fuel minimum | [#196348](https://github.com/home-assistant/core/pull/196348) | not merged yet |
 | Legionella protection, switch (`dhw_hygiene_enabled`) | DHW legionella protection (switch) | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 | Legionella protection temperature (`dhw_hygiene_temperature`) | DHW legionella protection temperature | [#195475](https://github.com/home-assistant/core/pull/195475) | not merged yet |
 
 A row whose pull request is not merged yet changes nothing until a Home
 Assistant release has the core entity. The same goes for a merged row whose
 release is still to come. Checked against Home Assistant 2026.12.2.
-Each heating circuit is checked on its own: a circuit the core has no entity
-for keeps its Extras entity.
+Each heating circuit, room and photovoltaic string is checked on its own: a
+circuit the core has no entity for keeps its Extras entity.
 
 A core entity that is disabled does not count. The core creates its burner stop
 sensors disabled, so the Extras counters stay until you enable the core ones;
 after the next start of Home Assistant, Extras leaves out each counter whose
-core sensor is enabled.
+core sensor is enabled. The voltage of a photovoltaic string works the same way.
 
 Some values stay in Extras next to a core entity, because the core shows less:
 
@@ -922,6 +942,22 @@ Some values stay in Extras next to a core entity, because the core shows less:
 - **Burner stops:** the core counts the total of each reason in heating. The
   last stops, the burner runtime and the stops during hot water heating stay
   in Extras.
+- **Water softener:** the core has today's water and the total. The last 7
+  days (`water.consumption.summary`, `lastSevenDays`) stay in Extras.
+- **Extended heating:** the core gets the switch. The Extras binary sensor that
+  shows whether the program runs stays.
+
+Two actions exist in the core as well. Those of Extras stay and work as before;
+use whichever you like:
+
+| Extras action | Core action | Core pull request | In Home Assistant |
+|---|---|---|---|
+| `vicare_extras.set_holiday` | `vicare.schedule_holiday` | [#189772](https://github.com/home-assistant/core/pull/189772) | 2027.1 (merged, not in 2026.12.x) |
+| `vicare_extras.cancel_holiday` | `vicare.cancel_holiday` | [#189772](https://github.com/home-assistant/core/pull/189772) | 2027.1 (merged, not in 2026.12.x) |
+| `vicare_extras.change_holiday_end` | none | | |
+
+The core actions take a climate entity as their target, not a device, and call
+the dates `start_date` and `end_date`.
 
 ### Keeping the entity IDs
 

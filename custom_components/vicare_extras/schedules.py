@@ -42,19 +42,26 @@ def heating_schedules(features: Features) -> list[tuple[int, str]]:
     return sorted(found)
 
 
-def schedule_feature(key: str, features: Features | None = None) -> str | None:
+def schedule_feature(
+    key: str, features: Features | None = None, circuit: str | None = None
+) -> str | None:
     """Map a service-level schedule key to its feature name.
 
     `heating` without a circuit means the lowest circuit with an enabled
-    schedule on that device (None if it has none).
+    schedule on that device (None if it has none). With `circuit`, the device
+    of a heating circuit was chosen: then it means that one, never another.
     """
     if key == "dhw":
         return "heating.dhw.schedule"
     if key == "circulation":
         return "heating.dhw.pumps.circulation.schedule"
     if key == "heating":
-        found = heating_schedules(features or {})
-        return found[0][1] if found else None
+        found = [
+            name
+            for number, name in heating_schedules(features or {})
+            if circuit is None or number == int(circuit)
+        ]
+        return found[0] if found else None
     m = re.fullmatch(r"heating_circuit_(\d+)", key)
     if m:
         return f"heating.circuits.{int(m[1])}.heating.schedule"
@@ -144,12 +151,31 @@ def format_day(entries: list[dict[str, Any]]) -> str:
 
 
 @dataclass(frozen=True)
+class Target:
+    """The ViCare device an action is for, and the part of it whose device was chosen."""
+
+    identifier: str
+    name: str | None = None
+    # The number, if the device of one of its heating circuits or rooms was chosen.
+    circuit: str | None = None
+    room: str | None = None
+
+    def require(self, feature: str) -> None:
+        """Raise if the feature belongs to another heating circuit or room than the chosen one."""
+        for part, name in ((self.circuit, r"heating\.circuits"), (self.room, "rooms")):
+            if part is None:
+                continue
+            if (m := re.match(name + r"\.([^.]+)", feature)) and m[1] != part:
+                raise validation_error("other_part", device=self.name, feature=feature)
+
+
+@dataclass(frozen=True)
 class ServiceHelpers:
     """The device lookup of services.py, which imports this module."""
 
     coordinator: Callable[[HomeAssistant], ViCareExtrasCoordinator]
-    resolve_device: Callable[
-        [HomeAssistant, ViCareExtrasCoordinator, Callable[[Features], bool], str, str | None], str
+    resolve_target: Callable[
+        [HomeAssistant, ViCareExtrasCoordinator, Callable[[Features], bool], str, str | None], Target
     ]
 
 
@@ -167,13 +193,17 @@ def async_register_schedule_services(hass: HomeAssistant, helpers: ServiceHelper
             return feature is not None and feature in features
 
         label = schedule_feature(key) or "heating.circuits.N.heating.schedule"
-        ident = helpers.resolve_device(hass, coordinator, supports, label, call.data.get("device_id"))
-        features = coordinator.data[ident].features
-        feature = schedule_feature(key, features)
+        target = helpers.resolve_target(hass, coordinator, supports, label, call.data.get("device_id"))
+        if target.room is not None:
+            raise validation_error("room_without_schedule", device=target.name)
+        features = coordinator.data[target.identifier].features
+        feature = schedule_feature(key, features, target.circuit)
+        if feature is not None:
+            target.require(feature)
         fdata = features.get(feature) if feature else None
         if feature is None or fdata is None:
             raise validation_error("no_schedule", schedule=key)
-        return coordinator, ident, feature, fdata
+        return coordinator, target.identifier, feature, fdata
 
     async def _send_week(
         coordinator: ViCareExtrasCoordinator,
