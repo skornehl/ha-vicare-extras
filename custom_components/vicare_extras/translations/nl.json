@@ -549,7 +549,7 @@
     },
     "schedule": {
       "options": {
-        "heating": "Verwarming (laagste verwarmingscircuit met tijdprogramma)",
+        "heating": "Verwarming (gekozen of laagste circuit)",
         "dhw": "Warm water",
         "circulation": "Circulatie"
       }

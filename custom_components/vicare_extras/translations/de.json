@@ -549,7 +549,7 @@
     },
     "schedule": {
       "options": {
-        "heating": "Heizung (niedrigster Heizkreis mit Zeitprogramm)",
+        "heating": "Heizung (gewählter oder niedrigster Heizkreis)",
         "dhw": "Warmwasser",
         "circulation": "Zirkulation"
       }

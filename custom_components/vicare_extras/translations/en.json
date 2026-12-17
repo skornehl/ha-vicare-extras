@@ -549,7 +549,7 @@
     },
     "schedule": {
       "options": {
-        "heating": "Heating (lowest circuit with a schedule)",
+        "heating": "Heating (chosen or lowest circuit)",
         "dhw": "Domestic hot water",
         "circulation": "DHW circulation"
       }
