@@ -35,10 +35,12 @@ from .const import (
     CONF_IMPORT_GAS,
     CONF_SETTINGS_PAGE,
     DOMAIN,
+    SUBENTRY_ELECTRICITY_TARIFF,
     SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
 )
-from .coordinator import ViCareExtrasConfigEntry
+from .coordinator import ViCareExtrasConfigEntry, ViCareExtrasCoordinator
+from .cost_kinds import ELECTRICITY_COSTS, GAS_COSTS, CostKind
 from .costs import (
     CONF_BILL,
     CONF_BILL_FACTOR,
@@ -57,7 +59,7 @@ from .schema import vol
 from .tariffs import (
     async_check_bill,
     check_conversion,
-    gas_units,
+    kind_units,
     number,
     tariff_title,
     tariff_unique_id,
@@ -134,7 +136,7 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_GAS_TARIFF: GasTariffFlow}
+        return {SUBENTRY_GAS_TARIFF: GasTariffFlow, SUBENTRY_ELECTRICITY_TARIFF: ElectricityTariffFlow}
 
 
 class ViCareExtrasOptionsFlow(OptionsFlow):
@@ -164,13 +166,14 @@ class ViCareExtrasOptionsFlow(OptionsFlow):
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
 
-class GasTariffFlow(ConfigSubentryFlow):
-    """Add or change a gas tariff: the prices from a date on."""
+class _TariffFlow(ConfigSubentryFlow):
+    """Add or change a tariff: the prices of one kind of energy from a date on."""
+
+    kind: CostKind
 
     def __init__(self) -> None:
-        # What the form held, while the factor of the bill is shown
+        # What the form held
         self._data: dict[str, Any] = {}
-        self._check: BillCheck | None = None
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Add a tariff, filled in with the values of the latest one."""
@@ -188,6 +191,100 @@ class GasTariffFlow(ConfigSubentryFlow):
     ) -> SubentryFlowResult:
         """Change a tariff; the costs since its date are worked out again."""
         return await self._async_step(user_input, self._get_reconfigure_subentry().data)
+
+    async def _async_step(
+        self, user_input: dict[str, Any] | None, suggested: Mapping[str, Any]
+    ) -> SubentryFlowResult:
+        raise NotImplementedError
+
+    def _tariffs(self) -> list[ConfigSubentry]:
+        return [
+            subentry
+            for subentry in self._get_entry().subentries.values()
+            if subentry.subentry_type == self.kind.subentry_type
+        ]
+
+    def _current(self) -> ConfigSubentry | None:
+        """The tariff that is changed, None for a new one."""
+        return self._get_reconfigure_subentry() if self.source == SOURCE_RECONFIGURE else None
+
+    def _date_exists(self, valid_from: str) -> bool:
+        """Whether another tariff of this kind starts on this day."""
+        current = self._current()
+        return any(
+            tariff.data[CONF_VALID_FROM] == valid_from
+            for tariff in self._tariffs()
+            if current is None or tariff.subentry_id != current.subentry_id
+        )
+
+    def _no_device(self, coordinator: ViCareExtrasCoordinator) -> SubentryFlowResult:
+        stale = any(not dev.features for dev in coordinator.data.values())
+        return self.async_abort(reason="no_current_data" if stale else f"no_{self.kind.name}_device")
+
+    def _form(
+        self,
+        fields: dict[vol.Marker, Any],
+        suggested: Mapping[str, Any],
+        errors: dict[str, str],
+        placeholders: dict[str, str],
+    ) -> SubentryFlowResult:
+        return self.async_show_form(
+            step_id="user" if self.source == SOURCE_USER else "reconfigure",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), suggested),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    def _save(self) -> SubentryFlowResult:
+        data, current = self._data, self._current()
+        title = tariff_title(data, self.hass.config.currency)
+        unique_id = tariff_unique_id(data, self.kind.subentry_type)
+        if current is None:
+            return self.async_create_entry(title=title, data=data, unique_id=unique_id)
+        # The update listener of the entry reloads it.
+        return self.async_update_and_abort(
+            self._get_entry(), current, title=title, data=data, unique_id=unique_id
+        )
+
+
+class ElectricityTariffFlow(_TariffFlow):
+    """An electricity tariff is one price per kWh."""
+
+    kind = ELECTRICITY_COSTS
+
+    async def _async_step(
+        self, user_input: dict[str, Any] | None, suggested: Mapping[str, Any]
+    ) -> SubentryFlowResult:
+        entry: ViCareExtrasConfigEntry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        if not kind_units(entry.runtime_data, self.kind):
+            return self._no_device(entry.runtime_data)
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            valid_from = cv.date(user_input[CONF_VALID_FROM]).isoformat()
+            if not self._date_exists(valid_from):
+                self._data = {**user_input, CONF_VALID_FROM: valid_from}
+                return self._save()
+            errors[CONF_VALID_FROM] = "date_exists"
+            suggested = user_input
+        currency = self.hass.config.currency
+        fields: dict[vol.Marker, Any] = {
+            vol.Required(CONF_VALID_FROM): DateSelector(),
+            vol.Required(CONF_PRICE): number(f"{currency}/kWh"),
+        }
+        return self._form(fields, suggested, errors, {"currency": currency})
+
+
+class GasTariffFlow(_TariffFlow):
+    """A gas tariff also has the way from m³ to kWh and a standing charge."""
+
+    kind = GAS_COSTS
+
+    def __init__(self) -> None:
+        super().__init__()
+        # The bill while its factor is shown
+        self._check: BillCheck | None = None
 
     async def async_step_bill(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
         """Show the factor that follows from the bill, before it is saved."""
@@ -207,27 +304,6 @@ class GasTariffFlow(ConfigSubentryFlow):
             last_step=True,
         )
 
-    def _tariffs(self) -> list[ConfigSubentry]:
-        return [
-            subentry
-            for subentry in self._get_entry().subentries.values()
-            if subentry.subentry_type == SUBENTRY_GAS_TARIFF
-        ]
-
-    def _current(self) -> ConfigSubentry | None:
-        """The tariff that is changed, None for a new one."""
-        return self._get_reconfigure_subentry() if self.source == SOURCE_RECONFIGURE else None
-
-    def _save(self) -> SubentryFlowResult:
-        data, current = self._data, self._current()
-        title, unique_id = tariff_title(data, self.hass.config.currency), tariff_unique_id(data)
-        if current is None:
-            return self.async_create_entry(title=title, data=data, unique_id=unique_id)
-        # The update listener of the entry reloads it.
-        return self.async_update_and_abort(
-            self._get_entry(), current, title=title, data=data, unique_id=unique_id
-        )
-
     async def _async_step(
         self, user_input: dict[str, Any] | None, suggested: Mapping[str, Any]
     ) -> SubentryFlowResult:
@@ -235,10 +311,9 @@ class GasTariffFlow(ConfigSubentryFlow):
         if entry.state is not ConfigEntryState.LOADED:
             return self.async_abort(reason="entry_not_loaded")
         coordinator = entry.runtime_data
-        units = gas_units(coordinator)
+        units = kind_units(coordinator, self.kind)
         if not units:
-            stale = any(not dev.features for dev in coordinator.data.values())
-            return self.async_abort(reason="no_current_data" if stale else "no_gas_device")
+            return self._no_device(coordinator)
 
         errors: dict[str, str] = {}
         currency = self.hass.config.currency
@@ -247,11 +322,7 @@ class GasTariffFlow(ConfigSubentryFlow):
             data = {key: value for key, value in user_input.items() if value is not None}
             valid_from = data[CONF_VALID_FROM] = cv.date(data[CONF_VALID_FROM]).isoformat()
             current = self._current()
-            if any(
-                tariff.data[CONF_VALID_FROM] == valid_from
-                for tariff in self._tariffs()
-                if current is None or tariff.subentry_id != current.subentry_id
-            ):
+            if self._date_exists(valid_from):
                 errors[CONF_VALID_FROM] = "date_exists"
             bill = {key: value for key, value in data.pop(CONF_BILL, {}).items() if value is not None}
             if CONF_BILL_KWH not in bill:
@@ -296,10 +367,5 @@ class GasTariffFlow(ConfigSubentryFlow):
                 ),
                 {"collapsed": not suggested.get(CONF_BILL)},
             )
-        return self.async_show_form(
-            step_id="user" if self.source == SOURCE_USER else "reconfigure",
-            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), suggested),
-            errors=errors,
-            description_placeholders=placeholders,
-        )
+        return self._form(fields, suggested, errors, placeholders)
 

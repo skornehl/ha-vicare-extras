@@ -40,7 +40,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import SUBENTRY_GAS_TARIFF
 from .schema import vol
-from .cost_kinds import GAS_COSTS
+from .cost_kinds import GAS_COSTS, CostKind
 from .costs import (
     CONF_BILL,
     CONF_BILL_FACTOR,
@@ -122,12 +122,17 @@ def gas_tariffs(entry: ConfigEntry) -> list[ConfigSubentry]:
     )
 
 
+def kind_units(coordinator: ViCareExtrasCoordinator, kind: CostKind) -> set[str]:
+    """Units the devices report a kind of energy in, also those that are only in the diary."""
+    units = {unit for dev in coordinator.data.values() if (unit := kind.unit(dev.features))}
+    if (tracker := coordinator.costs.get(kind.name)) is not None:
+        units |= {device.unit for device in tracker.diary.devices.values()}
+    return units
+
+
 def gas_units(coordinator: ViCareExtrasCoordinator) -> set[str]:
     """Units the devices report gas in, also those that are only in the diary."""
-    units = {unit for dev in coordinator.data.values() if (unit := GAS_COSTS.unit(dev.features))}
-    if coordinator.gas is not None:
-        units |= {device.unit for device in coordinator.gas.diary.devices.values()}
-    return units
+    return kind_units(coordinator, GAS_COSTS)
 
 
 def tariff_title(data: Mapping[str, Any], currency: str) -> str:
@@ -135,9 +140,9 @@ def tariff_title(data: Mapping[str, Any], currency: str) -> str:
     return f"{data[CONF_VALID_FROM]}: {data[CONF_PRICE]:g} {currency}/kWh"
 
 
-def tariff_unique_id(data: Mapping[str, Any]) -> str:
+def tariff_unique_id(data: Mapping[str, Any], subentry_type: str = SUBENTRY_GAS_TARIFF) -> str:
     """With the type: it has to be unique among all kinds of subentries."""
-    return f"{SUBENTRY_GAS_TARIFF}_{data[CONF_VALID_FROM]}"
+    return f"{subentry_type}_{data[CONF_VALID_FROM]}"
 
 
 def check_conversion(data: Mapping[str, Any], units: set[str]) -> dict[str, str]:

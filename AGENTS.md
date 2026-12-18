@@ -55,7 +55,10 @@ The same in all of Sebastian's repositories.
   `settings_page.py` with every change to it, or an open page stays the old one.
 - **Gas diary, tariffs and costs:** bills, months and prices in tests are
   invented. Sebastian's real values must never reach the repository.
-- **Electricity costs** wait on the branch `feat/electricity-costs` until
-  Sebastian brings them up again.
+- **Electricity costs** (`cost_kinds.ELECTRICITY_COSTS`) work like gas, but
+  `careful`: Viessmann's electricity lists stop for days, so a day is only sure
+  when a running list or a closed month of a running list confirms it
+  (`costs.py`, `diary.py`). There are no real electricity data of Sebastian's,
+  only invented ones. A release needs a test on a real heat pump.
 - `strings.json` and `translations/en.json` stay identical; `de.json` and
   `nl.json` have the same keys.

@@ -543,6 +543,21 @@
       "gas_cost_current_year": {
         "default": "mdi:cash"
       },
+      "electricity_cost_previous_day": {
+        "default": "mdi:cash-clock"
+      },
+      "electricity_cost_previous_month": {
+        "default": "mdi:cash-clock"
+      },
+      "electricity_cost_previous_year": {
+        "default": "mdi:cash-clock"
+      },
+      "electricity_cost_current_month": {
+        "default": "mdi:cash"
+      },
+      "electricity_cost_current_year": {
+        "default": "mdi:cash"
+      },
       "cop_heating_last_month": {
         "default": "mdi:heat-pump-outline"
       },

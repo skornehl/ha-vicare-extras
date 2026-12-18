@@ -150,6 +150,49 @@
         "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
         "reconfigure_successful": "The tariff was changed."
       }
+    },
+    "electricity_tariff": {
+      "entry_type": "Electricity tariff",
+      "initiate_flow": {
+        "user": "Add electricity tariff",
+        "reconfigure": "Change electricity tariff"
+      },
+      "step": {
+        "user": {
+          "title": "Add electricity tariff",
+          "description": "A tariff applies from its date until the next one starts. Enter older ones too, then the costs go back as far as there are quantities. There is one price for the whole day.",
+          "data": {
+            "valid_from": "Valid from",
+            "price": "Unit price"
+          },
+          "data_description": {
+            "valid_from": "First day of the tariff.",
+            "price": "Per kWh including tax, in {currency}. For example 0.30, not 30 cents."
+          }
+        },
+        "reconfigure": {
+          "title": "Change electricity tariff",
+          "description": "The costs since the date of this tariff are worked out again. The quantities stay as they are.",
+          "data": {
+            "valid_from": "Valid from",
+            "price": "Unit price"
+          },
+          "data_description": {
+            "valid_from": "First day of the tariff.",
+            "price": "Per kWh including tax, in {currency}. For example 0.30, not 30 cents."
+          }
+        }
+      },
+      "error": {
+        "date_exists": "There is already a tariff from this date."
+      },
+      "abort": {
+        "already_configured": "There is already a tariff from this date.",
+        "entry_not_loaded": "ViCare Extras is not running. Please try again when it is.",
+        "no_electricity_device": "No ViCare device reports how much electricity it uses. Older heat pumps do not.",
+        "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
+        "reconfigure_successful": "The tariff was changed."
+      }
     }
   },
   "issues": {
@@ -193,6 +236,9 @@
     },
     "gas_diary_unreadable": {
       "message": "The saved gas diary cannot be read."
+    },
+    "electricity_diary_unreadable": {
+      "message": "The saved electricity diary cannot be read."
     },
     "not_loaded": {
       "message": "ViCare Extras is not loaded."
@@ -1080,6 +1126,21 @@
       },
       "gas_cost_current_year": {
         "name": "Gas cost this year"
+      },
+      "electricity_cost_previous_day": {
+        "name": "Electricity cost previous day"
+      },
+      "electricity_cost_previous_month": {
+        "name": "Electricity cost previous month"
+      },
+      "electricity_cost_previous_year": {
+        "name": "Electricity cost previous year"
+      },
+      "electricity_cost_current_month": {
+        "name": "Electricity cost this month"
+      },
+      "electricity_cost_current_year": {
+        "name": "Electricity cost this year"
       },
       "cop_heating_last_month": {
         "name": "COP heating last month"

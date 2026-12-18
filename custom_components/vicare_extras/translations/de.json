@@ -150,6 +150,49 @@
         "no_current_data": "Von der ViCare-Integration gibt es keine aktuellen Daten. Bitte später erneut versuchen.",
         "reconfigure_successful": "Der Tarif wurde geändert."
       }
+    },
+    "electricity_tariff": {
+      "entry_type": "Stromtarif",
+      "initiate_flow": {
+        "user": "Stromtarif hinzufügen",
+        "reconfigure": "Stromtarif ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Stromtarif hinzufügen",
+          "description": "Ein Tarif gilt ab seinem Datum, bis der nächste beginnt. Auch ältere eintragen, dann reichen die Kosten so weit zurück wie die Mengen. Der Preis gilt für den ganzen Tag.",
+          "data": {
+            "valid_from": "Gültig ab",
+            "price": "Arbeitspreis"
+          },
+          "data_description": {
+            "valid_from": "Erster Tag des Tarifs.",
+            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent."
+          }
+        },
+        "reconfigure": {
+          "title": "Stromtarif ändern",
+          "description": "Die Kosten ab dem Datum dieses Tarifs werden neu gerechnet. Die Mengen bleiben, wie sie sind.",
+          "data": {
+            "valid_from": "Gültig ab",
+            "price": "Arbeitspreis"
+          },
+          "data_description": {
+            "valid_from": "Erster Tag des Tarifs.",
+            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent."
+          }
+        }
+      },
+      "error": {
+        "date_exists": "Es gibt schon einen Tarif ab diesem Datum."
+      },
+      "abort": {
+        "already_configured": "Es gibt schon einen Tarif ab diesem Datum.",
+        "entry_not_loaded": "ViCare Extras läuft gerade nicht. Bitte erneut versuchen, sobald es läuft.",
+        "no_electricity_device": "Kein ViCare-Gerät meldet, wie viel Strom es verbraucht. Ältere Wärmepumpen tun das nicht.",
+        "no_current_data": "Von der ViCare-Integration gibt es keine aktuellen Daten. Bitte später erneut versuchen.",
+        "reconfigure_successful": "Der Tarif wurde geändert."
+      }
     }
   },
   "issues": {
@@ -193,6 +236,9 @@
     },
     "gas_diary_unreadable": {
       "message": "Das gespeicherte Gas-Tagebuch lässt sich nicht lesen."
+    },
+    "electricity_diary_unreadable": {
+      "message": "Das gespeicherte Strom-Tagebuch lässt sich nicht lesen."
     },
     "not_loaded": {
       "message": "ViCare Extras ist nicht geladen."
@@ -1080,6 +1126,21 @@
       },
       "gas_cost_current_year": {
         "name": "Gaskosten laufendes Jahr"
+      },
+      "electricity_cost_previous_day": {
+        "name": "Stromkosten Vortag"
+      },
+      "electricity_cost_previous_month": {
+        "name": "Stromkosten Vormonat"
+      },
+      "electricity_cost_previous_year": {
+        "name": "Stromkosten Vorjahr"
+      },
+      "electricity_cost_current_month": {
+        "name": "Stromkosten laufender Monat"
+      },
+      "electricity_cost_current_year": {
+        "name": "Stromkosten laufendes Jahr"
       },
       "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"

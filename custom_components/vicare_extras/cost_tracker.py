@@ -229,7 +229,7 @@ class CostTracker:
         self._stopped = False
         # Whether our daily statistic is written too, and its parts: name as in
         # statistics_import.py, circuit. The parts are also keys of Device.kept.
-        self._writes_daily = bool(entry.options.get(kind.import_option))
+        self._writes_daily = kind.import_option is not None and bool(entry.options.get(kind.import_option))
         self._daily_parts = {
             f"{kind.name}_{circuit}": (f"{kind.name} {label}", circuit) for circuit, label in CIRCUITS
         }
@@ -246,7 +246,9 @@ class CostTracker:
         self._unsaved = False
         self._listeners: list[Callable[[], None]] = []
         # What the costs were worked out from; None: work them out in any case
-        self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str]] | None = None
+        self._basis: (
+            tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str], dict[str, frozenset[str]]] | None
+        ) = None
         self._quantities: dict[str, dict[str, dict[date, Quantity]]] = {}
         # For check_bill, from the same quantities; None: not worked out yet
         self._billable: list[tuple[dict[date, DayUse], Range | None, str]] | None = None
@@ -305,7 +307,20 @@ class CostTracker:
         if device is None:
             return None
         periods = self.periods.get(identifier, Periods())
-        return {
+        circuits: dict[str, dict[str, Any]] = {
+            name: {
+                "first_day": min(circuit.days, default=None),
+                "last_day": max(circuit.days, default=None),
+                "days_by_source": dict(sorted(Counter(m.source for m in circuit.days.values()).items())),
+                "incomplete_days": sum(not m.complete for m in circuit.days.values()),
+                "rejected_days": dict(sorted(Counter(circuit.rejected.values()).items())),
+                "months": len(circuit.months),
+                "years": len(circuit.years),
+                "imported_months": len(circuit.imported),
+            }
+            for name, circuit in sorted(device.circuits.items())
+        }
+        out: dict[str, Any] = {
             "tariffs": len(self.tariffs),
             "tariffs_with_a_bill": sum(tariff.bill is not None for tariff in self.tariffs),
             "bills_without_a_factor": sum(
@@ -313,19 +328,7 @@ class CostTracker:
             ),
             "unit": device.unit,
             "recorder_read": device.recorder_read,
-            "circuits": {
-                name: {
-                    "first_day": min(circuit.days, default=None),
-                    "last_day": max(circuit.days, default=None),
-                    "days_by_source": dict(sorted(Counter(m.source for m in circuit.days.values()).items())),
-                    "incomplete_days": sum(not m.complete for m in circuit.days.values()),
-                    "rejected_days": dict(sorted(Counter(circuit.rejected.values()).items())),
-                    "months": len(circuit.months),
-                    "years": len(circuit.years),
-                    "imported_months": len(circuit.imported),
-                }
-                for name, circuit in sorted(device.circuits.items())
-            },
+            "circuits": circuits,
             "months_with_estimated_days": sum(p.estimated for p in periods.month.values()),
             "months_with_missing_days": sum(p.missing_days > 0 for p in periods.month.values()),
             f"writes_{self.kind.name}_statistic": self._writes_daily,
@@ -333,6 +336,28 @@ class CostTracker:
             f"kept_{self.kind.name}_days": len(
                 set().union(*(days for part, days in device.kept.items() if part in self._daily_parts))
             ),
+        }
+        if not self.kind.careful:
+            return out
+        # Electricity: no bills and no entered months, and its daily statistic is
+        # written by the import of 1.4, not here.
+        for key in ("tariffs_with_a_bill", "bills_without_a_factor", f"writes_{self.kind.name}_statistic"):
+            del out[key]
+        for name, shown in circuits.items():
+            del shown["imported_months"]
+            circuit = device.circuits[name]
+            shown |= {
+                # Only of a circuit that has a value today
+                "today_doubtful": (circuit.doubtful or circuit.unchecked == self.today) and circuit.running_day is not None,
+                "doubted_days": len(circuit.doubted),
+                "unsure_months": len(circuit.unsure),
+            }
+        days, months = device.contradictions()
+        return out | {
+            "uses_total": device.uses_total,
+            "total_for_good": device.total_for_good,
+            "contradicting_days": len(days),
+            "contradicting_months": len(months),
         }
 
     # --------------------------------------------------------- listeners
@@ -571,6 +596,7 @@ class CostTracker:
                     dict(circuit.years),
                     dict(circuit.running_months),
                     dict(circuit.imported),
+                    frozenset(circuit.unsure),
                 )
                 for name in CIRCUIT_NAMES
                 if (circuit := device.circuits.get(name))
@@ -580,18 +606,22 @@ class CostTracker:
         seen = {identifier: device.last_seen for identifier, device in self.diary.devices.items()}
         # Circuits without any value are not in the basis, so this says more.
         needs_total = {identifier for identifier, device in self.diary.devices.items() if device.uses_total}
-        if today == self.today and (basis, seen, needs_total) == self._basis:
+        # Which circuits must have a value, for the days and the years
+        reported = {identifier: frozenset(device.reported) for identifier, device in self.diary.devices.items()}
+        if today == self.today and (basis, seen, needs_total, reported) == self._basis:
             return
-        self.today, self._basis = today, (basis, seen, needs_total)
+        self.today, self._basis = today, (basis, seen, needs_total, reported)
         if not self._unsaved:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {}
         for identifier, device in self.diary.devices.items():
             months, step = device.closed_months(), self.kind.steps[device.unit]
             self._quantities[identifier] = {
-                name: daily_quantities(days, months[name], step, today, running, imported)
-                for name, (days, _, _, running, imported) in basis[identifier].items()
+                name: daily_quantities(days, months[name], step, today, running, imported, self.kind.careful, unsure)
+                for name, (days, _, _, running, imported, unsure) in basis[identifier].items()
             }
+            if self.kind.careful:
+                device.mark_contradictions(self._quantities[identifier])
         used = {key: used_range(circuits.values(), seen[key]) for key, circuits in self._quantities.items()}
         self._billable = None
         self._work_out_factors()
@@ -656,7 +686,7 @@ class CostTracker:
         total = quantities.get(TOTAL, {}) if device.uses_total else None
         # What the device itself reports; the user may have entered more.
         own = {name for name, circuit in device.circuits.items() if circuit.own}
-        entered_only = {HEATING, HOT_WATER} - own
+        entered_only = {HEATING, HOT_WATER} - own - device.reported
         costs = daily_costs(
             heating,
             hot_water,
@@ -665,10 +695,11 @@ class CostTracker:
             self.current_tariffs,
             others,
             entered_only,
+            strict=self.kind.careful,
         )
         periods = summarize(costs, self.today)
         counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}
-        needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else set())
+        needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else device.reported)
         years = {name: device.circuit(name).years for name in needed}
         fill_years(periods, counted, years, device.unit, self.current_tariffs, self.today, others)
         self.periods[identifier] = periods
@@ -812,7 +843,14 @@ class CostTracker:
     ) -> None:
         circuit = device.circuit(name)
         if source == OWN:
-            for start, (state, _) in rows.items():
+            # Read from the first row on: its sum starts at 0.
+            before = 0.0
+            for start, (state, total) in sorted(rows.items()):
+                if self.kind.careful:
+                    # 1.4.0 could store wrong days, and the README says to repair them with
+                    # "Adjust sum". That changes the sum only, not the value of the day.
+                    state = max(total - before, 0.0)
+                before = total
                 if (day := stored_day(start)) < today:
                     circuit.set_day(day, Measured(round(state, 4), OWN))
             return

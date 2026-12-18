@@ -122,8 +122,8 @@ async def test_nothing_changes_without_a_tariff(
     assert result == expected
     assert len(expected["statistics"]) == 6
 
-    assert not [key for key in hass_storage if "gas_diary" in key]
+    assert not [key for key in hass_storage if key.endswith("_diary")]
     assert "custom_components.vicare_extras.cost_tracker" not in sys.modules
     assert await hass.config_entries.async_unload(entry.entry_id)
     await settle(hass)
-    assert not [key for key in hass_storage if "gas_diary" in key]
+    assert not [key for key in hass_storage if key.endswith("_diary")]

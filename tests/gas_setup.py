@@ -147,8 +147,10 @@ class House:
         built: date = date(2020, 1, 1),
         circuits: tuple[str, ...] = ("heating", "dhw"),
         extra: float = 0.0,
+        prefix: str = "heating.gas.consumption.",
     ) -> None:
         """`circuits`: which lists the device has; `extra`: gas a fuel cell burns on top."""
+        self._prefix = prefix
         self._gas = gas
         self._built = built
         self._circuits = circuits
@@ -188,11 +190,11 @@ class House:
                 self._sum(date(today.year - 1, 1, 1), date(today.year - 1, 12, 31), circuit),
             ]
             if not summary:
-                out.append(consumption(f"heating.gas.consumption.{name}", now, day, month, year, unit))
+                out.append(consumption(f"{self._prefix}{name}", now, day, month, year, unit))
             else:
                 out.append(
                     feature(
-                        f"heating.gas.consumption.summary.{name}",
+                        f"{self._prefix}summary.{name}",
                         {"currentDay": num(running, unit)},
                         timestamp=dt_util.as_utc(now).isoformat(),
                     )
@@ -228,6 +230,9 @@ CORE_IDS = {
     "gas_summary_consumption_heating_currentday": "sensor.core_heating_current_day",
     "hotwater_gas_summary_consumption_heating_currentday": "sensor.core_hot_water_current_day",
     "gas_consumption_total_today": "sensor.core_total_today",
+    "energy_summary_consumption_heating_currentday": "sensor.core_power_heating",
+    "energy_dhw_summary_consumption_heating_currentday": "sensor.core_power_hot_water",
+    "power consumption today": "sensor.core_power_total",
 }
 
 

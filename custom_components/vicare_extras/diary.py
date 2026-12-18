@@ -16,7 +16,7 @@ complete one arrives.
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 import logging
 from typing import Any
@@ -28,11 +28,35 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN
 from .coordinator import ExtrasDevice, fetch_date
 from .cost_kinds import CostKind, Features, enabled
-from .costs import HEATING, HOT_WATER, LIST, OWN, RUNNING, SOURCES, TOTAL, Measured, month_label
+from .costs import (
+    HEATING,
+    HOT_WATER,
+    LIST,
+    OWN,
+    RUNNING,
+    SOURCES,
+    TOTAL,
+    Measured,
+    Quantity,
+    month_days,
+    month_label,
+)
 from .descriptions import prop
-from .power_check import OK, PERIODS, UNTRUSTED, period_anchor, period_label
+from .power_check import (
+    IMPLAUSIBLE,
+    OK,
+    PERIODS,
+    TOLERANCE,
+    TOLERANCE_SHARE,
+    UNTRUSTED,
+    UNVERIFIED,
+    period_anchor,
+    period_label,
+)
 
 _LOGGER = logging.getLogger(__name__)
+# Its own list on heat pumps that cool; part of the total, see power_check.
+COOLING = "cooling"
 
 DIARY_STORE_VERSION = 1
 
@@ -62,6 +86,46 @@ def _moved_on(values: list[tuple[int, float]], labels: list[str], stored: Mappin
     )
 
 
+def _adds_up(
+    features: Features, prefix: str, status: Mapping[tuple[str, str], str], period: str, today: date
+) -> bool:
+    """Whether a running total list says the same as heating, hot water and cooling,
+    value by value, in lists of `period` that are all of today."""
+    if status.get((prefix + TOTAL, period)) != OK:
+        return False
+    parts = (HEATING, HOT_WATER, COOLING)
+    found = {name: enabled(features, prefix + name) for name in (*parts, TOTAL)}
+    # A list of another day would be compared a place off.
+    if any(feature is not None and period_anchor(feature) != today for feature in found.values()):
+        return False
+    lists = {
+        name: dict(Circuit._values(feature, period)) if feature is not None else {}  # noqa: SLF001
+        for name, feature in found.items()
+    }
+    return bool(lists[TOTAL]) and all(
+        abs(value - sum(lists[part].get(i, 0.0) for part in parts)) <= TOLERANCE + TOLERANCE_SHARE * value
+        for i, value in lists[TOTAL].items()
+    )
+
+
+def _behind(values: list[tuple[int, float]], labels: list[str], stored: Mapping[str, float]) -> bool:
+    """Whether a list is a day or more behind its timestamp, see CostKind.careful.
+
+    A list that stopped keeps moving its timestamp on. After Home Assistant was
+    off for two midnights, the shift by one that _moved_on looks for is not
+    there either. Where the known days disagree with the list as it is, but all
+    agree with it moved back by some days, it stood still.
+    """
+
+    def wrong(shift: int) -> tuple[int, int]:
+        known = [(stored[labels[i + shift]], value) for i, value in values if i > 0 and labels[i + shift] in stored]
+        return sum(abs(old - value) > 1e-6 for old, value in known), len(known)
+
+    if not wrong(0)[0]:
+        return False
+    return any(count >= 2 and not bad for bad, count in map(wrong, range(1, len(labels) - max(i for i, _ in values))))
+
+
 @dataclass
 class Circuit:
     """Heating, hot water or the total of one device."""
@@ -79,6 +143,19 @@ class Circuit:
     running_months: dict[str, tuple[float, date]] = field(default_factory=dict)
     # Last value of the day before, see _read_summary.
     last_running: float | None = None
+    # The value of today may be too low, see CostKind.careful.
+    doubtful: bool = False
+    # Past days whose value was doubtful: the list is no proof if it shows the
+    # same, it may have taken it over. Only for CostKind.careful.
+    doubted: dict[date, float] = field(default_factory=dict)
+    # Months read from a list not seen moving on into the running month: the
+    # value may belong to another month. Only for CostKind.careful.
+    unsure: set[str] = field(default_factory=set)
+    # The day the day list was last read, and the day it was read again after
+    # days without it: what it showed then is only sure once it moved on. Only
+    # for CostKind.careful.
+    listed_on: date | None = None
+    unchecked: date | None = None
 
     def set_day(self, day: date, value: Measured) -> bool:
         """Take a value if it is better than the stored one; whether anything changed."""
@@ -95,69 +172,195 @@ class Circuit:
             return False
         day, value = self.running_day
         self.running_day, self.last_running = None, value
+        if self.doubtful:
+            self.doubted[day] = value
+        # The lists go back 7 days.
+        for old in [old for old in self.doubted if (today - old).days > 8]:
+            del self.doubted[old]
         return self.set_day(day, Measured(value, RUNNING, complete=False))
 
     def read(
-        self, features: Features, prefix: str, name: str, status: Mapping[tuple[str, str], str], today: date
+        self,
+        features: Features,
+        prefix: str,
+        name: str,
+        status: Mapping[tuple[str, str], str],
+        today: date,
+        careful: bool = False,
+        witness: Mapping[str, bool] | None = None,
     ) -> bool:
-        """Take the values of one poll; whether a closed value changed."""
+        """Take the values of one poll; whether a closed value changed.
+
+        `witness`: by period, whether a running total list says the same as the
+        other circuits, see _adds_up.
+        """
         feature = enabled(features, prefix + name)
+        summary = enabled(features, f"{prefix}summary.{name}")
         changed = listed = False
         if feature is not None and period_anchor(feature) == today:
             states = {period: status.get((prefix + name, period)) for period in PERIODS}
-            if states["day"] == OK:
-                changed, listed = self._read_days(feature, today)
+            # A list of only 0 cannot be seen moving on. A 0 cannot vouch for
+            # itself either, a list that stopped may show it: a total list that
+            # agrees has to.
+            live = {
+                period: states[period] == OK
+                or (
+                    careful
+                    and (witness or {}).get(period, False)
+                    and states[period] == UNVERIFIED
+                    and self._zeros(feature, period)
+                )
+                for period in PERIODS
+            }
+            if live["day"]:
+                changed, listed = self._read_days(feature, today, careful)
             if states["month"] is not None and states["month"] not in UNTRUSTED:
-                changed |= self._read_months(feature, today)
+                changed |= self._read_months(feature, today, careful, live["month"])
             if states["year"] is not None and states["year"] not in UNTRUSTED:
                 changed |= bool(self._read_closed(feature, "year", today, self.years))
         if not listed:
-            self._read_summary(enabled(features, f"{prefix}summary.{name}"), today)
+            self._read_summary(summary, today)
+        self.doubtful = careful and (
+            not listed
+            or status.get((prefix + name, "day[0]")) == IMPLAUSIBLE
+            or self._overtaken(summary, today)
+        )
         return changed
 
-    def _read_days(self, feature: dict[str, Any], today: date) -> tuple[bool, bool]:
+    def _overtaken(self, summary: dict[str, Any] | None, today: date) -> bool:
+        """Whether today's summary went on while the list stood still."""
+        if summary is None or period_anchor(summary) != today or self.running_day is None:
+            return False
+        value = _number(prop(summary, "currentDay"))
+        return value is not None and value > self.running_day[1] + TOLERANCE + TOLERANCE_SHARE * value
+
+    def _read_days(self, feature: dict[str, Any], today: date, careful: bool = False) -> tuple[bool, bool]:
         """Whether a closed day changed, and whether the list can be used."""
         values = self._values(feature, "day")
         labels = [period_label("day", today, i) for i in range(len(values) + 8)]
         listed = {d.isoformat(): m.value for d, m in self.days.items() if m.source == LIST}
-        if not values or not _moved_on(values, labels, listed):
+        if not values or not _moved_on(values, labels, listed) or (careful and _behind(values, labels, listed)):
             return False, False
+        if careful:
+            confirmed = {d for d, m in self.days.items() if m.source == LIST and m.complete}
+            in_view = any(date.fromisoformat(labels[index]) in confirmed for index, _ in values if index > 0)
+            if self.listed_on is not None and (today - self.listed_on).days > 1 and not in_view:
+                # Read again after more days without it than it shows: that it
+                # moved on since says little, and _behind has nothing to compare with.
+                self.unchecked = today
+            self.listed_on = today
+        fresh = self.unchecked == today
         changed = False
+        if not fresh and self.unchecked is not None:
+            # It moved on as it should and shows what it showed then: that was
+            # right, also the days that are out of the list by now.
+            then: dict[date, Measured] = {}
+            for back in range(1, len(values)):
+                earlier = date.fromordinal(self.unchecked.toordinal() - back)
+                known = self.days.get(earlier)
+                if known is not None and known.source == LIST and not known.complete and earlier not in self.doubted:
+                    then[earlier] = known
+            shown = {date.fromisoformat(labels[index]): value for index, value in values if index > 0}
+            both = then.keys() & shown.keys()
+            if both and all(abs(then[day].value - shown[day]) <= 1e-6 for day in both):
+                for earlier, known in then.items():
+                    changed |= self.set_day(earlier, Measured(known.value, LIST))
+            self.unchecked = None
         for index, value in values:
             day = date.fromisoformat(labels[index])
             if index == 0:
                 self.running_day = (today, value)
+            elif fresh and self._confirmed(day):
+                # A day once sure stays as it is: a read after a gap proves nothing.
+                continue
             elif value or not self._emptied(index, values, day in self.days and self.days[day].value > 0):
-                changed |= self.set_day(day, Measured(value, LIST))
+                # A value that was doubtful is no surer for being listed; another one is.
+                sure = not fresh and self.doubted.get(day) != value
+                if sure:
+                    self.doubted.pop(day, None)
+                changed |= self.set_day(day, Measured(value, LIST, complete=sure))
         return changed, values[0][0] == 0
 
-    def _read_months(self, feature: dict[str, Any], today: date) -> bool:
-        changed = self._read_closed(feature, "month", today, self.months)
+    def _read_months(self, feature: dict[str, Any], today: date, careful: bool, moving: bool = True) -> bool:
+        """Closed and running months.
+
+        With `careful` a month is only proof of its days if its list is live: seen
+        moving on into this month (`moving`), or its running month seen changing.
+        A list that stopped shows its months a place too late. And a month that
+        stood still before it was over is not taken at all.
+        """
+        stale = (
+            {
+                label: value
+                for label, (value, seen) in self.running_months.items()
+                if value > 0 and seen < month_days(label)[1] and not self._listed_after(seen, month_days(label)[1])
+            }
+            if careful
+            else {}
+        )
+        changed = self._read_closed(feature, "month", today, self.months, stale)
         if changed is None:
             return False
         running = [value for index, value in self._values(feature, "month") if index == 0]
+        live = moving
         if running:
-            self.running_months[period_label("month", today, 0)] = (running[0], today)
-        for label in self.running_months.keys() & self.months.keys():
+            label, seen = period_label("month", today, 0), today
+            before = self.running_months.get(label)
+            if careful and before and before[0] == running[0]:
+                # It may have stopped: it says nothing about the days since it last changed.
+                seen = before[1]
+            live |= before is not None and before[0] != running[0]
+            self.running_months[label] = (running[0], seen)
+        if careful:
+            shown = {period_label("month", today, i) for i, _ in self._values(feature, "month") if i > 0}
+            self.unsure = (self.unsure - shown) if live else (self.unsure | changed)
+            self.unsure &= self.months.keys()
+        # Closed; with `careful` also older than the list reaches, nothing closes
+        # them any more. Gas keeps them: its days are worked out from them.
+        oldest = period_label("month", today, 12) if careful else ""
+        for label in [label for label in self.running_months if label in self.months or label < oldest]:
             del self.running_months[label]
-        return changed
+        return bool(changed)
+
+    def _confirmed(self, day: date) -> bool:
+        """Whether a running list showed this day and nothing put it in doubt."""
+        known = self.days.get(day)
+        return known is not None and known.source == LIST and known.complete
+
+    def _listed_after(self, seen: date, last: date) -> bool:
+        """Whether a running list showed every day after `seen` up to `last`: then
+        a month that stood still really ended early."""
+        return all(
+            (measured := self.days.get(date.fromordinal(day))) is not None
+            and measured.source == LIST
+            and measured.complete
+            for day in range(seen.toordinal() + 1, last.toordinal() + 1)
+        )
 
     def _read_closed(
-        self, feature: dict[str, Any], period: str, today: date, stored: dict[str, float]
-    ) -> bool | None:
-        """Whether a closed value changed; None if the list cannot be used."""
+        self,
+        feature: dict[str, Any],
+        period: str,
+        today: date,
+        stored: dict[str, float],
+        stale: Mapping[str, float] | None = None,
+    ) -> set[str] | None:
+        """The closed values that changed; None if the list cannot be used.
+
+        A value in `stale` is not taken: the period stood still before it ended.
+        """
         values = self._values(feature, period)
         labels = [period_label(period, today, i) for i in range(max((i for i, _ in values), default=0) + 2)]
         if not values or not _moved_on(values, labels, stored):
             return None
-        changed = False
+        changed = set()
         for index, value in values:
             label = labels[index]
-            if index == 0 or stored.get(label) == value:
+            if index == 0 or stored.get(label) == value or (stale or {}).get(label) == value:
                 continue
             if value or not self._emptied(index, values, stored.get(label, 0) > 0):
                 stored[label] = value
-                changed = True
+                changed.add(label)
         return changed
 
     @staticmethod
@@ -179,6 +382,12 @@ class Circuit:
                 return
         self.running_day = (today, value)
 
+    @classmethod
+    def _zeros(cls, feature: dict[str, Any], period: str) -> bool:
+        """Whether a list has values, and all of them are 0."""
+        values = cls._values(feature, period)
+        return bool(values) and not any(value for _, value in values)
+
     @staticmethod
     def _values(feature: dict[str, Any], period: str) -> list[tuple[int, float]]:
         values = prop(feature, period)
@@ -190,7 +399,9 @@ class Circuit:
         """All days including the running one."""
         if self.running_day is None or self.running_day[0] != today:
             return self.days
-        return {**self.days, today: Measured(self.running_day[1], RUNNING)}
+        # A read after a gap is no proof of today either.
+        sure = not self.doubtful and self.unchecked != today
+        return {**self.days, today: Measured(self.running_day[1], RUNNING, complete=sure)}
 
     @property
     def own(self) -> bool:
@@ -222,6 +433,11 @@ class Circuit:
                 label: [value, seen.isoformat()] for label, (value, seen) in sorted(self.running_months.items())
             },
             "last_running": self.last_running,
+            **({"doubtful": True} if self.doubtful else {}),
+            **({"doubted": {d.isoformat(): v for d, v in sorted(self.doubted.items())}} if self.doubted else {}),
+            **({"unsure": sorted(self.unsure)} if self.unsure else {}),
+            **({"listed_on": self.listed_on.isoformat()} if self.listed_on else {}),
+            **({"unchecked": self.unchecked.isoformat()} if self.unchecked else {}),
         }
 
     @classmethod
@@ -243,6 +459,11 @@ class Circuit:
                 for label, (value, seen) in data["running_months"].items()
             },
             last_running=None if last_running is None else float(last_running),
+            doubtful=bool(data.get("doubtful", False)),
+            doubted={date.fromisoformat(d): float(v) for d, v in data.get("doubted", {}).items()},
+            unsure={str(label) for label in data.get("unsure", [])},
+            listed_on=date.fromisoformat(data["listed_on"]) if data.get("listed_on") else None,
+            unchecked=date.fromisoformat(data["unchecked"]) if data.get("unchecked") else None,
         )
 
 
@@ -255,6 +476,8 @@ class Device:
     circuits: dict[str, Circuit] = field(default_factory=dict)
     # Whether `total` counts instead of heating + hot water.
     uses_total: bool = False
+    # Whether it counts for good, see CostKind.total_for_good.
+    total_for_good: bool = False
     # Last day the recorder was read for this device; None: not yet.
     recorder_read: date | None = None
     # Last day the device reported any value.
@@ -268,6 +491,9 @@ class Device:
     removed: dict[str, set[str]] = field(default_factory=dict)
     # The device changed its unit; already reported. In memory only.
     other_unit: bool = False
+    # Circuits it reports right now, even if nothing could be read yet: only
+    # for CostKind.careful, they are missing then. In memory only.
+    reported: set[str] = field(default_factory=set, compare=False)
 
     def circuit(self, name: str) -> Circuit:
         return self.circuits.setdefault(name, Circuit())
@@ -343,6 +569,48 @@ class Device:
 
         return {day for day in days if known(day)}
 
+    def splits(self) -> bool:
+        """Whether it tells heating and hot water apart: it reports one of them, or has a value of one."""
+        return bool(self.reported) or any(
+            (circuit := self.circuits.get(name)) is not None and bool(circuit.days or circuit.running_day)
+            for name in (HEATING, HOT_WATER)
+        )
+
+    def contradictions(self) -> tuple[set[date], set[str]]:
+        """Days and months where Viessmann's total is not heating + hot water.
+
+        Some devices never add up, see power_check.py. Where `total` counts
+        there is more to it, and only a lower total is wrong.
+        """
+        total, parts = self.circuit(TOTAL), [self.circuit(HEATING), self.circuit(HOT_WATER)]
+
+        def wrong(whole: float, *values: float) -> bool:
+            difference = whole - sum(values)
+            tolerance = max(TOLERANCE, whole * TOLERANCE_SHARE)
+            return difference < -tolerance or (difference > tolerance and not self.uses_total)
+
+        listed = [{day: m.value for day, m in c.days.items() if m.source == LIST} for c in (total, *parts)]
+        days = {day for day in set.intersection(*map(set, listed)) if wrong(*(values[day] for values in listed))}
+        months = {
+            label
+            for label in total.months.keys() & parts[0].months.keys() & parts[1].months.keys()
+            if wrong(*(c.months[label] for c in (total, *parts)))
+        }
+        return days, months
+
+    def mark_contradictions(self, quantities: dict[str, dict[date, Quantity]]) -> None:
+        """What comes from lists that contradict each other is only an estimate."""
+        days, months = self.contradictions()
+        if not days and not months:
+            return
+        for name, known in quantities.items():
+            circuit = self.circuit(name)
+            for day, quantity in known.items():
+                measured = circuit.days.get(day)
+                listed = measured is not None and measured.source == LIST
+                if day in days or (not listed and month_label(day) in months):
+                    known[day] = replace(quantity, estimated=True)
+
     def import_month(self, name: str, label: str, value: float) -> None:
         """Enter the quantity of a closed month; replaces an earlier entry."""
         self.circuit(name).imported[label] = value
@@ -368,6 +636,7 @@ class Device:
             "model": self.model,
             "unit": self.unit,
             "uses_total": self.uses_total,
+            **({"total_for_good": True} if self.total_for_good else {}),
             "recorder_read": self.recorder_read.isoformat() if self.recorder_read else None,
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "circuits": {name: circuit.dump() for name, circuit in self.circuits.items()},
@@ -388,6 +657,7 @@ class Device:
             unit=str(data["unit"]),
             circuits={str(name): Circuit.load(c) for name, c in data["circuits"].items()},
             uses_total=bool(data["uses_total"]),
+            total_for_good=bool(data.get("total_for_good", False)),
             recorder_read=date.fromisoformat(read) if read else None,
             last_seen=date.fromisoformat(seen) if seen else None,
             kept={
@@ -451,13 +721,24 @@ class Diary:
                 )
             return False  # m³ and kWh have no common sum
         device.other_unit = False
-        uses_total = self.kind.needs_total(snapshot.features)
+        if not device.total_for_good and self.kind.total_for_good(snapshot.features):
+            device.total_for_good = changed = True
+        uses_total = device.total_for_good or self.kind.needs_total(snapshot.features)
         if (device.model, device.uses_total, device.last_seen) != (snapshot.model, uses_total, today):
             device.model, device.uses_total, device.last_seen = snapshot.model, uses_total, today
             changed = True
+        if self.kind.careful:
+            device.reported = {
+                name for name in (HEATING, HOT_WATER) if self.kind.reports(snapshot.features, name)
+            }
+        prefix = self.kind.family.prefix
+        witness = {
+            period: self.kind.careful and _adds_up(snapshot.features, prefix, snapshot.array_status, period, today)
+            for period in PERIODS
+        }
         for name in (HEATING, HOT_WATER, TOTAL):
             changed |= device.circuit(name).read(
-                snapshot.features, self.kind.family.prefix, name, snapshot.array_status, today
+                snapshot.features, prefix, name, snapshot.array_status, today, self.kind.careful, witness
             )
         return changed
 
