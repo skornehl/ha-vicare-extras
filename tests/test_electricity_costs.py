@@ -154,7 +154,9 @@ def test_gas_diary_never_has_the_new_field() -> None:
     )
     diary.read(ExtrasDevice("gw_dev", "Vitodens", {summary["feature"]: summary}, _at(TODAY).replace(tzinfo=None)), TODAY)
     assert diary.devices["gw_dev"].circuits["heating"].measured(TODAY)[TODAY] == Measured(6.0, RUNNING)
-    assert "doubtful" not in json.dumps(diary.dump())
+    stored = json.dumps(diary.dump())
+    for key in ("doubtful", "doubted", "unsure", "listed_on", "unchecked", "total_for_good"):
+        assert f'"{key}"' not in stored, key
 
 
 def test_running_month_counts_up_to_the_day_it_last_changed() -> None:
