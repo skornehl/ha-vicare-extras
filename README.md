@@ -442,7 +442,8 @@ older ones too, then the costs go back as far as there are quantities.
 | Standing charge | per year including tax, optional. Counted per day: a 365th, in leap years a 366th |
 
 A tariff can be changed or deleted at any time. The costs are then worked out
-again from its date on; the quantities never change.
+again from its date on; the quantities never change. Deleting the last gas
+tariff deletes the gas cost statistics, with their whole history.
 
 **Sensors** for each device with gas: *Gas cost previous day / previous month /
 previous year / this month / this year*. Heating, hot water and standing
@@ -650,7 +651,8 @@ this month / this year*, with `energy_kwh`, `heating_cost`, `hot_water_cost`,
 
 **Statistics** with one value per day, today included:
 `vicare_extras:<device>_electricity_cost_heating`, `_dhw` and `_total`. Use
-them in a *Statistics graph* card, with *Change* and the period.
+them in a *Statistics graph* card, with *Change* and the period. Deleting the
+last electricity tariff deletes them, with their whole history.
 
 **Energy dashboard:**
 
@@ -678,9 +680,9 @@ heat pumps report values that contradict each other. `estimated_days` counts
 every day that Viessmann's own list does not confirm:
 
 - days filled from the month value, and days while a list stands still
-- days that only the recorder knows, until the closed month agrees with them
-  (within 5 %, and more than 0.1 kWh a day); a recorded day of 0 gets what the
-  month has more
+- days that only the recorder knows, until the closed month agrees with them:
+  it does unless the two differ by more than 5 % and by more than 0.1 kWh a
+  day; a recorded day of 0 gets what the month has more
 - after Home Assistant was off for more than a day: what the list shows, and
   today, until the list moved on once more and still shows the same
 - days and months where the total is not heating + hot water
@@ -695,8 +697,9 @@ unless the list showed every day after that. A list of only 0 cannot be seen
 moving on, and a list that stopped may show 0: such a list counts only while a
 running total list says the same as heating, hot water and cooling together.
 So the zeros of summer are sure at once on a device with a total list. On one
-without, they are sure once the month closed at 0; a list that has shown 0
-for more than a year stays estimated there. If a month is clearly above the
+without, they are sure once the month closed at 0, if its month list was seen
+moving on. A month list of only 0, as on a device that never heated, keeps
+them estimated from the first month on. If a month is clearly above the
 days its list shows, the days the list shows as 0 get what is missing, as an
 estimate.
 

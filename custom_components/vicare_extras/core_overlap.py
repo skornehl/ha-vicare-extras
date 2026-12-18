@@ -447,11 +447,8 @@ def remove_orphaned_entities(
     for entity in list(er.async_entries_for_config_entry(registry, entry_id)):
         for identifier, prefix in prefixes.items():
             if entity.unique_id.startswith(prefix) and entity.unique_id not in expected[identifier]:
-                _LOGGER.info(
-                    "%s is no longer provided (taken over by the core ViCare "
-                    "integration, option changed or feature gone), removing it",
-                    entity.entity_id,
-                )
+                # The core integration taking a value over is reported apart.
+                _LOGGER.info("%s is no longer provided, removing it", entity.entity_id)
                 registry.async_remove(entity.entity_id)
                 removed.append(entity)
                 break
