@@ -9,10 +9,10 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "6";
+  const PAGE_VERSION = "7";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
-  const TABS = ["overview", "gas", "months", "more"];
+  const TABS = ["overview", "gas", "electricity", "months", "more"];
   // Where unsaved changes wait when the page is taken away: Home Assistant does
   // that when nobody looks at it for a while, and puts another version there
   // after an update. That one has to find them, too.
@@ -74,8 +74,8 @@
   /** Errors that are about a form as a whole, not one of its fields. */
   const WHOLE = new Set(["base", "months"]);
 
-  /** Where the labels and help of a dialog come from: the options, or a tariff. */
-  const context = (draft) => (draft.kind === "options" ? "options" : "tariff");
+  /** Where the labels and help of a dialog come from: the options, or a tariff of gas or electricity. */
+  const context = (draft) => ({ options: "options", electricity_tariff: "electricity_tariff" })[draft.kind] ?? "tariff";
 
   /** How often a bill check that could not be made is asked again by itself. */
   const RETRIES = 10;
@@ -291,6 +291,12 @@
         const tariff = gas?.tariffs.find((item) => item.id === id);
         return tariff ? { stored: this._shownTariff(tariff), revision: tariff.revision } : null;
       }
+      if (kind === "electricity_tariff") {
+        const electricity = this._data.electricity;
+        if (id === null) return electricity ? { stored: { valid_from: null, price: electricity.tariffs.at(-1)?.data.price ?? null }, revision: electricity.revision } : null;
+        const tariff = electricity?.tariffs.find((item) => item.id === id);
+        return tariff ? { stored: { valid_from: tariff.data.valid_from, price: tariff.data.price }, revision: tariff.revision } : null;
+      }
       if (kind === "bill") {
         if (id === null) return gas ? { stored: { kwh: null, from: null, to: null }, revision: gas.revision } : null;
         const bill = gas?.bills.find((item) => item.key === id);
@@ -476,7 +482,10 @@
     // Drawing
 
     _visible() {
-      return this._data?.gas ? TABS : ["more"];
+      const { gas, electricity } = this._data || {};
+      if (!gas && !electricity) return ["more"];
+      const shown = { gas: Boolean(gas), months: Boolean(gas), electricity: Boolean(electricity) };
+      return TABS.filter((tab) => shown[tab] ?? true);
     }
 
     _render() {
@@ -558,7 +567,7 @@
       const tabs = new Set();
       for (const draft of this._drafts.values()) {
         if (!draft.errors.length && !draft.message?.bad) continue;
-        tabs.add({ options: "more", tariff: "gas", bill: "gas", months: "months", import: "months" }[draft.kind]);
+        tabs.add({ options: "more", tariff: "gas", electricity_tariff: "electricity", bill: "gas", months: "months", import: "months" }[draft.kind]);
       }
       return [...tabs];
     }
@@ -597,7 +606,13 @@
     }
 
     /** A setting with its label, what it does, and what is wrong with it. */
-    _field(draft, name, label, control, help = this._texts.help[context(draft)]?.[name], also = []) {
+    /** The help of a field: that of its dialog, but the price in the unit it is typed in here. */
+    _help(draft, name) {
+      if (name === "price" && draft.kind !== "options") return this._t("help_price", { unit: this._priceUnit.unit });
+      return this._texts.help[context(draft)]?.[name]?.replace(/\{currency\}/g, this._data.currency);
+    }
+
+    _field(draft, name, label, control, help = this._help(draft, name), also = []) {
       const id = `f-${draft.key}-${name}`;
       const error = draft.errors.find((other) => other.setting === name || also.includes(other.setting));
       const shown = this._open.has(`help:${id}`);
@@ -715,8 +730,18 @@
     // Overview
 
     _tab_overview() {
-      const gas = this._data.gas;
-      const devices = gas.devices.map((device) => {
+      const { gas, electricity } = this._data;
+      return [
+        ...(gas ? this._costCards(gas, this._t("gas_costs"), "🔥") : []),
+        // Without a tariff there is nothing to show; a gas boiler with auxiliary power has none.
+        ...(electricity?.tariffs.length ? this._costCards(electricity, this._t("electricity_costs"), "⚡") : []),
+        this._missingCard(),
+      ];
+    }
+
+    /** The costs of each device of one kind of energy. */
+    _costCards(kind, title, icon) {
+      return kind.devices.map((device) => {
         const summary = device.summary;
         const quantity = (period) => period && `${this._number(period.quantity, 1)} ${device.unit}`;
         const split = (period) => period && period.hot_water > 0 ? this._t("split", { heating: this._money(period.heating), hot_water: this._money(period.hot_water) }) : null;
@@ -730,17 +755,29 @@
             h("div", { class: "n" }, h("b", null, label(period)), h("span", null, [quantity(period), split(period)].filter(Boolean).join(" · ") || this._t("nothing_known")), marks(period) && h("span", null, marks(period))),
             h("div", { class: "sum" }, period ? this._money(period.cost) : "–"));
         };
-        return this._card(this._t("gas_costs"), gas.devices.length > 1 ? device.name : null,
-          row("🔥", "previous_day", () => this._t("yesterday")),
+        return this._card(title, kind.devices.length > 1 ? device.name : null,
+          row(icon, "previous_day", () => this._t("yesterday")),
           row("📅", "previous_month", (period) => (period ? this._month(period.period, true) : this._t("last_month"))),
           row("📈", "current_year", () => this._t("this_year")),
           row("🗓️", "previous_year", (period) => (period ? period.period : this._t("last_year"))));
       });
-      return [...devices, this._missingCard()];
     }
 
     _missingCard() {
-      const gas = this._data.gas;
+      const { gas, electricity } = this._data;
+      const rows = gas ? this._missingGas(gas) : [];
+      // Only for devices without gas: the auxiliary power of a gas boiler needs no tariff.
+      const alone = electricity?.without_gas ?? [];
+      if (electricity && !electricity.tariffs.length && alone.length) {
+        const text = [gas && alone.join(", "), this._t("no_tariff_text")].filter(Boolean).join(" · ");
+        rows.push(this._row(h("span", { class: "dot w" }), this._t("no_electricity_tariff"), text,
+          h("button", { class: "btn", "data-focus": "add-electricity", onclick: () => this._go("electricity", "electricity_tariff:new") }, this._t("add"))));
+      }
+      if (!rows.length) rows.push(this._row(h("span", { class: "dot" }), this._t("all_known"), null));
+      return this._card(this._t("missing"), null, rows);
+    }
+
+    _missingGas(gas) {
       const rows = [];
       if (!gas.tariffs.length) {
         rows.push(this._row(h("span", { class: "dot w" }), this._t("no_tariff"), this._t("no_tariff_text"),
@@ -759,8 +796,7 @@
           h("button", { class: "btn", "data-focus": `bill-look:${bill.key}`, onclick: () => this._go("gas", `bill:${bill.key}`) }, this._t("look"))));
       }
       if (gas.bills.length && !broken.length) rows.push(this._row(h("span", { class: "dot" }), this._t("bills_fine"), this._n("bills_fine_text", gas.bills.length)));
-      if (!rows.length) rows.push(this._row(h("span", { class: "dot" }), this._t("all_known"), null));
-      return this._card(this._t("missing"), null, rows);
+      return rows;
     }
 
     // Gas
@@ -788,23 +824,24 @@
       return [this._tariffsCard(), this._converts && this._billsCard()];
     }
 
-    _tariffsCard() {
-      const gas = this._data.gas;
-      const tariffs = [...gas.tariffs].reverse();
-      const all = this._open.has("tariffs:all");
+    /** The tariffs of gas (`tariff`) or electricity (`electricity_tariff`). */
+    _tariffsCard(kind = "tariff") {
+      const source = kind === "tariff" ? this._data.gas : this._data.electricity;
+      const tariffs = [...source.tariffs].reverse();
+      const all = this._open.has(`${kind}s:all`);
       const shown = all ? tariffs : tariffs.slice(0, SHOWN);
       const hidden = tariffs.length - shown.length;
-      const adding = this._open.has("tariff:new");
+      const adding = this._open.has(`${kind}:new`);
       return this._card(this._t("tariffs"), this._t("tariffs_text"),
-        adding && this._tariffForm(this._draft("tariff", null)),
-        shown.map((tariff) => this._tariffRow(tariff)),
+        adding && this._tariffForm(this._draft(kind, null)),
+        shown.map((tariff) => this._tariffRow(tariff, kind)),
         hidden > 0 && h("div", { class: "row" }, h("div", { class: "n" }, h("span", null, this._n("older_tariffs", hidden), " ", this._t("back_to", { date: this._date(tariffs.at(-1).data.valid_from) }))),
-          h("button", { class: "btn", "data-focus": "tariffs:all", onclick: () => this._toggle("tariffs:all") }, this._t("show_all"))),
-        !adding && h("div", { class: "row end" }, h("button", { class: "btn", "data-focus": "tariff:add", onclick: () => this._toggle("tariff:new") }, `+ ${this._t("tariff_add")}`)));
+          h("button", { class: "btn", "data-focus": `${kind}s:all`, onclick: () => this._toggle(`${kind}s:all`) }, this._t("show_all"))),
+        !adding && h("div", { class: "row end" }, h("button", { class: "btn", "data-focus": `${kind}:add`, onclick: () => this._toggle(`${kind}:new`) }, `+ ${this._t("tariff_add")}`)));
     }
 
-    _tariffRow(tariff) {
-      const key = `tariff:${tariff.id}`;
+    _tariffRow(tariff, kind = "tariff") {
+      const key = `${kind}:${tariff.id}`;
       const open = this._open.has(key);
       const data = tariff.data;
       const period = tariff.until ? `${this._date(data.valid_from)} – ${this._date(tariff.until)}` : this._t("since", { date: this._date(data.valid_from) });
@@ -822,15 +859,16 @@
         h("div", { class: "row" },
           h("button", { class: "head", "aria-expanded": String(open), "data-focus": key, onclick: () => this._toggle(key) },
             h("div", { class: "n" }, h("b", null, period), h("span", null, prices), factor && h("span", null, factor),
-              tariff.missing.length > 0 && h("span", { class: "badge bad" }, this._t("tariff_gaps")),
+              tariff.missing?.length > 0 && h("span", { class: "badge bad" }, this._t("tariff_gaps")),
               draft?.changes > 0 && h("span", { class: "badge" }, this._t("unsaved"))),
             h("div", { class: "sum" }, this._money(tariff.cost), h("small", null, tariff.cost === null ? "" : when)),
             h("span", { class: "chev", "aria-hidden": "true" }, open ? "▴" : "▾"))),
-        open && this._tariffForm(this._draft("tariff", tariff.id)),
+        open && this._tariffForm(this._draft(kind, tariff.id)),
       ];
     }
 
     _tariffForm(draft) {
+      if (draft.kind === "electricity_tariff") return this._electricityTariffForm(draft);
       const { unit, factor } = this._priceUnit;
       const conversion = draft.get("conversion");
       const bills = this._data.gas.bills;
@@ -855,9 +893,27 @@
         this._foot(draft, () => this._saveTariff(draft), { create: draft.isNew, remove }));
     }
 
+    /** One price per kWh, as in the dialog of an electricity tariff. */
+    _electricityTariffForm(draft) {
+      const { unit, factor } = this._priceUnit;
+      const oldest = this._data.electricity.tariffs[0]?.id === draft.id;
+      const remove = draft.isNew ? null : this._ask(draft, this._t(oldest ? "delete_tariff_first_text" : "delete_tariff_text"), this._t("delete_tariff"), () => this._deleteTariff(draft));
+      return h("div", { class: "sub", "data-form": draft.key },
+        this._field(draft, "valid_from", this._label(draft, "valid_from"), this._dateInput(draft, "valid_from")),
+        this._field(draft, "price", this._label(draft, "price"), this._numberInput(draft, "price", { factor, unit })),
+        draft.errors.filter((error) => error.setting === "base").map((error) => h("div", { class: "error" }, this._errorText(error))),
+        this._foot(draft, () => this._saveTariff(draft), { create: draft.isNew, remove }));
+    }
+
+    _tab_electricity() {
+      return [this._tariffsCard("electricity_tariff")];
+    }
+
     async _saveTariff(draft) {
       const changes = Object.fromEntries(draft.draft);
-      const message = { type: `${DOMAIN}/settings/save_tariff`, revision: draft.revision, changes, ...(draft.isNew ? {} : { tariff: draft.id }) };
+      // A new one says its kind; a stored one has it.
+      const kind = draft.kind === "electricity_tariff" ? { kind: "electricity" } : {};
+      const message = { type: `${DOMAIN}/settings/save_tariff`, revision: draft.revision, changes, ...(draft.isNew ? kind : { tariff: draft.id }) };
       if (await this._store(draft, message) && draft.isNew) this._open.delete(draft.key);
     }
 

@@ -15,14 +15,22 @@ from homeassistant.components.frontend import DATA_PANELS, async_register_built_
 from homeassistant.setup import async_setup_component
 
 from custom_components.vicare_extras.const import DOMAIN
-from custom_components.vicare_extras.settings_page import PAGE_ELEMENT, PAGE_FILE, PAGE_PATH, PAGE_URL, PAGE_VERSION
+from custom_components.vicare_extras.settings_page import (
+    PAGE_ELEMENT,
+    PAGE_FILE,
+    PAGE_PATH,
+    PAGE_URL,
+    PAGE_VERSION,
+    _revision,
+)
 from custom_components.vicare_extras.texts import PAGE, TRANSLATIONS, read_page_texts
 
 from .browser import BROWSER, HOME, run
-from .gas_setup import settle, tariff
+from .gas_setup import local, settle, tariff
 from .test_gas_bill_hass import billed
-from .test_gas_tracker_hass import Setup, _quiet_database, setup  # noqa: F401 - fixtures
+from .test_gas_tracker_hass import TODAY, Setup, _quiet_database, setup  # noqa: F401 - fixtures
 from .test_settings_page_hass import Page, page  # noqa: F401 - fixtures
+from .test_upgrade_1_8_0_hass import _WithPower
 
 # Every version of the page with its file: a changed page needs a new version.
 VERSIONS = {
@@ -32,6 +40,7 @@ VERSIONS = {
     "4": "46eb825756ab0325fedff96bd9fb5791872f8be67965c9de2bc5f2448e814474",
     "5": "fdb6684a8d9f99d12c4d006402ca872f83e904da04e9095864b4fbfb894eab9f",
     "6": "072277629f330ea86cbce83cce9a212b75fb4d6a8e569c2cfa8b3d9d344a615d",
+    "7": "374649d2115e3d78423fb44923332cede2b8e28833810374d6dace667ac2d01f",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -162,9 +171,23 @@ async def test_the_page_in_a_browser(frontend, page) -> None:  # noqa: F811
     view = await page(tariff("2024-01-01", 0.09), billed("2025-01-01", 0.1, 5000.0, factor=10.0))
     answer = await view.get()
     answer["gas"]["devices"][0]["name"] = "<b>Boiler</b>"
+    # The same boiler with its auxiliary power and an electricity tariff: both kinds.
+    view.setup.house = _WithPower(view.setup.house)
+    await view.setup.poll(local(TODAY, 14))
+    await view.client.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/settings/save_tariff",
+            "kind": "electricity",
+            "revision": _revision([]),
+            "changes": {"valid_from": "2024-01-01", "price": 0.28},
+        }
+    )
+    assert (await view.client.receive_json())["result"]["saved"]
+    await settle(view.setup.hass)
+    both = await view.get()
     texts = {language: read_page_texts(language) for language in ("en", "de")}
     custom = _panel(view.setup.hass).config["_panel_custom"]
-    data = json.dumps({"answer": answer, "texts": texts, "element": custom["name"]}).replace("</", "<\\/")
+    data = json.dumps({"answer": answer, "both": both, "texts": texts, "element": custom["name"]}).replace("</", "<\\/")
     script = PAGE_FILE.as_uri() + custom["module_url"].removeprefix(PAGE_URL)
     HOME.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=HOME) as folder:

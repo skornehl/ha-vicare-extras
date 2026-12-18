@@ -669,6 +669,103 @@ async function tests() {
   await page.settle(600);
   check("and stops once they are", !page.text.includes("worked out again"), page.text.slice(0, 200));
   page.close();
+
+  await electricity();
+}
+
+/** The electricity tab, with what ViCare Extras answers for a gas boiler with auxiliary power and a tariff for it. */
+async function electricity() {
+  const BOTH = DATA.both;
+  const power = BOTH.electricity.tariffs[0];
+  const tabs = (page) => [...page.root.querySelectorAll("nav button")].map((b) => b.textContent);
+  const labels = (page, form) => [...page.root.querySelectorAll(`[data-form="${form}"] .field .label span`)].map((n) => n.textContent);
+
+  let page = await Page.open({ answer: BOTH });
+  is("tabs with electricity", tabs(page), ["Overview", "Gas", "Electricity", "Old months", "More"]);
+  check("costs of both", page.text.includes("Gas costs") && page.text.includes("Electricity costs") && page.text.includes("⚡"), page.text.slice(0, 800));
+  check("no electricity tariff is asked for", !page.text.includes("No electricity tariff"), page.text.slice(0, 1500));
+  await page.go("electricity");
+  check("no text is missing on electricity", !page.root.textContent.includes("⟨"), page.root.textContent.match(/⟨\w+⟩/g));
+  check("its tariff, in ct", page.text.includes("28.00 ct per kWh") && !page.text.includes("per year"), page.text.slice(0, 600));
+  await page.press(`electricity_tariff:${power.id}`);
+  const form = `electricity_tariff:${power.id}`;
+  is("a date and a price, nothing else", labels(page, form), [TEXTS.en.label.electricity_tariff.valid_from, TEXTS.en.label.electricity_tariff.price]);
+  await page.press(`help:f-${form}-price`);
+  check("the help of the price is in the unit it is typed in", page.text.includes("Including tax, in ct per kWh.") && !page.text.includes("not 30 cents"), page.text.slice(0, 900));
+  await page.type(`${form}:price`, "31,5");
+  await page.press(`${form}:save`);
+  is("a stored one is sent without its kind", page.sent("save_tariff").map((m) => [m.tariff, m.kind, m.changes, m.revision]), [[power.id, undefined, { price: 0.315 }, power.revision]]);
+  await page.press(`${form}`);
+  await page.press("electricity_tariff:add");
+  is("a new one starts with the latest price", page.at("electricity_tariff:new:price").value, "28");
+  await page.date("electricity_tariff:new:valid_from", "2026-03-01");
+  await page.press("electricity_tariff:new:save");
+  is("a new one says it is electricity", page.sent("save_tariff").at(-1), { type: "vicare_extras/settings/save_tariff", revision: BOTH.electricity.revision, changes: { valid_from: "2026-03-01" }, kind: "electricity" });
+  page.close();
+
+  // A refused one shows the answer at its field, on its own tab
+  let server = new Server(BOTH);
+  server.result = { saved: false, errors: [{ setting: "base", error: "no_electricity_device", placeholders: {} }] };
+  page = await Page.open({ server });
+  await page.go("electricity");
+  await page.press("electricity_tariff:add");
+  await page.date("electricity_tariff:new:valid_from", "2026-03-01");
+  await page.press("electricity_tariff:new:save");
+  check("why it is refused", page.text.includes("No ViCare device reports how much electricity it uses"), page.text.slice(0, 900));
+  await page.go("gas");
+  check("its tab is marked", page.at("tab:electricity").classList.contains("wrong"), page.at("tab:electricity").className);
+  page.close();
+
+  // Deleted after asking
+  page = await Page.open({ answer: BOTH });
+  await page.go("electricity");
+  await page.press(form, `${form}:delete`, `${form}:delete-now`);
+  is("deleted", page.sent("delete_tariff").map((m) => [m.tariff, m.revision]), [[power.id, power.revision]]);
+  page.close();
+
+  // A heat pump: no gas
+  const pump = { ...copy(BOTH), gas: null };
+  page = await Page.open({ answer: pump });
+  is("tabs of a heat pump", tabs(page), ["Overview", "Electricity", "More"]);
+  check("its costs and nothing of gas", page.text.includes("Electricity costs") && !page.text.includes("Gas costs") && !page.text.includes("gas tariff"), page.text.slice(0, 900));
+  check("no text is missing for a heat pump", !page.root.textContent.includes("⟨"), page.root.textContent.match(/⟨\w+⟩/g));
+  page.close();
+  pump.electricity.tariffs = [];
+  pump.electricity.devices = [];
+  pump.electricity.without_gas = ["Heat pump"];
+  page = await Page.open({ answer: pump });
+  check("without a tariff it asks for one", page.text.includes("No electricity tariff yet"), page.text.slice(0, 600));
+  await page.press("add-electricity");
+  is("and opens it", [page.node._shownTab, page.has("electricity_tariff:new:valid_from")], ["electricity", true]);
+  page.close();
+
+  // A gas boiler with auxiliary power and no electricity tariff: nothing is asked for
+  const boiler = copy(BOTH);
+  boiler.electricity.tariffs = [];
+  page = await Page.open({ answer: boiler });
+  check("no electricity costs and no question", !page.text.includes("Electricity costs") && !page.text.includes("electricity tariff"), page.text.slice(0, 1500));
+  page.close();
+
+  // A gas boiler and a heat pump in one entry: the heat pump needs a tariff
+  const both = copy(BOTH);
+  both.electricity.tariffs = [];
+  both.electricity.without_gas = ["Heat pump"];
+  page = await Page.open({ answer: both });
+  check("the heat pump is asked for", page.text.includes("No electricity tariff yet") && page.text.includes("Heat pump"), page.text.slice(0, 1500));
+  page.close();
+
+  // The help of the price on the gas tab, and the currency in the help of the standing charge
+  page = await Page.open({ answer: BOTH });
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`, `help:f-tariff:${tariff.id}-price`, `help:f-tariff:${tariff.id}-standing_charge`);
+  check("gas: the price in ct per kWh", page.text.includes("Including tax, in ct per kWh.") && !page.text.includes("not 12 cents"), page.text.slice(0, 1500));
+  check("no placeholder in a help", !page.text.includes("{currency}") && page.text.includes("in EUR."), page.text.slice(0, 1500));
+  page.close();
+
+  // In German
+  page = await Page.open({ answer: BOTH, language: "de" });
+  is("Strom", tabs(page), ["Übersicht", "Gas", "Strom", "Alte Monate", "Mehr"]);
+  page.close();
 }
 
 tests().catch((err) => check("the tests ran", false, String(err?.stack || err))).finally(() => {
