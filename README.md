@@ -691,11 +691,12 @@ A closed month counts only from a list that runs: one seen moving on into the
 next day or month. A month that stood still before it was over is not used,
 unless the list showed every day after that. A list of only 0 cannot be seen
 moving on, and a list that stopped may show 0: such a list counts only while a
-running total list says the same as heating, hot water and cooling together. So the
-zeros of summer are sure from the first day of the next month on, if the
-device has a total list, and stay estimated if it has none. If a month is
-clearly above the days its list shows, the days the list shows as 0 get what
-is missing, as an estimate.
+running total list says the same as heating, hot water and cooling together.
+So the zeros of summer are sure at once on a device with a total list. On one
+without, they are sure once the month closed at 0; a list that has shown 0
+for more than a year stays estimated there. If a month is clearly above the
+days its list shows, the days the list shows as 0 get what is missing, as an
+estimate.
 
 A day is doubtful while the summary goes on and the list stands still. If both
 stand still from the same hour on, nothing tells a stop from a day without
