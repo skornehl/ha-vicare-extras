@@ -242,9 +242,11 @@ class Circuit:
         if not values or not _moved_on(values, labels, listed) or (careful and _behind(values, labels, listed)):
             return False, False
         if careful:
-            if self.listed_on is not None and (today - self.listed_on).days > 1:
-                # Read again after days without it: that it moved on since says
-                # little, and _behind has nothing to compare with.
+            confirmed = {d for d, m in self.days.items() if m.source == LIST and m.complete}
+            in_view = any(date.fromisoformat(labels[index]) in confirmed for index, _ in values if index > 0)
+            if self.listed_on is not None and (today - self.listed_on).days > 1 and not in_view:
+                # Read again after more days without it than it shows: that it
+                # moved on since says little, and _behind has nothing to compare with.
                 self.unchecked = today
             self.listed_on = today
         fresh = self.unchecked == today
@@ -268,6 +270,9 @@ class Circuit:
             day = date.fromisoformat(labels[index])
             if index == 0:
                 self.running_day = (today, value)
+            elif fresh and self._confirmed(day):
+                # A day once sure stays as it is: a read after a gap proves nothing.
+                continue
             elif value or not self._emptied(index, values, day in self.days and self.days[day].value > 0):
                 # A value that was doubtful is no surer for being listed; another one is.
                 sure = not fresh and self.doubted.get(day) != value
@@ -316,6 +321,11 @@ class Circuit:
         for label in [label for label in self.running_months if label in self.months or label < oldest]:
             del self.running_months[label]
         return bool(changed)
+
+    def _confirmed(self, day: date) -> bool:
+        """Whether a running list showed this day and nothing put it in doubt."""
+        known = self.days.get(day)
+        return known is not None and known.source == LIST and known.complete
 
     def _listed_after(self, seen: date, last: date) -> bool:
         """Whether a running list showed every day after `seen` up to `last`: then

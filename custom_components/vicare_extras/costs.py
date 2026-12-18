@@ -240,11 +240,17 @@ def merge_month(
     """Quantity of each day from `first` to `last`, see the module doc.
 
     `last` is the last day of the month, or today in the running month. With
-    `careful`, a Viessmann month that is not `sure` makes all its days estimates.
+    `careful`, a Viessmann month that is not `sure` makes its days estimates,
+    but for those a running day list showed.
     """
     out = _merge_month(measured, first, last, month, step, source, careful, sure)
     if careful and month is not None and source is Source.VIESSMANN and not sure:
-        return {day: replace(quantity, estimated=True) for day, quantity in out.items()}
+        # What a running day list showed stays sure.
+        return {
+            day: quantity if (known := measured.get(day)) and known.source == LIST and known.complete
+            else replace(quantity, estimated=True)
+            for day, quantity in out.items()
+        }
     return out
 
 

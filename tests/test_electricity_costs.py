@@ -304,3 +304,11 @@ def test_listed_zeros_next_to_recorded_days() -> None:
     # Gas as before: its own days count like the list, and a 0 stays.
     gas = _quantities(days, {"2025-11": 360.0}, careful=False)
     assert (gas[NOVEMBER[26]], gas[NOVEMBER[29]]) == (Quantity(0.0, False), Quantity(12.0, False))
+
+
+def test_a_month_that_is_no_proof_leaves_listed_days_sure() -> None:
+    """November was read while its month list was not seen running: no proof of its days.
+    What the running day list showed stays sure all the same."""
+    days = {day: Measured(10.0, LIST) for day in NOVEMBER[:20]} | {day: Measured(10.0, OWN) for day in NOVEMBER[20:]}
+    quantities = daily_quantities(days, {"2025-11": 300.0}, STEP, TODAY, careful=True, unsure={"2025-11"})
+    assert [day for day, q in quantities.items() if q.estimated] == NOVEMBER[20:]

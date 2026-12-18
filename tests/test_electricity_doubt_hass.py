@@ -548,3 +548,47 @@ def test_what_is_checked_later_is_kept() -> None:
     circuit = Circuit(listed_on=date(2025, 12, 12), unchecked=date(2025, 12, 12))
     assert Circuit.load(json.loads(json.dumps(circuit.dump()))) == circuit
     assert not {"listed_on", "unchecked"} & Circuit().dump().keys()
+
+
+async def test_a_list_that_comes_back_while_home_assistant_runs(heat_pump) -> None:
+    """Heating and total stop on 11 Dec at 08:30, the summary goes on. On 13 Dec they move
+    on, but a day behind; from 14 Dec they are right. Home Assistant runs all the time.
+    The core sensor missed most of 9 Dec. A day once sure stays sure, and the recorder
+    never takes the place of what the list showed."""
+    setup = heat_pump(_house(_irregular))
+    for circuit, key in SUMMARY_KEYS.items():
+        index = ALL.index(circuit)
+        seen = {}
+        day = date(2025, 11, 25)
+        while day <= date(2025, 12, 20):
+            used = setup.house.used(day)[index]
+            seen[day] = round(used * 0.4, 3) if day == date(2025, 12, 9) else used
+            day += timedelta(days=1)
+        add_core_sensor(setup.hass, setup.vicare, key, _core_rows(seen), "kWh")
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 12, 4))
+    sure: dict[date, float] = {}
+
+    async def poll(day: date, *times: tuple[int, int]) -> None:
+        for hour, minute in times:
+            await setup.poll(local(day, hour, minute))
+            heating = setup.diary_device().circuits["heating"].days
+            quantities = setup.quantities("heating")
+            for known, value in sure.items():
+                assert not quantities[known].estimated, (day, hour, known)
+                assert (heating[known].source, heating[known].value) == ("list", value), (day, hour, known)
+            sure.update({d: m.value for d, m in heating.items() if m.source == "list" and m.complete})
+
+    for day in range(5, 11):
+        await poll(date(2025, 12, day), (1, 0), (13, 0))
+    assert date(2025, 12, 9) in sure
+    stop = local(date(2025, 12, 11), 8, 30)
+    setup.stopped = {"heating": stop, "total": stop}
+    await poll(date(2025, 12, 11), (10, 0), (11, 0), (16, 0), (20, 50))
+    await poll(date(2025, 12, 12), (8, 0), (8, 30))
+    behind = local(date(2025, 12, 12), 8, 30)
+    setup.stopped = {"heating": behind, "total": behind}
+    await poll(date(2025, 12, 13), (8, 0), (8, 30))
+    setup.stopped = {}
+    for day in (14, 15, 16):
+        await poll(date(2025, 12, day), (8, 0), (8, 30))
+    assert _right_or_estimated(setup, date(2025, 12, 4), date(2025, 12, 15)) == {}
