@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -22,10 +23,24 @@ from custom_components.vicare_extras.settings_page import _revision
 from custom_components.vicare_extras.texts import read_page_texts
 
 from .gas_setup import local, settle, tariff as gas_tariff
-from .test_electricity_costs_hass import HeatPump, tariff
+from .gas_setup import House
+from .test_electricity_costs_hass import PREFIX, HeatPump, tariff
 from .test_gas_tracker_hass import HOUSE, TODAY, Setup, _quiet_database  # noqa: F401 - fixture
 from .test_settings_page_hass import Page
 from .test_upgrade_1_8_0_hass import _WithPower
+
+
+class _BoilerAndHeatPump(Setup):
+    """One entry: a gas boiler without auxiliary power, and a heat pump."""
+
+    def __init__(self, hass, freezer) -> None:
+        super().__init__(hass, freezer, HOUSE, boilers=2)
+        self.pump = House(lambda day: (10.0, 3.0), circuits=("heating", "dhw", "total"), prefix=PREFIX)
+
+    def report(self, now: datetime, device: int = 0) -> None:
+        self.move_to(now)
+        self.boiler.report(self.house.features(now, self.unit), now, 0)
+        self.boiler.report(self.pump.features(now, "kilowattHour"), now, 1)
 
 
 @pytest.fixture
@@ -43,6 +58,7 @@ async def open_page(clock, extras_hass, freezer, hass_ws_client):
             "heat_pump": lambda: HeatPump(extras_hass, freezer),
             "boiler_with_power": lambda: Setup(extras_hass, freezer, _WithPower(HOUSE)),
             "boiler": lambda: Setup(extras_hass, freezer),
+            "boiler_and_heat_pump": lambda: _BoilerAndHeatPump(extras_hass, freezer),
         }[house]()
         assert await async_setup_component(extras_hass, "http", {})
         extras_hass.http.app._router.freeze = lambda: None  # noqa: SLF001
@@ -75,6 +91,7 @@ async def test_a_heat_pump(open_page, caplog) -> None:
     assert answer["gas"] is None
     electricity = answer["electricity"]
     assert (electricity["units"], electricity["readable"]) == (["kWh"], True)
+    assert len(electricity["without_gas"]) == 1
     first, = electricity["tariffs"]
     assert (first["id"], first["data"], first["until"]) == ("power_2025-01-01", {"valid_from": "2025-01-01", "price": 0.3}, None)
     assert first["cost"] > 0 and first["days"] > 0
@@ -133,6 +150,8 @@ async def test_a_gas_boiler_with_auxiliary_power(open_page) -> None:
     answer = await view.get()
     assert answer["ready"]
     assert (answer["electricity"]["units"], answer["electricity"]["tariffs"]) == (["kWh"], [])
+    # It has gas: nothing asks for an electricity tariff.
+    assert answer["electricity"]["without_gas"] == []
     gas = answer["gas"]
 
     # From the same day as the gas tariff: each kind has its own.
@@ -191,3 +210,11 @@ async def test_texts_without_electricity_keep_gas(tmp_path: Path, caplog) -> Non
     assert shown["label"]["tariff"]["price"] and shown["text"]["tab_gas"]
     assert shown["label"]["electricity_tariff"] == {}
     assert "Cannot use en.json for the settings page" in caplog.text
+
+
+async def test_a_heat_pump_next_to_a_gas_boiler(open_page) -> None:
+    """Without an electricity tariff the heat pump has no costs at all: the page asks for one."""
+    view = await open_page("boiler_and_heat_pump", gas_tariff("2025-01-01"))
+    answer = await view.get()
+    assert answer["gas"]["tariffs"] and answer["electricity"]["tariffs"] == []
+    assert len(answer["electricity"]["without_gas"]) == 1

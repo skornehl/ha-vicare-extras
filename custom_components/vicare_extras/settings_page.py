@@ -386,9 +386,16 @@ def _electricity(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExt
         return None
     today = tracker.today if tracker else dt_util.now().date()
     known = spans(subentries, today)
+    names = {identifier: (d.name_by_user or d.name) for identifier, d in _registered(hass, entry).items()}
     return {
         "units": sorted(units),
         "readable": tracker.readable if tracker else True,
+        # Devices without gas: without an electricity tariff they have no costs at all.
+        "without_gas": sorted(
+            names.get(identifier) or device.model
+            for identifier, device in coordinator.data.items()
+            if kind.unit(device.features) and not GAS_COSTS.unit(device.features)
+        ),
         "revision": _tariffs_revision(entry, kind),
         "tariffs": [
             {
@@ -474,14 +481,7 @@ def _bills(
 def _devices(
     hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, today: date, *, months: bool = True
 ) -> list[dict[str, Any]]:
-    # By the entries of ViCare Extras: looking a device up by its identifier
-    # changed in Home Assistant 2026.10, in a way 2026.1 does not have yet.
-    ours = {
-        identifier: device
-        for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
-        for domain, identifier in device.identifiers
-        if domain == VICARE_DOMAIN
-    }
+    ours = _registered(hass, entry)
     out = []
     for identifier, device in tracker.diary.devices.items():
         registered = ours.get(identifier)
@@ -513,6 +513,20 @@ def _devices(
             shown |= {"revision": _months_revision(tracker, identifier), "years": _years(tracker, identifier, today)}
         out.append(shown)
     return out
+
+
+def _registered(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, dr.DeviceEntry]:
+    """The devices of ViCare Extras by their identifier.
+
+    By the entries of ViCare Extras: looking a device up by its identifier
+    changed in Home Assistant 2026.10, in a way 2026.1 does not have yet.
+    """
+    return {
+        identifier: device
+        for device in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+        for domain, identifier in device.identifiers
+        if domain == VICARE_DOMAIN
+    }
 
 
 def _missing_of(periods: Any, label: str, today: date) -> list[list[str]]:

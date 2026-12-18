@@ -1350,6 +1350,7 @@
     "page_missing": "Was noch fehlt",
     "page_no_tariff": "Noch kein Gastarif",
     "page_no_electricity_tariff": "Noch kein Stromtarif",
+    "page_help_price": "Brutto, in {unit}.",
     "page_no_tariff_text": "Mit einem Tarif siehst du die Kosten, auch für die Vergangenheit.",
     "page_gap": "{from} – {to} ohne Gaswert",
     "page_gap_days": "{n} Tage in einem Tarif. Trage diese Monate nach, dann haben sie auch Kosten.",

@@ -691,7 +691,7 @@ async function electricity() {
   const form = `electricity_tariff:${power.id}`;
   is("a date and a price, nothing else", labels(page, form), [TEXTS.en.label.electricity_tariff.valid_from, TEXTS.en.label.electricity_tariff.price]);
   await page.press(`help:f-${form}-price`);
-  check("the help of its dialog", page.text.includes(TEXTS.en.help.electricity_tariff.price.slice(0, 20)), page.text.slice(0, 900));
+  check("the help of the price is in the unit it is typed in", page.text.includes("Including tax, in ct per kWh.") && !page.text.includes("not 30 cents"), page.text.slice(0, 900));
   await page.type(`${form}:price`, "31,5");
   await page.press(`${form}:save`);
   is("a stored one is sent without its kind", page.sent("save_tariff").map((m) => [m.tariff, m.kind, m.changes, m.revision]), [[power.id, undefined, { price: 0.315 }, power.revision]]);
@@ -732,9 +732,10 @@ async function electricity() {
   page.close();
   pump.electricity.tariffs = [];
   pump.electricity.devices = [];
+  pump.electricity.without_gas = ["Heat pump"];
   page = await Page.open({ answer: pump });
   check("without a tariff it asks for one", page.text.includes("No electricity tariff yet"), page.text.slice(0, 600));
-  await page.press("add-first");
+  await page.press("add-electricity");
   is("and opens it", [page.node._shownTab, page.has("electricity_tariff:new:valid_from")], ["electricity", true]);
   page.close();
 
@@ -743,6 +744,22 @@ async function electricity() {
   boiler.electricity.tariffs = [];
   page = await Page.open({ answer: boiler });
   check("no electricity costs and no question", !page.text.includes("Electricity costs") && !page.text.includes("electricity tariff"), page.text.slice(0, 1500));
+  page.close();
+
+  // A gas boiler and a heat pump in one entry: the heat pump needs a tariff
+  const both = copy(BOTH);
+  both.electricity.tariffs = [];
+  both.electricity.without_gas = ["Heat pump"];
+  page = await Page.open({ answer: both });
+  check("the heat pump is asked for", page.text.includes("No electricity tariff yet") && page.text.includes("Heat pump"), page.text.slice(0, 1500));
+  page.close();
+
+  // The help of the price on the gas tab, and the currency in the help of the standing charge
+  page = await Page.open({ answer: BOTH });
+  await page.go("gas");
+  await page.press(`tariff:${tariff.id}`, `help:f-tariff:${tariff.id}-price`, `help:f-tariff:${tariff.id}-standing_charge`);
+  check("gas: the price in ct per kWh", page.text.includes("Including tax, in ct per kWh.") && !page.text.includes("not 12 cents"), page.text.slice(0, 1500));
+  check("no placeholder in a help", !page.text.includes("{currency}") && page.text.includes("in EUR."), page.text.slice(0, 1500));
   page.close();
 
   // In German

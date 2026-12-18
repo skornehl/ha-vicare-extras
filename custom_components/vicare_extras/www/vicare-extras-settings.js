@@ -606,7 +606,13 @@
     }
 
     /** A setting with its label, what it does, and what is wrong with it. */
-    _field(draft, name, label, control, help = this._texts.help[context(draft)]?.[name], also = []) {
+    /** The help of a field: that of its dialog, but the price in the unit it is typed in here. */
+    _help(draft, name) {
+      if (name === "price" && draft.kind !== "options") return this._t("help_price", { unit: this._priceUnit.unit });
+      return this._texts.help[context(draft)]?.[name]?.replace(/\{currency\}/g, this._data.currency);
+    }
+
+    _field(draft, name, label, control, help = this._help(draft, name), also = []) {
       const id = `f-${draft.key}-${name}`;
       const error = draft.errors.find((other) => other.setting === name || also.includes(other.setting));
       const shown = this._open.has(`help:${id}`);
@@ -760,10 +766,12 @@
     _missingCard() {
       const { gas, electricity } = this._data;
       const rows = gas ? this._missingGas(gas) : [];
-      // Only where there is no gas: the auxiliary power of a gas boiler needs no tariff.
-      if (!gas && !electricity.tariffs.length) {
-        rows.push(this._row(h("span", { class: "dot w" }), this._t("no_electricity_tariff"), this._t("no_tariff_text"),
-          h("button", { class: "btn", "data-focus": "add-first", onclick: () => this._go("electricity", "electricity_tariff:new") }, this._t("add"))));
+      // Only for devices without gas: the auxiliary power of a gas boiler needs no tariff.
+      const alone = electricity?.without_gas ?? [];
+      if (electricity && !electricity.tariffs.length && alone.length) {
+        const text = [gas && alone.join(", "), this._t("no_tariff_text")].filter(Boolean).join(" · ");
+        rows.push(this._row(h("span", { class: "dot w" }), this._t("no_electricity_tariff"), text,
+          h("button", { class: "btn", "data-focus": "add-electricity", onclick: () => this._go("electricity", "electricity_tariff:new") }, this._t("add"))));
       }
       if (!rows.length) rows.push(this._row(h("span", { class: "dot" }), this._t("all_known"), null));
       return this._card(this._t("missing"), null, rows);

@@ -1350,6 +1350,7 @@
     "page_missing": "Wat nog ontbreekt",
     "page_no_tariff": "Nog geen gastarief",
     "page_no_electricity_tariff": "Nog geen stroomtarief",
+    "page_help_price": "Inclusief belasting, in {unit}.",
     "page_no_tariff_text": "Met een tarief zie je de kosten, ook voor het verleden.",
     "page_gap": "{from} – {to} zonder gaswaarden",
     "page_gap_days": "{n} dagen binnen een tarief. Voer die maanden in, dan hebben ze ook kosten.",
