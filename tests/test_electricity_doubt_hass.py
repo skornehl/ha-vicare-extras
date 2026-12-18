@@ -15,6 +15,8 @@ import pytest
 
 from homeassistant.util import dt as dt_util
 
+from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
+
 from .common import feature, num
 from .gas_setup import IDENT, House, add_core_sensor, local, settle
 from .test_electricity_costs_hass import PREFIX, HeatPump, tariff
@@ -77,6 +79,11 @@ class Lists(HeatPump):
             day += timedelta(days=1)
 
 
+async def _diagnosed(setup: Lists) -> dict[str, Any]:
+    """The diagnostics of the electricity costs."""
+    return (await async_get_config_entry_diagnostics(setup.hass, setup.entry))["devices"][0]["electricity_costs"]
+
+
 def _house(gas: Callable[[date], tuple[float, float]] = _vary, circuits: tuple[str, ...] = ALL) -> House:
     return House(gas, circuits=circuits, prefix=PREFIX)
 
@@ -111,6 +118,23 @@ async def test_a_summer_month_of_zeros_makes_its_days_sure(heat_pump) -> None:
     assert len(june) == 30
     assert {q.value for q in june.values()} == {0.0}
     assert not [day for day, q in june.items() if q.estimated]
+
+
+def _never(day: date) -> tuple[float, float]:
+    """A heat pump that never heats: its heating lists have shown 0 all along."""
+    return 0.0, float(2 + day.toordinal() % 3)
+
+
+async def test_a_list_of_zeros_all_along_makes_its_days_sure(heat_pump) -> None:
+    """Finding 1 again: such a list is never seen moving on, but it only says that nothing was used."""
+    setup = heat_pump(_house(_never))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 6, 20))
+    await setup.days(date(2025, 6, 21), date(2025, 7, 3), (1, 13))
+    june = {day: q for day, q in setup.quantities("heating").items() if (day.year, day.month) == (2025, 6)}
+    assert len(june) == 30
+    assert {q.value for q in june.values()} == {0.0}
+    assert not [day for day, q in june.items() if q.estimated]
+    assert not setup.diary_device().circuits["heating"].unsure
 
 
 async def test_a_stale_month_confirms_no_days(heat_pump) -> None:
@@ -166,11 +190,13 @@ async def test_a_month_of_a_list_that_was_never_seen_moving_is_no_proof(heat_pum
     november = {day: q for day, q in setup.quantities("heating").items() if (day.year, day.month) == (2025, 11)}
     assert len(november) == 30
     assert [day for day, q in november.items() if not q.estimated] == []
+    assert (await _diagnosed(setup))["circuits"]["heating"]["unsure_months"] > 0
     setup.stopped = {}
     await setup.days(date(2025, 12, 6), date(2025, 12, 7))
     november = {day: q for day, q in setup.quantities("heating").items() if (day.year, day.month) == (2025, 11)}
     assert sum(q.value for q in november.values()) == pytest.approx(360.0, abs=0.01)
     assert not [day for day, q in november.items() if q.estimated]
+    assert (await _diagnosed(setup))["circuits"]["heating"]["unsure_months"] == 0
 
 
 async def test_listed_zeros_after_a_stop_do_not_beat_the_month(heat_pump) -> None:
@@ -226,6 +252,8 @@ async def test_cooling_keeps_the_total(heat_pump) -> None:
     setup.more = []
     await setup.poll(local(date(2025, 11, 25), 15))
     assert setup.diary_device().uses_total
+    shown = await _diagnosed(setup)
+    assert (shown["uses_total"], shown["total_for_good"]) == (True, True)
 
 
 async def test_a_list_two_days_behind_is_not_read(heat_pump) -> None:
@@ -257,6 +285,7 @@ async def test_a_doubtful_value_of_today_stays_doubtful_in_the_list(heat_pump) -
     setup.summaries = {"heating": stuck}
     for hour in (10, 14, 18, 22):
         await setup.poll(local(day, hour))
+    assert (await _diagnosed(setup))["circuits"]["heating"]["today_doubtful"]
 
     def listed(out: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
         index = (dt_util.as_local(now).date() - day).days
@@ -270,6 +299,13 @@ async def test_a_doubtful_value_of_today_stays_doubtful_in_the_list(heat_pump) -
     setup.stopped, setup.summaries, setup.change = {}, {}, listed
     await setup.days(date(2025, 11, 29), date(2025, 11, 30), (1, 13))
     assert setup.quantities("heating")[day].estimated
+    assert (await _diagnosed(setup))["circuits"]["heating"]["doubted_days"] == 1
+    # Viessmann puts the right value into the list later: that one is sure.
+    setup.change = None
+    await setup.days(date(2025, 12, 1), date(2025, 12, 1), (1, 13))
+    assert not setup.quantities("heating")[day].estimated
+    assert setup.quantities("heating")[day].value == pytest.approx(setup.house.used(day)[0])
+    assert (await _diagnosed(setup))["circuits"]["heating"]["doubted_days"] == 0
 
 
 async def test_a_device_with_hot_water_only(heat_pump) -> None:

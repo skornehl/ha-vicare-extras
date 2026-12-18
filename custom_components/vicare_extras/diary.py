@@ -49,6 +49,7 @@ from .power_check import (
     TOLERANCE,
     TOLERANCE_SHARE,
     UNTRUSTED,
+    UNVERIFIED,
     period_anchor,
     period_label,
 )
@@ -163,10 +164,14 @@ class Circuit:
         changed = listed = False
         if feature is not None and period_anchor(feature) == today:
             states = {period: status.get((prefix + name, period)) for period in PERIODS}
-            if states["day"] == OK:
+            # A list that stopped keeps the values it had. One that has shown 0 all
+            # along cannot be seen moving on, and only says that nothing was used.
+            unused = careful and self._unused(feature)
+            live = {period: states[period] == OK or (unused and states[period] == UNVERIFIED) for period in PERIODS}
+            if live["day"]:
                 changed, listed = self._read_days(feature, today, careful)
             if states["month"] is not None and states["month"] not in UNTRUSTED:
-                changed |= self._read_months(feature, today, careful, states["month"] == OK)
+                changed |= self._read_months(feature, today, careful, live["month"])
             if states["year"] is not None and states["year"] not in UNTRUSTED:
                 changed |= bool(self._read_closed(feature, "year", today, self.years))
         if not listed:
@@ -276,6 +281,12 @@ class Circuit:
             if value in (self.last_running, yesterday.value if yesterday else None):
                 return
         self.running_day = (today, value)
+
+    @classmethod
+    def _unused(cls, feature: dict[str, Any]) -> bool:
+        """Whether every list of a feature has values, and all of them are 0."""
+        lists = [cls._values(feature, period) for period in PERIODS if prop(feature, period) is not None]
+        return bool(lists) and all(values and not any(value for _, value in values) for values in lists)
 
     @staticmethod
     def _values(feature: dict[str, Any], period: str) -> list[tuple[int, float]]:

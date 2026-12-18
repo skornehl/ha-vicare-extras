@@ -683,10 +683,12 @@ every day that Viessmann's own list does not confirm:
 - every day of a device that reports only today's value and no lists, for good
 
 A closed month counts only from a list that runs. One that stood still before
-the month was over is not used at all. A month of 0 makes its days of 0 sure:
-in summer the heating list never moves. If a month is clearly above the days
-its list shows, the days the list shows as 0 get what is missing, as an
-estimate.
+the month was over is not used at all. A list counts as running once it was
+seen moving on into the next day or month, and a list that has shown 0 all
+along counts as well: a list that stopped keeps the values it had. So in
+summer a month of 0 makes its days of 0 sure, from the first day of the next
+month on. If a month is clearly above the days its list shows, the days the
+list shows as 0 get what is missing, as an estimate.
 
 A day without any value is in `missing_days` and not guessed. Where a month
 value is known, it fills such days, and then they count as estimated, not as
