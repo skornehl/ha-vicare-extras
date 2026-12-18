@@ -285,28 +285,31 @@ def _merge_month(
     core = {day: value for day, value in full.items() if measured[day].source not in exact}
     if source is Source.RUNNING:
         return out
+    real = really_differs(month, total, len(days), step)
+    if proof and month > total:
+        # Days of 0 get what the month has more, as estimates: a list that lost
+        # days shows them as 0, and so does a recorder sensor that stood still.
+        lost = [day for day, value in full.items() if value == 0 and day not in core] if real else []
+        recorded = [day for day, value in core.items() if value == 0]
+        if month - total <= step * len(recorded):
+            recorded = []
+        if zeros := lost + recorded:
+            rest = (month - total) / len(zeros)
+            return (
+                out
+                | {day: Quantity(rest, True) for day in zeros}
+                | {day: Quantity(value, real) for day, value in core.items() if day not in zeros}
+            )
+        if real and not core:
+            return {day: replace(quantity, estimated=True) for day, quantity in out.items()}
     if not core:
-        if proof and month > total and really_differs(month, total, len(days), step):
-            # The list lost days and shows them as 0; the month has them.
-            zeros = [day for day, value in full.items() if value == 0]
-            if not zeros:
-                return {day: replace(quantity, estimated=True) for day, quantity in out.items()}
-            out |= {day: Quantity((month - total) / len(zeros), True) for day in zeros}
         return out
     if month == 0 or abs(month - total) < 1e-6:
         return {day: Quantity(value) for day, value in full.items()}
-    real = really_differs(month, total, len(days), step)
     if real and source is Source.IMPORTED:
         return out
     core_total = sum(core.values())
     target = max(month - (total - core_total), 0.0)
-    zeros = [day for day, value in core.items() if value == 0]
-    if proof and zeros and month - total > step * len(zeros):
-        # A recorded 0 may be a sensor that stood still: it gets what is missing.
-        return out | {
-            day: Quantity((month - total) / len(zeros), True) if value == 0 else Quantity(value, real)
-            for day, value in core.items()
-        }
     for day, value in core.items():
         out[day] = Quantity(value * target / core_total if core_total else target / len(core), real)
     return out

@@ -22,6 +22,7 @@ from custom_components.vicare_extras.costs import (
     OWN,
     RUNNING,
     Measured,
+    Quantity,
     daily_quantities,
 )
 from custom_components.vicare_extras.diary import Device, Diary
@@ -287,3 +288,19 @@ def test_a_month_of_zeros_needs_the_month_of_the_total() -> None:
         heating.unsure = {"2025-11"}
         diary.read(_zero_heating(TODAY, TODAY, total_month), TODAY)
         assert ("2025-11" in heating.unsure) is unsure, total_month
+
+
+def test_listed_zeros_next_to_recorded_days() -> None:
+    """26 listed days of 12, three listed zeros of a list that lost them, one recorded day of 12;
+    November closed at 360. The rest belongs on the zeros, not on the recorded day."""
+    days = {day: Measured(12.0, LIST) for day in NOVEMBER[:26]}
+    days |= {day: Measured(0.0, LIST) for day in NOVEMBER[26:29]}
+    days[NOVEMBER[29]] = Measured(12.0, OWN)
+    quantities = _quantities(days, {"2025-11": 360.0})
+    assert [(q.value, q.estimated) for day, q in quantities.items() if day in NOVEMBER[26:29]] == [(12.0, True)] * 3
+    assert quantities[NOVEMBER[29]].value == 12.0
+    assert not [day for day in NOVEMBER[:26] if quantities[day].estimated]
+    assert _total(quantities) == 360.0
+    # Gas as before: its own days count like the list, and a 0 stays.
+    gas = _quantities(days, {"2025-11": 360.0}, careful=False)
+    assert (gas[NOVEMBER[26]], gas[NOVEMBER[29]]) == (Quantity(0.0, False), Quantity(12.0, False))
