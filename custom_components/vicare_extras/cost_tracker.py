@@ -246,7 +246,9 @@ class CostTracker:
         self._unsaved = False
         self._listeners: list[Callable[[], None]] = []
         # What the costs were worked out from; None: work them out in any case
-        self._basis: tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str]] | None = None
+        self._basis: (
+            tuple[dict[str, dict[str, Any]], dict[str, date | None], set[str], dict[str, frozenset[str]]] | None
+        ) = None
         self._quantities: dict[str, dict[str, dict[date, Quantity]]] = {}
         # For check_bill, from the same quantities; None: not worked out yet
         self._billable: list[tuple[dict[date, DayUse], Range | None, str]] | None = None
@@ -604,9 +606,11 @@ class CostTracker:
         seen = {identifier: device.last_seen for identifier, device in self.diary.devices.items()}
         # Circuits without any value are not in the basis, so this says more.
         needs_total = {identifier for identifier, device in self.diary.devices.items() if device.uses_total}
-        if today == self.today and (basis, seen, needs_total) == self._basis:
+        # Which circuits must have a value, for the days and the years
+        reported = {identifier: frozenset(device.reported) for identifier, device in self.diary.devices.items()}
+        if today == self.today and (basis, seen, needs_total, reported) == self._basis:
             return
-        self.today, self._basis = today, (basis, seen, needs_total)
+        self.today, self._basis = today, (basis, seen, needs_total, reported)
         if not self._unsaved:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {}

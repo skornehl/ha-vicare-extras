@@ -569,6 +569,13 @@ class Device:
 
         return {day for day in days if known(day)}
 
+    def splits(self) -> bool:
+        """Whether it tells heating and hot water apart: it reports one of them, or has a value of one."""
+        return bool(self.reported) or any(
+            (circuit := self.circuits.get(name)) is not None and bool(circuit.days or circuit.running_day)
+            for name in (HEATING, HOT_WATER)
+        )
+
     def contradictions(self) -> tuple[set[date], set[str]]:
         """Days and months where Viessmann's total is not heating + hot water.
 

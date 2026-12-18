@@ -639,8 +639,10 @@ It is made for heat pumps. Newer ones report their electricity (for example
 Vitocal 151-A, 250-A, 252-A, 262-A), older ones do not, and then there is
 nothing to work out. Some report heating, hot water and a total that never add
 up, like the Vitocal 222-S in PyViCare's test data: all their days stay
-estimated. A gas boiler reports its auxiliary power, which is
-little: that completes the heating costs.
+estimated. A gas boiler reports the electricity of its pump and fan as a
+total only. With a tariff it gets electricity costs of its own, apart from the
+gas costs; `heating_cost` and `hot_water_cost` are empty there, as the boiler
+does not split it.
 
 **Sensors:** *Electricity cost previous day / previous month / previous year /
 this month / this year*, with `energy_kwh`, `heating_cost`, `hot_water_cost`,

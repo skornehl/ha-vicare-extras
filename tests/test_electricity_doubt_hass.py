@@ -592,3 +592,30 @@ async def test_a_list_that_comes_back_while_home_assistant_runs(heat_pump) -> No
     for day in (14, 15, 16):
         await poll(date(2025, 12, day), (8, 0), (8, 30))
     assert _right_or_estimated(setup, date(2025, 12, 4), date(2025, 12, 15)) == {}
+
+
+async def test_a_total_only_has_no_split(heat_pump) -> None:
+    """The auxiliary power of a gas boiler: only a total. Its costs are not heating or hot water."""
+    setup = heat_pump(_house(circuits=("total",)))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 25))
+    await setup.days(date(2025, 11, 26), date(2025, 11, 27))
+    for key in ("previous_day", "previous_month", "current_month", "current_year", "previous_year"):
+        state = setup.state(f"electricity_cost_{key}")
+        if "energy_kwh" in state.attributes:
+            assert (state.attributes["heating_cost"], state.attributes["hot_water_cost"]) == (None, None), key
+    assert float(setup.state("electricity_cost_previous_day").state) > 0
+
+
+async def test_a_circuit_reported_later_the_same_day_works_the_costs_out_again(heat_pump) -> None:
+    """Hot water only; later the same day the device reports a heating list without values."""
+    setup = heat_pump(_house(circuits=("dhw",)))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 25))
+    await setup.days(date(2025, 11, 26), date(2025, 11, 27), (1, 13))
+    # The same values once more, and the heating list besides
+    setup.more = [feature(f"{PREFIX}heating")]
+    await setup.poll(local(date(2025, 11, 27), 13))
+    tracker = setup.entry.runtime_data.costs["electricity"]
+    shown = {name: (p.cost, p.missing_days) for name, p in tracker.periods[IDENT].month.items()}
+    tracker._basis = None  # noqa: SLF001 - worked out from scratch
+    tracker._work_out(tracker.today)  # noqa: SLF001
+    assert shown == {name: (p.cost, p.missing_days) for name, p in tracker.periods[IDENT].month.items()}

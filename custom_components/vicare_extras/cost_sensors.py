@@ -117,9 +117,12 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                     "energy_cost": round(value.energy, 2),
                     "standing_charge": round(value.standing, 2),
                 }
+            # Electricity of a device that only reports a total, like the auxiliary
+            # power of a gas boiler, is no heating or hot water.
+            split = not kind.careful or self._tracker.diary.devices[self._identifier].splits()
             attrs |= {
-                "heating_cost": round(value.heating, 2),
-                "hot_water_cost": round(value.hot_water, 2),
+                "heating_cost": round(value.heating, 2) if split else None,
+                "hot_water_cost": round(value.hot_water, 2) if split else None,
                 "estimated_days": value.estimated_days,
                 "missing_days": value.missing_days,
             }
