@@ -143,7 +143,8 @@ async def test_a_list_of_zeros_all_along_makes_its_days_sure(heat_pump) -> None:
     assert len(june) == 30
     assert {q.value for q in june.values()} == {0.0}
     assert not [day for day, q in june.items() if q.estimated]
-    assert not setup.diary_device().circuits["heating"].unsure
+    # Only the month that was out of the list before its total was seen running stays unsure.
+    assert setup.diary_device().circuits["heating"].unsure <= {"2024-06"}
 
 
 async def test_a_stale_month_confirms_no_days(heat_pump) -> None:

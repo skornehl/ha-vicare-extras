@@ -250,3 +250,40 @@ def test_nothing_to_compare() -> None:
     device.circuit("dhw").days = {TODAY: Measured(3.0, LIST)}
     device.circuit("total").days = {TODAY: Measured(9.0, LIST)}
     assert device.contradictions() == (set(), set())
+
+
+# ------------------------------------------------- a total that vouches for zeros
+
+
+def _zero_heating(polled: date, total_day: date, total_month: float) -> ExtrasDevice:
+    """Heating lists of only 0, not seen moving; hot water; a running total list."""
+    zeros = _list("heating", polled, day=[0.0] * 8, month=[0.0] * 13, year=[0.0, 0.0])
+    hot_water = _list("dhw", polled, day=[1.0] + [3.0] * 7, month=[30.0] * 13, year=[300.0, 300.0])
+    total = _list("total", total_day, day=[1.0] + [3.0] * 7, month=[30.0, total_month] + [30.0] * 11, year=[300.0, 300.0])
+    device = _snapshot(polled, zeros, hot_water, total)
+    for period in ("day", "month", "year"):
+        device.array_status[(f"{PREFIX}heating", period)] = "unverified"
+    return device
+
+
+def test_a_total_of_another_day_vouches_for_nothing() -> None:
+    """A total list that kept yesterday's date may still be called running."""
+    diary = Diary(ELECTRICITY_COSTS)
+    diary.read(_zero_heating(TODAY, TODAY - timedelta(days=1), 30.0), TODAY)
+    assert not [m for m in _heating(diary).days.values() if m.source == LIST]
+    # The other way: of today, it does.
+    diary.read(_zero_heating(TODAY, TODAY, 30.0), TODAY)
+    assert {m.source for m in _heating(diary).days.values()} == {LIST}
+
+
+def test_a_month_of_zeros_needs_the_month_of_the_total() -> None:
+    """The days add up, the months do not: November had heating, the total says so."""
+    for total_month, unsure in ((130.0, True), (30.0, False)):
+        # The other way, a total month that agrees vouches for it.
+        diary = Diary(ELECTRICITY_COSTS)
+        diary.devices["gw_dev"] = Device("E3 Vitocal", "kWh")
+        heating = diary.devices["gw_dev"].circuit("heating")
+        heating.months["2025-11"] = 100.0
+        heating.unsure = {"2025-11"}
+        diary.read(_zero_heating(TODAY, TODAY, total_month), TODAY)
+        assert ("2025-11" in heating.unsure) is unsure, total_month

@@ -86,14 +86,21 @@ def _moved_on(values: list[tuple[int, float]], labels: list[str], stored: Mappin
     )
 
 
-def _adds_up(features: Features, prefix: str, status: Mapping[tuple[str, str], str]) -> bool:
-    """Whether a running total list says the same as heating, hot water and cooling, day by day."""
-    if status.get((prefix + TOTAL, "day")) != OK:
+def _adds_up(
+    features: Features, prefix: str, status: Mapping[tuple[str, str], str], period: str, today: date
+) -> bool:
+    """Whether a running total list says the same as heating, hot water and cooling,
+    value by value, in lists of `period` that are all of today."""
+    if status.get((prefix + TOTAL, period)) != OK:
         return False
     parts = (HEATING, HOT_WATER, COOLING)
+    found = {name: enabled(features, prefix + name) for name in (*parts, TOTAL)}
+    # A list of another day would be compared a place off.
+    if any(feature is not None and period_anchor(feature) != today for feature in found.values()):
+        return False
     lists = {
-        name: dict(Circuit._values(feature, "day")) if (feature := enabled(features, prefix + name)) else {}  # noqa: SLF001
-        for name in (*parts, TOTAL)
+        name: dict(Circuit._values(feature, period)) if feature is not None else {}  # noqa: SLF001
+        for name, feature in found.items()
     }
     return bool(lists[TOTAL]) and all(
         abs(value - sum(lists[part].get(i, 0.0) for part in parts)) <= TOLERANCE + TOLERANCE_SHARE * value
@@ -180,11 +187,12 @@ class Circuit:
         status: Mapping[tuple[str, str], str],
         today: date,
         careful: bool = False,
-        witness: bool = False,
+        witness: Mapping[str, bool] | None = None,
     ) -> bool:
         """Take the values of one poll; whether a closed value changed.
 
-        `witness`: a running total list says the same as heating and hot water.
+        `witness`: by period, whether a running total list says the same as the
+        other circuits, see _adds_up.
         """
         feature = enabled(features, prefix + name)
         summary = enabled(features, f"{prefix}summary.{name}")
@@ -196,7 +204,12 @@ class Circuit:
             # agrees has to.
             live = {
                 period: states[period] == OK
-                or (careful and witness and states[period] == UNVERIFIED and self._zeros(feature, period))
+                or (
+                    careful
+                    and (witness or {}).get(period, False)
+                    and states[period] == UNVERIFIED
+                    and self._zeros(feature, period)
+                )
                 for period in PERIODS
             }
             if live["day"]:
@@ -702,7 +715,10 @@ class Diary:
                 name for name in (HEATING, HOT_WATER) if self.kind.reports(snapshot.features, name)
             }
         prefix = self.kind.family.prefix
-        witness = self.kind.careful and _adds_up(snapshot.features, prefix, snapshot.array_status)
+        witness = {
+            period: self.kind.careful and _adds_up(snapshot.features, prefix, snapshot.array_status, period, today)
+            for period in PERIODS
+        }
         for name in (HEATING, HOT_WATER, TOTAL):
             changed |= device.circuit(name).read(
                 snapshot.features, prefix, name, snapshot.array_status, today, self.kind.careful, witness
