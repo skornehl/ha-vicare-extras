@@ -21,7 +21,7 @@ from custom_components.vicare_extras.diagnostics import async_get_config_entry_d
 from custom_components.vicare_extras.diary import Circuit
 
 from .common import feature, num
-from .gas_setup import IDENT, House, add_core_sensor, local, settle
+from .gas_setup import IDENT, House, add_core_sensor, consumption, local, settle
 from .test_electricity_costs_hass import PREFIX, HeatPump, tariff
 from .test_gas_tracker_hass import _quiet_database  # noqa: F401 - fixture
 
@@ -470,6 +470,53 @@ async def test_heating_that_ends_in_may_without_a_total(heat_pump) -> None:
     assert _right_or_estimated(setup, date(2025, 5, 1), date(2025, 5, 31)) == {}
     await setup.days(date(2026, 6, 6), date(2026, 6, 6), (13,))
     assert "2025-05" not in setup.diary_device().circuits["heating"].running_months
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_a_read_after_days_off_that_the_next_one_contradicts(heat_pump, restart) -> None:
+    """Off 1-12 Dec, the lists stopped on 3 Dec at 22:00 and run again from 13 Dec: the read of
+    12 Dec was 9 days behind. The next one shows other values: what only the first showed stays
+    an estimate. Also after a restart in between."""
+    setup = heat_pump(_house(_irregular))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 22))
+    await setup.days(date(2025, 11, 23), date(2025, 12, 1), (1, 13))
+    setup.stopped = {c: local(date(2025, 12, 3), 22) for c in ALL}
+    await setup.poll(local(date(2025, 12, 12), 13))
+    # Today from that list is no surer than its days.
+    assert setup.quantities("heating")[date(2025, 12, 12)].estimated
+    assert (await _diagnosed(setup))["circuits"]["heating"]["today_doubtful"]
+    setup.stopped = {}
+    if restart:
+        await setup.crash()
+        setup.report(local(date(2025, 12, 13), 1))
+        await setup.restart()
+    await setup.days(date(2025, 12, 13), date(2026, 1, 3), (1, 13))
+    assert _right_or_estimated(setup, date(2025, 12, 1), date(2025, 12, 31)) == {}
+    assert setup.quantities("heating")[date(2025, 12, 5)].estimated
+
+
+async def test_summer_zeros_of_a_heat_pump_that_cools(heat_pump) -> None:
+    """The total has cooling in it, from a list of its own: it still vouches for the zeros."""
+    house = House(
+        lambda day: (0.0 if day >= date(2025, 5, 1) else 12.0, float(2 + day.toordinal() % 3)),
+        circuits=ALL, extra=2.0, prefix=PREFIX,
+    )
+    setup = heat_pump(house)
+
+    def cooling(out: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+        today = dt_util.as_local(now).date()
+        hour = dt_util.as_local(now).hour
+        share = 0.1 if hour == 12 else hour / 25  # as House has it
+        days = [round(2 * share, 3)] + [2.0] * 7
+        month = [round(2.0 * (today.day - 1 + share), 3)] + [60.0] * 12
+        return [*out, consumption(f"{PREFIX}cooling", now, days, month, [300.0, 300.0], "kilowattHour")]
+
+    setup.change = cooling
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 6, 10))
+    await setup.days(date(2025, 6, 11), date(2025, 6, 25), (1, 13))
+    june = {day: q for day, q in setup.quantities("heating").items() if date(2025, 6, 10) <= day < date(2025, 6, 25)}
+    assert len(june) == 15
+    assert [day for day, q in june.items() if q.estimated] == []
 
 
 def test_a_recorded_zero_gets_what_the_month_has_more() -> None:

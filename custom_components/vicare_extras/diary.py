@@ -55,6 +55,8 @@ from .power_check import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+# Its own list on heat pumps that cool; part of the total, see power_check.
+COOLING = "cooling"
 
 DIARY_STORE_VERSION = 1
 
@@ -85,15 +87,16 @@ def _moved_on(values: list[tuple[int, float]], labels: list[str], stored: Mappin
 
 
 def _adds_up(features: Features, prefix: str, status: Mapping[tuple[str, str], str]) -> bool:
-    """Whether a running total list says the same as heating and hot water, day by day."""
+    """Whether a running total list says the same as heating, hot water and cooling, day by day."""
     if status.get((prefix + TOTAL, "day")) != OK:
         return False
+    parts = (HEATING, HOT_WATER, COOLING)
     lists = {
         name: dict(Circuit._values(feature, "day")) if (feature := enabled(features, prefix + name)) else {}  # noqa: SLF001
-        for name in (HEATING, HOT_WATER, TOTAL)
+        for name in (*parts, TOTAL)
     }
     return bool(lists[TOTAL]) and all(
-        abs(value - lists[HEATING].get(i, 0.0) - lists[HOT_WATER].get(i, 0.0)) <= TOLERANCE + TOLERANCE_SHARE * value
+        abs(value - sum(lists[part].get(i, 0.0) for part in parts)) <= TOLERANCE + TOLERANCE_SHARE * value
         for i, value in lists[TOTAL].items()
     )
 
@@ -234,13 +237,19 @@ class Circuit:
         fresh = self.unchecked == today
         changed = False
         if not fresh and self.unchecked is not None:
-            # It moved on as it should: what it showed then was right, also the
-            # days that are out of the list by now.
+            # It moved on as it should and shows what it showed then: that was
+            # right, also the days that are out of the list by now.
+            then: dict[date, Measured] = {}
             for back in range(1, len(values)):
-                day = date.fromordinal(self.unchecked.toordinal() - back)
-                known = self.days.get(day)
-                if known is not None and known.source == LIST and not known.complete and day not in self.doubted:
-                    changed |= self.set_day(day, Measured(known.value, LIST))
+                earlier = date.fromordinal(self.unchecked.toordinal() - back)
+                known = self.days.get(earlier)
+                if known is not None and known.source == LIST and not known.complete and earlier not in self.doubted:
+                    then[earlier] = known
+            shown = {date.fromisoformat(labels[index]): value for index, value in values if index > 0}
+            both = then.keys() & shown.keys()
+            if both and all(abs(then[day].value - shown[day]) <= 1e-6 for day in both):
+                for earlier, known in then.items():
+                    changed |= self.set_day(earlier, Measured(known.value, LIST))
             self.unchecked = None
         for index, value in values:
             day = date.fromisoformat(labels[index])
@@ -366,7 +375,9 @@ class Circuit:
         """All days including the running one."""
         if self.running_day is None or self.running_day[0] != today:
             return self.days
-        return {**self.days, today: Measured(self.running_day[1], RUNNING, complete=not self.doubtful)}
+        # A read after a gap is no proof of today either.
+        sure = not self.doubtful and self.unchecked != today
+        return {**self.days, today: Measured(self.running_day[1], RUNNING, complete=sure)}
 
     @property
     def own(self) -> bool:

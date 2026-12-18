@@ -679,8 +679,8 @@ every day that Viessmann's own list does not confirm:
 - days that only the recorder knows, until the closed month agrees with them
   (within 5 %, and more than 0.1 kWh a day); a recorded day of 0 gets what the
   month has more
-- for a day after Home Assistant was off for more than a day: what the list
-  shows, until it moved on once more
+- after Home Assistant was off for more than a day: what the list shows, and
+  today, until the list moved on once more and still shows the same
 - days and months where the total is not heating + hot water
 - every day of a closed month whose list was not seen running yet: right after
   setting up for a few hours, and until the next month if the list stands
@@ -691,7 +691,7 @@ A closed month counts only from a list that runs: one seen moving on into the
 next day or month. A month that stood still before it was over is not used,
 unless the list showed every day after that. A list of only 0 cannot be seen
 moving on, and a list that stopped may show 0: such a list counts only while a
-running total list says the same as heating and hot water together. So the
+running total list says the same as heating, hot water and cooling together. So the
 zeros of summer are sure from the first day of the next month on, if the
 device has a total list, and stay estimated if it has none. If a month is
 clearly above the days its list shows, the days the list shows as 0 get what

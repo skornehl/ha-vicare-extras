@@ -346,7 +346,7 @@ class CostTracker:
             circuit = device.circuits[name]
             shown |= {
                 # Only of a circuit that has a value today
-                "today_doubtful": circuit.doubtful and circuit.running_day is not None,
+                "today_doubtful": (circuit.doubtful or circuit.unchecked == self.today) and circuit.running_day is not None,
                 "doubted_days": len(circuit.doubted),
                 "unsure_months": len(circuit.unsure),
             }
