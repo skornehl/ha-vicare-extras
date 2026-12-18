@@ -955,9 +955,9 @@ use whichever you like:
 | `vicare_extras.set_holiday` | `vicare.schedule_holiday` | [#189772](https://github.com/home-assistant/core/pull/189772) | 2027.1 (merged, not in 2026.12.x) |
 | `vicare_extras.cancel_holiday` | `vicare.cancel_holiday` | [#189772](https://github.com/home-assistant/core/pull/189772) | 2027.1 (merged, not in 2026.12.x) |
 | `vicare_extras.change_holiday_end` | none | | |
-| `vicare_extras.get_schedule`, `set_schedule_day`, `copy_schedule_day` with `schedule: circulation` | `vicare.get_circulation_schedule`, `vicare.set_circulation_schedule` | [#185711](https://github.com/home-assistant/core/pull/185711) | 2026.11 |
+| `vicare_extras.get_schedule`, `set_schedule_day` with `schedule: circulation` | `vicare.get_circulation_schedule`, `vicare.set_circulation_schedule` | [#185711](https://github.com/home-assistant/core/pull/185711) | 2026.11 |
 | the same with `schedule: dhw` | `vicare.get_hot_water_schedule`, `vicare.set_hot_water_schedule` | [#197252](https://github.com/home-assistant/core/pull/197252) | 2027.1 (merged, not in 2026.12.x) |
-| `vicare_extras.reset_schedule`, `reset_schedule_day` | none | | |
+| `vicare_extras.copy_schedule_day`, `reset_schedule`, `reset_schedule_day` | none | | |
 
 The core holiday actions take a climate entity as their target, the schedule
 actions the water heater, not a device. The holiday dates are called
