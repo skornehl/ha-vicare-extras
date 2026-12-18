@@ -70,6 +70,19 @@ async def test_update_from_1_8_0(setup, hass_storage, monkeypatch) -> None:  # n
     real_add = add_extras_entry
     monkeypatch.setattr(upgrade, "add_extras_entry", lambda hass, _options, **kw: real_add(hass, options, **kw))
     setup.boiler.devices += type(setup.boiler)(len(houses)).devices[1:]
+    # A month of gas that never closed, from long ago: 1.8.0 keeps it and its days.
+    diary = f"{DOMAIN}.extras_entry.gas_diary"
+    circuit = {
+        "days": {}, "months": {}, "years": {}, "imported": {}, "rejected": {}, "running_day": None,
+        "running_months": {"2024-06": [50.0, "2024-06-20"]}, "last_running": None,
+    }
+    device = {
+        "model": "E3 Vitodens 200", "unit": "m³", "uses_total": False, "recorder_read": None,
+        "last_seen": "2024-06-20", "circuits": {"heating": circuit}, "kept": {}, "removed": {},
+    }
+    hass_storage[diary] = {
+        "version": 1, "minor_version": 1, "key": diary, "data": {"devices": {upgrade.IDENT: device}, "factors": {}},
+    }
     answers = await upgrade._history(setup)
     electricity = [sid.replace("_gas_", "_electricity_") for sid in upgrade.SIDS]
     monkeypatch.setattr(upgrade, "SIDS", (*upgrade.SIDS, *electricity))
@@ -92,5 +105,7 @@ async def test_update_from_1_8_0(setup, hass_storage, monkeypatch) -> None:  # n
         assert result[key] == value, key
     # The boiler reports electricity, but without a tariff there are no electricity costs.
     assert not [key for key in result["stored"] if "electricity" in key]
+    gas = result["stored"][diary]["data"]["devices"][upgrade.IDENT]["circuits"]["heating"]
+    assert gas["running_months"]["2024-06"] == [50.0, "2024-06-20"]
     assert not [sid for sid in result["statistic_ids"] if "electricity_cost" in sid]
     assert f"{DOMAIN}:{upgrade.IDENT}_electricity_total" in result["statistic_ids"]

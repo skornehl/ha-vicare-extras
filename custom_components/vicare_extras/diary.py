@@ -297,8 +297,9 @@ class Circuit:
             shown = {period_label("month", today, i) for i, _ in self._values(feature, "month") if i > 0}
             self.unsure = (self.unsure - shown) if live else (self.unsure | changed)
             self.unsure &= self.months.keys()
-        # Closed, or older than the list reaches: nothing closes them any more.
-        oldest = period_label("month", today, 12)
+        # Closed; with `careful` also older than the list reaches, nothing closes
+        # them any more. Gas keeps them: its days are worked out from them.
+        oldest = period_label("month", today, 12) if careful else ""
         for label in [label for label in self.running_months if label in self.months or label < oldest]:
             del self.running_months[label]
         return bool(changed)
