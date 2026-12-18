@@ -114,12 +114,17 @@ def ranges(days: Iterable[date]) -> list[tuple[date, date]]:
     return [(first, last) for first, last in out]
 
 
-def gas_tariffs(entry: ConfigEntry) -> list[ConfigSubentry]:
-    """The gas tariffs of the entry, the oldest one first."""
+def kind_tariffs(entry: ConfigEntry, kind: CostKind) -> list[ConfigSubentry]:
+    """The tariffs of one kind of energy, the oldest one first."""
     return sorted(
-        (subentry for subentry in entry.subentries.values() if subentry.subentry_type == SUBENTRY_GAS_TARIFF),
+        (subentry for subentry in entry.subentries.values() if subentry.subentry_type == kind.subentry_type),
         key=lambda subentry: str(subentry.data[CONF_VALID_FROM]),
     )
+
+
+def gas_tariffs(entry: ConfigEntry) -> list[ConfigSubentry]:
+    """The gas tariffs of the entry, the oldest one first."""
+    return kind_tariffs(entry, GAS_COSTS)
 
 
 def kind_units(coordinator: ViCareExtrasCoordinator, kind: CostKind) -> set[str]:

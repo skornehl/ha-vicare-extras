@@ -593,15 +593,17 @@ Good to know:
 ### Settings page (since v1.7)
 
 The gear of ViCare Extras (*Settings → Devices & services → ViCare Extras*)
-opens a page for administrators with everything about the gas costs in one
-place. It stores exactly what the dialogs and actions store, with the same
+opens a page for administrators with everything about the gas and electricity
+costs in one place. It stores exactly what the dialogs and actions store, with the same
 checks, and only what you changed.
 
 ![The tariffs and bills on the settings page](docs/settings-gas.png)
 
 - **Overview:** the costs of yesterday, last month, this year and last year,
   and what is missing: days inside a tariff without a gas value, a bill that no
-  longer gives a factor, no tariff at all.
+  longer gives a factor, no tariff at all. Electricity costs are shown once
+  there is an electricity tariff. Only a device without gas is asked for one:
+  the auxiliary power of a gas boiler needs none.
 - **Gas:** the tariffs with their prices (in cents where the currency has them)
   and their costs so far. A **bill** is entered once and goes into every tariff
   of its time; the page shows the factor while you type, and before saving which
@@ -609,6 +611,9 @@ checks, and only what you changed.
   it keeps it: a new tariff with the same prices begins on the first day of the
   new bill instead, so the years before do not change. The page says so before
   saving; delete that new tariff to undo it.
+- **Electricity** (since v1.9, for devices that report their electricity): the
+  [electricity tariffs](#electricity-tariffs-and-costs-since-v19), a date and a
+  price each, as in their dialog.
 - **Old months:** paste month, heating and hot water from a spreadsheet (tab,
   semicolon or spaces; decimal comma or point; 2021-08, 08/2021 or 08.2021; a
   first line with headers is understood). It is checked like

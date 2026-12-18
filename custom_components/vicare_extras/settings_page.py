@@ -2,8 +2,9 @@
 
 Only for administrators. Everything is stored as the dialogs and actions store
 it: the options of the entry, gas tariffs as subentries with a bill in every
-tariff that takes its factor from it, entered months in the gas diary. The
-rules are the same, too (tariffs.py, gas_actions.py).
+tariff that takes its factor from it, electricity tariffs as subentries with a
+date and a price, entered months in the gas diary. The rules are the same, too
+(tariffs.py, gas_actions.py).
 
 The page sends what was changed and the revision it has seen. If somebody else
 changed it in the meantime, nothing is stored and the page has to say so. All
@@ -58,10 +59,9 @@ from .const import (
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
     DOMAIN,
-    SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
 )
-from .cost_kinds import GAS_COSTS
+from .cost_kinds import ELECTRICITY_COSTS, GAS_COSTS, CostKind
 from .cost_sensors import period_label
 from .costs import (
     CONF_BILL,
@@ -96,6 +96,8 @@ from .tariffs import (
     boolean,
     finite,
     gas_units,
+    kind_tariffs,
+    kind_units,
     plan_bill,
     ranges,
     spans,
@@ -119,7 +121,7 @@ _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # browser keeps a page under its name until it loads everything again, so after
 # an update only a new name brings the new page. The file takes the version from
 # its address.
-PAGE_VERSION = "6"
+PAGE_VERSION = "7"
 PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
 PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
 PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"
@@ -149,6 +151,10 @@ TARIFF_FIELDS: Mapping[str, Callable[[Any], Any]] = {
     CONF_CONVERSION: vol.In([BY_BILL, BY_CALORIFIC]),
 }
 OPTIONAL = {CONF_STANDING_CHARGE, CONF_CALORIFIC, CONF_Z_NUMBER}
+# The kinds of tariff by the name the page sends. Electricity has one price per
+# kWh and nothing else, as in its dialog.
+KINDS: Mapping[str, CostKind] = {kind.name: kind for kind in (GAS_COSTS, ELECTRICITY_COSTS)}
+ELECTRICITY_FIELDS = (CONF_VALID_FROM, CONF_PRICE)
 BILL_FIELDS: Mapping[str, Callable[[Any], Any]] = {
     CONF_BILL_KWH: finite(),
     CONF_BILL_FROM: lambda value: cv.date(value).isoformat(),
@@ -271,8 +277,8 @@ def _shown_options(entry: ConfigEntry) -> dict[str, Any]:
     }
 
 
-def _tariffs_revision(entry: ConfigEntry) -> str:
-    return _revision([[t.subentry_id, dict(t.data)] for t in gas_tariffs(entry)])
+def _tariffs_revision(entry: ConfigEntry, kind: CostKind = GAS_COSTS) -> str:
+    return _revision([[t.subentry_id, dict(t.data)] for t in kind_tariffs(entry, kind)])
 
 
 def _months_revision(tracker: CostTracker | None, identifier: str) -> str:
@@ -317,12 +323,12 @@ def websocket_get(hass: HomeAssistant, connection: ActiveConnection, msg: dict[s
 def answer(hass: HomeAssistant, entry: ConfigEntry, *, stored: bool = False) -> dict[str, Any]:
     """What the page shows. Right after storing, the entry loads again: not ready yet."""
     coordinator = entry.runtime_data if entry.state is ConfigEntryState.LOADED else None
-    tracker = coordinator.gas if coordinator is not None else None
+    trackers = list(coordinator.costs.values()) if coordinator is not None else []
     before = hass.data.get(_BEFORE, {})
     if before.get(entry.entry_id) is not None and before[entry.entry_id] is not coordinator and coordinator is not None:
         del before[entry.entry_id]  # loaded again
     # An unreadable diary never works anything out: there is nothing to wait for.
-    worked_out = entry.entry_id not in before and (tracker is None or not tracker.readable or tracker.ready)
+    worked_out = entry.entry_id not in before and all(not tracker.readable or tracker.ready for tracker in trackers)
     return {
         # A page of another version says that it is one.
         "page_version": PAGE_VERSION,
@@ -334,6 +340,7 @@ def answer(hass: HomeAssistant, entry: ConfigEntry, *, stored: bool = False) -> 
         "options": _shown_options(entry),
         "currency": hass.config.currency,
         "gas": _gas(hass, entry, coordinator) if coordinator is not None else None,
+        "electricity": _electricity(hass, entry, coordinator) if coordinator is not None else None,
     }
 
 
@@ -367,6 +374,33 @@ def _gas(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExtrasCoord
         "tariffs": tariffs,
         "bills": _bills(tracker, subentries, known, applied, today),
         "devices": _devices(hass, entry, tracker, today) if tracker else [],
+    }
+
+
+def _electricity(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExtrasCoordinator) -> dict[str, Any] | None:
+    """Like gas, without bills and entered months. Its missing days have nothing
+    to enter: the costs of each device say which they are."""
+    kind = ELECTRICITY_COSTS
+    units, subentries, tracker = kind_units(coordinator, kind), kind_tariffs(entry, kind), coordinator.costs.get(kind.name)
+    if not units and not subentries:
+        return None
+    today = tracker.today if tracker else dt_util.now().date()
+    known = spans(subentries, today)
+    return {
+        "units": sorted(units),
+        "readable": tracker.readable if tracker else True,
+        "revision": _tariffs_revision(entry, kind),
+        "tariffs": [
+            {
+                "id": subentry.subentry_id,
+                "revision": _revision(dict(subentry.data)),
+                "data": dict(subentry.data),
+                "until": span.last.isoformat() if i + 1 < len(known) else None,
+                **_costs(tracker, span.first, span.last),
+            }
+            for i, (subentry, span) in enumerate(zip(subentries, known, strict=True))
+        ],
+        "devices": _devices(hass, entry, tracker, today, months=False) if tracker else [],
     }
 
 
@@ -437,7 +471,9 @@ def _bills(
     return sorted(bills.values(), key=lambda item: item[CONF_BILL_FROM], reverse=True)
 
 
-def _devices(hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, today: date) -> list[dict[str, Any]]:
+def _devices(
+    hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, today: date, *, months: bool = True
+) -> list[dict[str, Any]]:
     # By the entries of ViCare Extras: looking a device up by its identifier
     # changed in Home Assistant 2026.10, in a way 2026.1 does not have yet.
     ours = {
@@ -465,17 +501,17 @@ def _devices(hass: HomeAssistant, entry: ConfigEntry, tracker: CostTracker, toda
                 # Which ones, so the page can say it: today may just not be complete yet.
                 "missing": _missing_of(periods, label, today) if value.missing_days else [],
             }
-        out.append(
-            {
-                "id": registered.id if registered else None,
-                "name": (registered.name_by_user or registered.name) if registered else device.model,
-                "unit": device.unit,
-                "total": device.uses_total,
-                "revision": _months_revision(tracker, identifier),
-                "summary": summary,
-                "years": _years(tracker, identifier, today),
-            }
-        )
+        shown: dict[str, Any] = {
+            "id": registered.id if registered else None,
+            "name": (registered.name_by_user or registered.name) if registered else device.model,
+            "unit": device.unit,
+            "total": device.uses_total,
+            "summary": summary,
+        }
+        if months:
+            # What the tab of the old months needs
+            shown |= {"revision": _months_revision(tracker, identifier), "years": _years(tracker, identifier, today)}
+        out.append(shown)
     return out
 
 
@@ -602,11 +638,13 @@ def websocket_save_options(hass: HomeAssistant, connection: ActiveConnection, ms
 # ---------------------------------------------------------------- tariffs
 
 
-def _tariff(entry: ConfigEntry, key: str) -> ConfigSubentry:
+def _tariff(entry: ConfigEntry, key: str, sent: str | None = None) -> tuple[ConfigSubentry, CostKind]:
+    """A stored tariff and its kind: that one, not the kind the page sent."""
     subentry = entry.subentries.get(key)
-    if subentry is None or subentry.subentry_type != SUBENTRY_GAS_TARIFF:
+    kind = next((k for k in KINDS.values() if subentry is not None and subentry.subentry_type == k.subentry_type), None)
+    if subentry is None or kind is None or sent not in (None, kind.name):
         raise _Refused(ERR_NOT_FOUND, "There is no such tariff")
-    return subentry
+    return subentry, kind
 
 
 def _stored_bills(entry: ConfigEntry) -> dict[str, dict[str, Any]]:
@@ -620,6 +658,8 @@ def _stored_bills(entry: ConfigEntry) -> dict[str, dict[str, Any]]:
         vol.Required("type"): f"{DOMAIN}/settings/save_tariff",
         # Without one it is a new tariff.
         vol.Optional("tariff"): str,
+        # Of a new one; gas without it, as before electricity was on the page.
+        vol.Optional("kind"): vol.In(list(KINDS)),
         vol.Required("revision"): str,
         vol.Required("changes"): {str: object},
     }
@@ -631,12 +671,17 @@ def websocket_save_tariff(hass: HomeAssistant, connection: ActiveConnection, msg
     def work() -> dict[str, Any]:
         entry = _entry(hass)
         key = msg.get("tariff")
-        current = _tariff(entry, key) if key else None
-        _check(msg["revision"], _revision(dict(current.data)) if current else _tariffs_revision(entry), "tariff")
+        current, kind = _tariff(entry, key, msg.get("kind")) if key else (None, KINDS[msg.get("kind", GAS_COSTS.name)])
+        _check(msg["revision"], _revision(dict(current.data)) if current else _tariffs_revision(entry, kind), "tariff")
         coordinator = _loaded(entry)
-        data = _changed_tariff(entry, current, msg["changes"], gas_units(coordinator))
-        _store_tariff(hass, entry, current, data)
-        _LOGGER.info("Changed on the settings page, gas tariff %s: %s", key or "new", ", ".join(sorted(msg["changes"])))
+        if kind is GAS_COSTS:
+            data = _changed_tariff(entry, current, msg["changes"], gas_units(coordinator))
+        else:
+            data = _changed_electricity_tariff(entry, current, msg["changes"], coordinator)
+        _store_tariff(hass, entry, current, data, kind)
+        _LOGGER.info(
+            "Changed on the settings page, %s tariff %s: %s", kind.name, key or "new", ", ".join(sorted(msg["changes"]))
+        )
         return {"saved": True, **answer(hass, entry, stored=True)}
 
     _send(connection, msg, work)
@@ -699,6 +744,35 @@ def _changed_tariff(
     return data
 
 
+def _changed_electricity_tariff(
+    entry: ConfigEntry, current: ConfigSubentry | None, changes: Mapping[str, Any], coordinator: ViCareExtrasCoordinator
+) -> dict[str, Any]:
+    """An electricity tariff as it will be stored: a date and a price, as in its dialog."""
+    kind = ELECTRICITY_COSTS
+    if not kind_units(coordinator, kind):
+        stale = any(not device.features for device in coordinator.data.values())
+        raise _Wrong("base", "no_current_data" if stale else f"no_{kind.name}_device")
+    tariffs = kind_tariffs(entry, kind)
+    if current is not None:
+        data = dict(current.data)
+    else:
+        data = {k: v for k, v in (dict(tariffs[-1].data) if tariffs else {}).items() if k != CONF_VALID_FROM}
+    for name, value in changes.items():
+        if name not in ELECTRICITY_FIELDS:
+            raise _Wrong(name, "unknown")
+        try:
+            data[name] = TARIFF_FIELDS[name](value)
+        except (vol.Invalid, ValueError, TypeError):
+            raise _Wrong(name, "invalid") from None
+    for required in ELECTRICITY_FIELDS:
+        if required not in data:
+            raise _Wrong(required, "required")
+    valid_from = data[CONF_VALID_FROM]
+    if any(t.data[CONF_VALID_FROM] == valid_from for t in tariffs if current is None or t.subentry_id != current.subentry_id):
+        raise _Wrong(CONF_VALID_FROM, "date_exists")
+    return data
+
+
 def _best_stored(entry: ConfigEntry, current: ConfigSubentry | None, valid_from: str) -> dict[str, Any]:
     """The stored bill that fits a tariff from this day best."""
     others = [t for t in gas_tariffs(entry) if current is None or t.subentry_id != current.subentry_id]
@@ -715,13 +789,17 @@ def _best_stored(entry: ConfigEntry, current: ConfigSubentry | None, valid_from:
 
 @callback
 def _store_tariff(
-    hass: HomeAssistant, entry: ConfigEntry, current: ConfigSubentry | None, data: dict[str, Any]
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    current: ConfigSubentry | None,
+    data: dict[str, Any],
+    kind: CostKind = GAS_COSTS,
 ) -> None:
-    title, unique_id = tariff_title(data, hass.config.currency), tariff_unique_id(data)
+    title, unique_id = tariff_title(data, hass.config.currency), tariff_unique_id(data, kind.subentry_type)
     if current is None:
         changed = hass.config_entries.async_add_subentry(
             entry,
-            ConfigSubentry(data=MappingProxyType(data), subentry_type=SUBENTRY_GAS_TARIFF, title=title, unique_id=unique_id),
+            ConfigSubentry(data=MappingProxyType(data), subentry_type=kind.subentry_type, title=title, unique_id=unique_id),
         )
     else:
         changed = hass.config_entries.async_update_subentry(
@@ -743,12 +821,12 @@ def _store_tariff(
 def websocket_delete_tariff(hass: HomeAssistant, connection: ActiveConnection, msg: dict[str, Any]) -> None:
     def work() -> dict[str, Any]:
         entry = _entry(hass)
-        current = _tariff(entry, msg["tariff"])
+        current, kind = _tariff(entry, msg["tariff"])
         _check(msg["revision"], _revision(dict(current.data)), "tariff")
         _loaded(entry)
         if hass.config_entries.async_remove_subentry(entry, current.subentry_id):
             _loads_again(hass, entry)
-        _LOGGER.info("Deleted on the settings page: gas tariff %s", current.subentry_id)
+        _LOGGER.info("Deleted on the settings page: %s tariff %s", kind.name, current.subentry_id)
         return {"saved": True, **answer(hass, entry, stored=True)}
 
     _send(connection, msg, work)

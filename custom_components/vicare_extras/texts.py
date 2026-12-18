@@ -47,12 +47,13 @@ def _add_step(texts: dict[str, Any], context: str, step: dict[str, Any]) -> None
 def read_page_texts(language: str) -> dict[str, Any]:
     """The texts of the page: its own, and those of the dialogs and actions it shares.
 
-    Labels and help are by context, ``options`` and ``tariff``. Reads files and never raises.
+    Labels and help are by context, ``options``, ``tariff`` (gas) and
+    ``electricity_tariff``. Reads files and never raises.
     """
     texts: dict[str, Any] = {
         "text": {},
-        "label": {"options": {}, "tariff": {}},
-        "help": {"options": {}, "tariff": {}},
+        "label": {"options": {}, "tariff": {}, "electricity_tariff": {}},
+        "help": {"options": {}, "tariff": {}, "electricity_tariff": {}},
         "error": {},
     }
     for path in _files(language):
@@ -66,6 +67,15 @@ def read_page_texts(language: str) -> dict[str, Any]:
             texts["text"] |= {
                 key.removeprefix(PAGE): text for key, text in data["common"].items() if key.startswith(PAGE)
             }
+        except Exception as err:  # noqa: BLE001 - the page shows what there is
+            _LOGGER.error("Cannot use %s for the settings page: %r", path.name, err)
+            continue
+        # Apart: without them the texts of gas are still there.
+        try:
+            electricity = data["config_subentries"]["electricity_tariff"]
+            _add_step(texts, "electricity_tariff", electricity["step"]["user"])
+            # Why there is nothing to store: no device reports its electricity.
+            texts["error"] |= {key: text for key, text in electricity["abort"].items() if key.startswith("no_")}
         except Exception as err:  # noqa: BLE001 - the page shows what there is
             _LOGGER.error("Cannot use %s for the settings page: %r", path.name, err)
     return texts

@@ -1292,6 +1292,7 @@
   "common": {
     "page_tab_overview": "Übersicht",
     "page_tab_gas": "Gas",
+    "page_tab_electricity": "Strom",
     "page_tab_months": "Alte Monate",
     "page_tab_more": "Mehr",
     "page_menu": "Menü",
@@ -1335,6 +1336,7 @@
     "page_error_bill_needed": "Diese Tarife hätten dann keinen Weg mehr von m³ zu kWh: {tariffs}. Gib ihnen zuerst einen Brennwert.",
     "page_error_entry_not_loaded": "ViCare Extras läuft gerade nicht. Bitte erneut versuchen, sobald es läuft.",
     "page_gas_costs": "Gaskosten",
+    "page_electricity_costs": "Stromkosten",
     "page_yesterday": "Gestern",
     "page_last_month": "Letzter Monat",
     "page_this_year": "Dieses Jahr",
@@ -1347,6 +1349,7 @@
     "page_missing_days_one": "1 Tag fehlt",
     "page_missing": "Was noch fehlt",
     "page_no_tariff": "Noch kein Gastarif",
+    "page_no_electricity_tariff": "Noch kein Stromtarif",
     "page_no_tariff_text": "Mit einem Tarif siehst du die Kosten, auch für die Vergangenheit.",
     "page_gap": "{from} – {to} ohne Gaswert",
     "page_gap_days": "{n} Tage in einem Tarif. Trage diese Monate nach, dann haben sie auch Kosten.",

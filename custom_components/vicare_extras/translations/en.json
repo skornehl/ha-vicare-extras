@@ -1292,6 +1292,7 @@
   "common": {
     "page_tab_overview": "Overview",
     "page_tab_gas": "Gas",
+    "page_tab_electricity": "Electricity",
     "page_tab_months": "Old months",
     "page_tab_more": "More",
     "page_menu": "Menu",
@@ -1335,6 +1336,7 @@
     "page_error_bill_needed": "These tariffs would have no way from m³ to kWh left: {tariffs}. Give them a calorific value first.",
     "page_error_entry_not_loaded": "ViCare Extras is not running. Please try again when it is.",
     "page_gas_costs": "Gas costs",
+    "page_electricity_costs": "Electricity costs",
     "page_yesterday": "Yesterday",
     "page_last_month": "Last month",
     "page_this_year": "This year",
@@ -1347,6 +1349,7 @@
     "page_missing_days_one": "1 day missing",
     "page_missing": "What is missing",
     "page_no_tariff": "No gas tariff yet",
+    "page_no_electricity_tariff": "No electricity tariff yet",
     "page_no_tariff_text": "With a tariff you see the costs, also for the past.",
     "page_gap": "{from} – {to} without gas values",
     "page_gap_days": "{n} days inside a tariff. Enter those months, then they have costs too.",
