@@ -636,8 +636,10 @@ day until the next one begins, and changing one works the costs since its day
 out again. There is no standing charge, no bill and no entering of old months.
 
 It is made for heat pumps. Newer ones report their electricity (for example
-Vitocal 151-A, 222-S, 250-A, 252-A, 262-A), older ones do not, and then there
-is nothing to work out. A gas boiler reports its auxiliary power, which is
+Vitocal 151-A, 250-A, 252-A, 262-A), older ones do not, and then there is
+nothing to work out. Some report heating, hot water and a total that never add
+up, like the Vitocal 222-S in PyViCare's test data: all their days stay
+estimated. A gas boiler reports its auxiliary power, which is
 little: that completes the heating costs.
 
 **Sensors:** *Electricity cost previous day / previous month / previous year /
@@ -675,20 +677,29 @@ every day that Viessmann's own list does not confirm:
 
 - days filled from the month value, and days while a list stands still
 - days that only the recorder knows, until the closed month agrees with them
-  (within 5 %)
+  (within 5 %, and more than 0.1 kWh a day); a recorded day of 0 gets what the
+  month has more
+- for a day after Home Assistant was off for more than a day: what the list
+  shows, until it moved on once more
 - days and months where the total is not heating + hot water
 - every day of a closed month whose list was not seen running yet: right after
   setting up for a few hours, and until the next month if the list stands
   still
 - every day of a device that reports only today's value and no lists, for good
 
-A closed month counts only from a list that runs. One that stood still before
-the month was over is not used at all. A list counts as running once it was
-seen moving on into the next day or month, and a list that has shown 0 all
-along counts as well: a list that stopped keeps the values it had. So in
-summer a month of 0 makes its days of 0 sure, from the first day of the next
-month on. If a month is clearly above the days its list shows, the days the
-list shows as 0 get what is missing, as an estimate.
+A closed month counts only from a list that runs: one seen moving on into the
+next day or month. A month that stood still before it was over is not used,
+unless the list showed every day after that. A list of only 0 cannot be seen
+moving on, and a list that stopped may show 0: such a list counts only while a
+running total list says the same as heating and hot water together. So the
+zeros of summer are sure from the first day of the next month on, if the
+device has a total list, and stay estimated if it has none. If a month is
+clearly above the days its list shows, the days the list shows as 0 get what
+is missing, as an estimate.
+
+A day is doubtful while the summary goes on and the list stands still. If both
+stand still from the same hour on, nothing tells a stop from a day without
+use after that hour: such a day counts as sure.
 
 A day without any value is in `missing_days` and not guessed. Where a month
 value is known, it fills such days, and then they count as estimated, not as

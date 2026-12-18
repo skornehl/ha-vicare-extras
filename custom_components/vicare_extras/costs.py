@@ -300,6 +300,13 @@ def _merge_month(
         return out
     core_total = sum(core.values())
     target = max(month - (total - core_total), 0.0)
+    zeros = [day for day, value in core.items() if value == 0]
+    if proof and zeros and month - total > step * len(zeros):
+        # A recorded 0 may be a sensor that stood still: it gets what is missing.
+        return out | {
+            day: Quantity((month - total) / len(zeros), True) if value == 0 else Quantity(value, real)
+            for day, value in core.items()
+        }
     for day, value in core.items():
         out[day] = Quantity(value * target / core_total if core_total else target / len(core), real)
     return out

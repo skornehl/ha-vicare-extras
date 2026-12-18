@@ -345,7 +345,8 @@ class CostTracker:
             del shown["imported_months"]
             circuit = device.circuits[name]
             shown |= {
-                "today_doubtful": circuit.doubtful,
+                # Only of a circuit that has a value today
+                "today_doubtful": circuit.doubtful and circuit.running_day is not None,
                 "doubted_days": len(circuit.doubted),
                 "unsure_months": len(circuit.unsure),
             }

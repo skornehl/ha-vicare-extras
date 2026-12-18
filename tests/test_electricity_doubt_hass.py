@@ -9,13 +9,16 @@ which are only estimates. The numbers are invented: a heat pump that uses
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+import json
 from typing import Any, Callable
 
 import pytest
 
 from homeassistant.util import dt as dt_util
 
+from custom_components.vicare_extras.costs import CORE_SUMMARY, Measured, Quantity, merge_month
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
+from custom_components.vicare_extras.diary import Circuit
 
 from .common import feature, num
 from .gas_setup import IDENT, House, add_core_sensor, local, settle
@@ -28,6 +31,12 @@ SUMMARY_KEYS = {
     "dhw": "energy_dhw_summary_consumption_heating_currentday",
     "total": "power consumption today",
 }
+
+
+def _irregular(day: date) -> tuple[float, float]:
+    """No short period: a list some days off never looks right, a list in place always does."""
+    o = day.toordinal()
+    return round(10 + (o * 7919 % 47) / 10, 1), round(2 + (o * 104729 % 23) / 10, 1)
 
 
 def _vary(day: date) -> tuple[float, float]:
@@ -173,6 +182,8 @@ async def test_a_stale_month_confirms_no_days(heat_pump) -> None:
     # Nothing confirms the zeros of the core: none of these days is sure.
     for day in (date(2025, 11, 27) + timedelta(days=i) for i in range(4)):
         assert heating[day].estimated, day
+    # What the list showed while it ran stays sure.
+    assert not [day for day in (date(2025, 11, 3) + timedelta(days=i) for i in range(23)) if heating[day].estimated]
 
 
 async def test_a_month_of_a_list_that_was_never_seen_moving_is_no_proof(heat_pump) -> None:
@@ -258,7 +269,7 @@ async def test_cooling_keeps_the_total(heat_pump) -> None:
 
 async def test_a_list_two_days_behind_is_not_read(heat_pump) -> None:
     """Finding 4: Home Assistant is off from 4 Dec 20:00 to 6 Dec 13:00, the lists stop at 22:00."""
-    setup = heat_pump()
+    setup = heat_pump(_house(_irregular))
     await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 28))
     await setup.days(date(2025, 11, 29), date(2025, 12, 3))
     await setup.poll(local(date(2025, 12, 4), 13))
@@ -317,3 +328,175 @@ async def test_a_device_with_hot_water_only(heat_pump) -> None:
     assert attrs["missing_days"] == 0
     assert attrs["energy_kwh"] == setup.house.used(date(2025, 11, 27))[1]
     await settle(setup.hass)
+
+
+# ---------------------------------------------------- second review, both ways
+
+
+def _right_or_estimated(setup: Lists, first: date, last: date) -> dict[date, tuple[float, float]]:
+    """Days that are shown as sure, but are not what was used."""
+    quantities = setup.quantities("heating")
+    out = {}
+    day = first
+    while day <= last:
+        shown, used = quantities[day], setup.house.used(day)[0]
+        if not shown.estimated and abs(shown.value - used) > 1e-6:
+            out[day] = (shown.value, used)
+        day += timedelta(days=1)
+    return out
+
+
+async def test_a_list_read_after_days_off_is_checked_when_it_moves_on(heat_pump) -> None:
+    """Home Assistant is off from 1 Dec 13:00 to 12 Dec 13:00, the lists stop on 3 Dec at 22:00.
+    That the list moved on since says nothing; nothing stored is left to compare it with."""
+    setup = heat_pump(_house(_irregular))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 22))
+    await setup.days(date(2025, 11, 23), date(2025, 12, 1), (1, 13))
+    setup.stopped = {c: local(date(2025, 12, 3), 22) for c in ALL}
+    await setup.poll(local(date(2025, 12, 12), 13))
+    await setup.poll(local(date(2025, 12, 13), 13))
+    setup.stopped = {}
+    await setup.days(date(2025, 12, 14), date(2026, 1, 3), (1, 13))
+    assert _right_or_estimated(setup, date(2025, 12, 1), date(2025, 12, 31)) == {}
+    assert [day.day for day in (date(2025, 12, 5), date(2025, 12, 6)) if setup.quantities("heating")[day].estimated] == [5, 6]
+
+
+async def test_days_off_with_lists_that_run_on(heat_pump) -> None:
+    """The other way: the lists ran on. Once they move on, all they showed is sure, also the
+    oldest day, which is out of the list by then."""
+    setup = heat_pump(_house(_irregular))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 22))
+    await setup.days(date(2025, 11, 23), date(2025, 12, 1), (1, 13))
+    await setup.poll(local(date(2025, 12, 12), 13))
+    assert setup.quantities("heating")[date(2025, 12, 11)].estimated
+    await setup.poll(local(date(2025, 12, 13), 13))
+    quantities = setup.quantities("heating")
+    # The list of 12 Dec reached back to 5 Dec.
+    assert [day.day for day in quantities if date(2025, 12, 5) <= day <= date(2025, 12, 12) and quantities[day].estimated] == []
+    assert _right_or_estimated(setup, date(2025, 12, 5), date(2025, 12, 12)) == {}
+
+
+async def test_a_summary_that_goes_on_while_the_list_stands_still(heat_pump) -> None:
+    """The lists stop on 28 Nov at 10:00 and are still running ones that day; the summary goes
+    on. After midnight the list shows the stuck value as the day."""
+    setup = heat_pump(_house(_irregular))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 20))
+    await setup.days(date(2025, 11, 21), date(2025, 11, 27), (1, 13))
+    day = date(2025, 11, 28)
+    await setup.poll(local(day, 1))
+    stop = local(day, 10)
+    setup.stopped = {c: stop for c in ALL}
+    for hour in (11, 14, 18, 22):
+        await setup.poll(local(day, hour))
+    assert setup.diary_device().circuits["heating"].doubtful
+    setup.stopped, setup.change = {}, _stuck_in_the_list(setup, day, stop)
+    await setup.days(date(2025, 11, 29), date(2025, 12, 2), (1, 13))
+    assert setup.quantities("heating")[day].estimated
+
+
+async def test_use_only_in_the_morning_is_sure(heat_pump) -> None:
+    """The other way: nothing used after 10:00, list and summary stand still together. A stop
+    of everything at once looks just the same, and stays unseen."""
+    setup = heat_pump(_house(_irregular))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 20))
+    await setup.days(date(2025, 11, 21), date(2025, 11, 27), (1, 13))
+    day = date(2025, 11, 28)
+    await setup.poll(local(day, 1))
+    stop = local(day, 10)
+    morning = {c: next(f for f in setup.house.features(stop, setup.unit) if f["feature"] == PREFIX + c)["properties"]["day"]["value"][0] for c in ALL}
+    setup.stopped = {c: stop for c in ALL}
+    setup.summaries = {"heating": morning["heating"], "dhw": morning["dhw"]}
+    for hour in (11, 14, 18, 22):
+        await setup.poll(local(day, hour))
+    assert not setup.diary_device().circuits["heating"].doubtful
+    setup.stopped, setup.summaries, setup.change = {}, {}, _stuck_in_the_list(setup, day, stop)
+    await setup.days(date(2025, 11, 29), date(2025, 12, 2), (1, 13))
+    assert not setup.quantities("heating")[day].estimated
+    assert setup.quantities("heating")[day].value == morning["heating"]
+
+
+def _stuck_in_the_list(setup: Lists, day: date, stop: datetime) -> Callable[[list[dict[str, Any]], datetime], list[dict[str, Any]]]:
+    """The lists show for `day` what they had at `stop`."""
+    stuck = {c: next(f for f in setup.house.features(stop, setup.unit) if f["feature"] == PREFIX + c)["properties"]["day"]["value"][0] for c in ALL}
+
+    def listed(out: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
+        index = (dt_util.as_local(now).date() - day).days
+        for item in out:
+            circuit = item["feature"].removeprefix(PREFIX)
+            if circuit in stuck and "day" in item["properties"]:
+                values = list(item["properties"]["day"]["value"])
+                values[index] = stuck[circuit]
+                item["properties"] = {**item["properties"], "day": {**item["properties"]["day"], "value": values}}
+        return out
+
+    return listed
+
+
+async def test_a_list_of_zeros_without_a_witness(heat_pump) -> None:
+    """Built in June, heating and hot water lists but no total. The heating list of zeros stops
+    on 28 Sep, heating starts on 1 Oct: a 0 cannot vouch for itself."""
+    house = House(lambda day: (12.0 if day >= date(2025, 10, 1) else 0.0, 3.0), built=date(2025, 6, 1), circuits=("heating", "dhw"), prefix=PREFIX)
+    setup = heat_pump(house)
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 9, 20))
+    await setup.days(date(2025, 9, 21), date(2025, 9, 27), (1, 13))
+    setup.stopped = {"heating": local(date(2025, 9, 28), 12)}
+    await setup.days(date(2025, 9, 28), date(2025, 10, 5), (1, 13))
+    assert _right_or_estimated(setup, date(2025, 10, 1), date(2025, 10, 4)) == {}
+    # The same zeros of September, with nothing to vouch for them, are estimates.
+    assert setup.quantities("heating")[date(2025, 9, 25)].estimated
+
+
+async def test_heating_that_ends_in_may(heat_pump) -> None:
+    """Heating stops after 10 May. The total list vouches for the zeros, and May is right."""
+    setup = heat_pump(_house(lambda day: (12.0 if day <= date(2025, 5, 10) else 0.0, float(2 + day.toordinal() % 3))))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 4, 25))
+    await setup.days(date(2025, 4, 26), date(2025, 6, 5), (1, 13))
+    heating = setup.diary_device().circuits["heating"]
+    assert heating.months["2025-05"] == 120.0 and "2025-05" not in heating.running_months
+    may = {day: q for day, q in setup.quantities("heating").items() if (day.year, day.month) == (2025, 5)}
+    assert [day for day, q in may.items() if q.estimated] == []
+
+
+async def test_heating_that_ends_in_may_without_a_total(heat_pump) -> None:
+    """The other way: nothing vouches for the zeros once the heating list shows only 0. Those
+    days are estimates, and nothing is kept for good."""
+    house = _house(lambda day: (12.0 if day <= date(2025, 5, 10) else 0.0, float(2 + day.toordinal() % 3)), ("heating", "dhw"))
+    setup = heat_pump(house)
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 4, 25))
+    await setup.days(date(2025, 4, 26), date(2025, 6, 5), (1, 13))
+    may = {day: q for day, q in setup.quantities("heating").items() if (day.year, day.month) == (2025, 5)}
+    assert not [day for day, q in may.items() if q.estimated and day <= date(2025, 5, 17)]
+    assert [day for day, q in may.items() if q.estimated] == [date(2025, 5, d) for d in range(18, 32)]
+    assert _right_or_estimated(setup, date(2025, 5, 1), date(2025, 5, 31)) == {}
+    await setup.days(date(2026, 6, 6), date(2026, 6, 6), (13,))
+    assert "2025-05" not in setup.diary_device().circuits["heating"].running_months
+
+
+def test_a_recorded_zero_gets_what_the_month_has_more() -> None:
+    """The core summary said 0 on 15 Oct, a stop like issue #28; October closed right."""
+    first, last = date(2025, 10, 1), date(2025, 10, 31)
+    measured = {first + timedelta(days=i): Measured(12.0, CORE_SUMMARY) for i in range(31)}
+    measured[date(2025, 10, 15)] = Measured(0.0, CORE_SUMMARY)
+    out = merge_month(measured, first, last, 31 * 12.0, 0.1, careful=True, sure=True)
+    assert out[date(2025, 10, 15)] == Quantity(12.0, True)
+    assert out[date(2025, 10, 14)] == Quantity(12.0, False)
+    # The other way: a month with nothing more makes the 0 sure.
+    out = merge_month(measured, first, last, 30 * 12.0, 0.1, careful=True, sure=True)
+    assert out[date(2025, 10, 15)] == Quantity(0.0, False)
+    # Gas as before
+    out = merge_month(measured, first, last, 31 * 12.0, 0.1)
+    assert out[date(2025, 10, 15)] == Quantity(0.0, False)
+
+
+async def test_no_doubt_about_a_circuit_the_device_does_not_have(heat_pump) -> None:
+    setup = heat_pump(_house(circuits=("dhw",)))
+    await setup.start(tariff("2025-01-01", 0.3), today=date(2025, 11, 25))
+    await setup.days(date(2025, 11, 26), date(2025, 11, 27))
+    circuits = (await _diagnosed(setup))["circuits"]
+    assert (circuits["heating"]["today_doubtful"], circuits["dhw"]["today_doubtful"]) == (False, False)
+
+
+def test_what_is_checked_later_is_kept() -> None:
+    circuit = Circuit(listed_on=date(2025, 12, 12), unchecked=date(2025, 12, 12))
+    assert Circuit.load(json.loads(json.dumps(circuit.dump()))) == circuit
+    assert not {"listed_on", "unchecked"} & Circuit().dump().keys()
