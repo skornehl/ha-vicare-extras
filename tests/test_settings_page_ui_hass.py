@@ -179,7 +179,7 @@ async def test_the_page_in_a_browser(frontend, page) -> None:  # noqa: F811
             "type": f"{DOMAIN}/settings/save_tariff",
             "kind": "electricity",
             "revision": _revision([]),
-            "changes": {"valid_from": "2024-01-01", "price": 0.3},
+            "changes": {"valid_from": "2024-01-01", "price": 0.28},
         }
     )
     assert (await view.client.receive_json())["result"]["saved"]

@@ -686,7 +686,7 @@ async function electricity() {
   check("no electricity tariff is asked for", !page.text.includes("No electricity tariff"), page.text.slice(0, 1500));
   await page.go("electricity");
   check("no text is missing on electricity", !page.root.textContent.includes("⟨"), page.root.textContent.match(/⟨\w+⟩/g));
-  check("its tariff, in ct", page.text.includes("30.00 ct per kWh") && !page.text.includes("per year"), page.text.slice(0, 600));
+  check("its tariff, in ct", page.text.includes("28.00 ct per kWh") && !page.text.includes("per year"), page.text.slice(0, 600));
   await page.press(`electricity_tariff:${power.id}`);
   const form = `electricity_tariff:${power.id}`;
   is("a date and a price, nothing else", labels(page, form), [TEXTS.en.label.electricity_tariff.valid_from, TEXTS.en.label.electricity_tariff.price]);
@@ -697,7 +697,7 @@ async function electricity() {
   is("a stored one is sent without its kind", page.sent("save_tariff").map((m) => [m.tariff, m.kind, m.changes, m.revision]), [[power.id, undefined, { price: 0.315 }, power.revision]]);
   await page.press(`${form}`);
   await page.press("electricity_tariff:add");
-  is("a new one starts with the latest price", page.at("electricity_tariff:new:price").value, "30");
+  is("a new one starts with the latest price", page.at("electricity_tariff:new:price").value, "28");
   await page.date("electricity_tariff:new:valid_from", "2026-03-01");
   await page.press("electricity_tariff:new:save");
   is("a new one says it is electricity", page.sent("save_tariff").at(-1), { type: "vicare_extras/settings/save_tariff", revision: BOTH.electricity.revision, changes: { valid_from: "2026-03-01" }, kind: "electricity" });
