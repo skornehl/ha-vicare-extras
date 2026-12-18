@@ -187,8 +187,10 @@ class Circuit:
             if index == 0:
                 self.running_day = (today, value)
             elif value or not self._emptied(index, values, day in self.days and self.days[day].value > 0):
-                # A value that was doubtful is no surer for being listed.
+                # A value that was doubtful is no surer for being listed; another one is.
                 sure = self.doubted.get(day) != value
+                if sure:
+                    self.doubted.pop(day, None)
                 changed |= self.set_day(day, Measured(value, LIST, complete=sure))
         return changed, values[0][0] == 0
 

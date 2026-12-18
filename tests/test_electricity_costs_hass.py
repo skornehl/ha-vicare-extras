@@ -317,6 +317,16 @@ async def test_next_to_gas(setup, hass_storage) -> None:
     assert (setup.state("gas_cost_previous_day").state, setup.state("electricity_cost_previous_day").state) == ("7.0", "3.4")
     devices = (await async_get_config_entry_diagnostics(setup.hass, setup.entry))["devices"]
     assert (devices[0]["gas_costs"]["unit"], devices[0]["electricity_costs"]["unit"]) == ("m³", "kWh")
+    # Electricity has neither bills nor entered months, and says why days are doubtful: flags and counts only.
+    power_costs = devices[0]["electricity_costs"]
+    assert not {"tariffs_with_a_bill", "bills_without_a_factor", "writes_electricity_statistic"} & power_costs.keys()
+    assert {key: power_costs[key] for key in ("uses_total", "total_for_good", "contradicting_days", "contradicting_months")} == {
+        "uses_total": False, "total_for_good": False, "contradicting_days": 0, "contradicting_months": 0,
+    }
+    assert {key: power_costs["circuits"]["heating"][key] for key in ("today_doubtful", "doubted_days", "unsure_months")} == {
+        "today_doubtful": False, "doubted_days": 0, "unsure_months": 0,
+    }
+    assert "imported_months" in devices[0]["gas_costs"]["circuits"]["heating"]
     assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
     assert hass_storage[GAS_DIARY]["data"]["devices"][IDENT]["unit"] == "m³"
     assert hass_storage[DIARY]["data"]["devices"][IDENT]["unit"] == "kWh"

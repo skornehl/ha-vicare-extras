@@ -305,7 +305,20 @@ class CostTracker:
         if device is None:
             return None
         periods = self.periods.get(identifier, Periods())
-        return {
+        circuits: dict[str, dict[str, Any]] = {
+            name: {
+                "first_day": min(circuit.days, default=None),
+                "last_day": max(circuit.days, default=None),
+                "days_by_source": dict(sorted(Counter(m.source for m in circuit.days.values()).items())),
+                "incomplete_days": sum(not m.complete for m in circuit.days.values()),
+                "rejected_days": dict(sorted(Counter(circuit.rejected.values()).items())),
+                "months": len(circuit.months),
+                "years": len(circuit.years),
+                "imported_months": len(circuit.imported),
+            }
+            for name, circuit in sorted(device.circuits.items())
+        }
+        out: dict[str, Any] = {
             "tariffs": len(self.tariffs),
             "tariffs_with_a_bill": sum(tariff.bill is not None for tariff in self.tariffs),
             "bills_without_a_factor": sum(
@@ -313,19 +326,7 @@ class CostTracker:
             ),
             "unit": device.unit,
             "recorder_read": device.recorder_read,
-            "circuits": {
-                name: {
-                    "first_day": min(circuit.days, default=None),
-                    "last_day": max(circuit.days, default=None),
-                    "days_by_source": dict(sorted(Counter(m.source for m in circuit.days.values()).items())),
-                    "incomplete_days": sum(not m.complete for m in circuit.days.values()),
-                    "rejected_days": dict(sorted(Counter(circuit.rejected.values()).items())),
-                    "months": len(circuit.months),
-                    "years": len(circuit.years),
-                    "imported_months": len(circuit.imported),
-                }
-                for name, circuit in sorted(device.circuits.items())
-            },
+            "circuits": circuits,
             "months_with_estimated_days": sum(p.estimated for p in periods.month.values()),
             "months_with_missing_days": sum(p.missing_days > 0 for p in periods.month.values()),
             f"writes_{self.kind.name}_statistic": self._writes_daily,
@@ -333,6 +334,27 @@ class CostTracker:
             f"kept_{self.kind.name}_days": len(
                 set().union(*(days for part, days in device.kept.items() if part in self._daily_parts))
             ),
+        }
+        if not self.kind.careful:
+            return out
+        # Electricity: no bills and no entered months, and its daily statistic is
+        # written by the import of 1.4, not here.
+        for key in ("tariffs_with_a_bill", "bills_without_a_factor", f"writes_{self.kind.name}_statistic"):
+            del out[key]
+        for name, shown in circuits.items():
+            del shown["imported_months"]
+            circuit = device.circuits[name]
+            shown |= {
+                "today_doubtful": circuit.doubtful,
+                "doubted_days": len(circuit.doubted),
+                "unsure_months": len(circuit.unsure),
+            }
+        days, months = device.contradictions()
+        return out | {
+            "uses_total": device.uses_total,
+            "total_for_good": device.total_for_good,
+            "contradicting_days": len(days),
+            "contradicting_months": len(months),
         }
 
     # --------------------------------------------------------- listeners

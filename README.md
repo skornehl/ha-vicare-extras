@@ -630,8 +630,10 @@ switch off *Settings page*. The page stays at `/vicare-extras-settings`.
 
 What the electricity cost that the device itself used. Under *Settings →
 Devices & services → ViCare Extras* choose **Add electricity tariff**: the
-first day and the price per kWh including tax. Everything else works like the
-[gas tariffs](#gas-tariffs-and-costs-since-v16).
+first day and the price per kWh including tax. As with the
+[gas tariffs](#gas-tariffs-and-costs-since-v16), a tariff applies from its first
+day until the next one begins, and changing one works the costs since its day
+out again. There is no standing charge, no bill and no entering of old months.
 
 It is made for heat pumps. Newer ones report their electricity (for example
 Vitocal 151-A, 222-S, 250-A, 252-A, 262-A), older ones do not, and then there
@@ -655,8 +657,12 @@ them in a *Statistics graph* card, with *Change* and the period.
   electricity](#daily-electricity-in-the-long-term-statistics-opt-in), not
   both. Home Assistant shows no cost for individual devices.
 - **It has a contract of its own, and its meter is not in Home Assistant:** add
-  the kWh as another grid consumption, with *Use an entity tracking the total
-  costs* and `…_electricity_cost_total`.
+  its total kWh as another grid consumption, with *Use an entity tracking the
+  total costs* and `…_electricity_cost_total`. Take the total, not heating and
+  hot water: the cost total has cooling in it as well. The core integration's
+  *Power consumption today* is today's; [our daily
+  electricity](#daily-electricity-in-the-long-term-statistics-opt-in) has closed
+  days only, so it is a day behind.
 
 **What counts.** The total is heating + hot water. Viessmann's own total
 counts if the device cools (cooling is only in there) or does not tell heating
@@ -669,11 +675,23 @@ every day that Viessmann's own list does not confirm:
 
 - days filled from the month value, and days while a list stands still
 - days that only the recorder knows, until the closed month agrees with them
+  (within 5 %)
 - days and months where the total is not heating + hot water
+- every day of a closed month whose list was not seen running yet: right after
+  setting up for a few hours, and until the next month if the list stands
+  still
+- every day of a device that reports only today's value and no lists, for good
 
-A day without any value is in `missing_days` and not guessed. When a list moves
-on within a week, the days come back by themselves. The statistics cannot mark
-a day.
+A closed month counts only from a list that runs. One that stood still before
+the month was over is not used at all. A month of 0 makes its days of 0 sure:
+in summer the heating list never moves. If a month is clearly above the days
+its list shows, the days the list shows as 0 get what is missing, as an
+estimate.
+
+A day without any value is in `missing_days` and not guessed. Where a month
+value is known, it fills such days, and then they count as estimated, not as
+missing. When a list moves on within a week, the days come back by
+themselves. The statistics cannot mark a day.
 
 Good to know:
 
@@ -688,6 +706,9 @@ Good to know:
   in them is not documented.
 - The [daily electricity statistic](#daily-electricity-in-the-long-term-statistics-opt-in)
   stays as it is, with or without a tariff.
+- **Going back** to a version before 1.9 and deleting ViCare Extras there
+  leaves the file `.storage/vicare_extras.<entry>.electricity_diary` behind:
+  that version does not know it. Delete it by hand.
 
 ## Actions
 
