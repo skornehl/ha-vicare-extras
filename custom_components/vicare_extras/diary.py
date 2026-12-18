@@ -28,7 +28,19 @@ from homeassistant.helpers.storage import Store
 from .const import DOMAIN
 from .coordinator import ExtrasDevice, fetch_date
 from .cost_kinds import CostKind, Features, enabled
-from .costs import HEATING, HOT_WATER, LIST, OWN, RUNNING, SOURCES, TOTAL, Measured, Quantity, month_label
+from .costs import (
+    HEATING,
+    HOT_WATER,
+    LIST,
+    OWN,
+    RUNNING,
+    SOURCES,
+    TOTAL,
+    Measured,
+    Quantity,
+    month_days,
+    month_label,
+)
 from .descriptions import prop
 from .power_check import (
     IMPLAUSIBLE,
@@ -71,6 +83,24 @@ def _moved_on(values: list[tuple[int, float]], labels: list[str], stored: Mappin
     )
 
 
+def _behind(values: list[tuple[int, float]], labels: list[str], stored: Mapping[str, float]) -> bool:
+    """Whether a list is a day or more behind its timestamp, see CostKind.careful.
+
+    A list that stopped keeps moving its timestamp on. After Home Assistant was
+    off for two midnights, the shift by one that _moved_on looks for is not
+    there either. Where the known days disagree with the list as it is, but all
+    agree with it moved back by some days, it stood still.
+    """
+
+    def wrong(shift: int) -> tuple[int, int]:
+        known = [(stored[labels[i + shift]], value) for i, value in values if i > 0 and labels[i + shift] in stored]
+        return sum(abs(old - value) > 1e-6 for old, value in known), len(known)
+
+    if not wrong(0)[0]:
+        return False
+    return any(count >= 2 and not bad for bad, count in map(wrong, range(1, len(labels) - max(i for i, _ in values))))
+
+
 @dataclass
 class Circuit:
     """Heating, hot water or the total of one device."""
@@ -90,6 +120,12 @@ class Circuit:
     last_running: float | None = None
     # The value of today may be too low, see CostKind.careful.
     doubtful: bool = False
+    # Past days whose value was doubtful: the list is no proof if it shows the
+    # same, it may have taken it over. Only for CostKind.careful.
+    doubted: dict[date, float] = field(default_factory=dict)
+    # Months read from a list not seen moving on into the running month: the
+    # value may belong to another month. Only for CostKind.careful.
+    unsure: set[str] = field(default_factory=set)
 
     def set_day(self, day: date, value: Measured) -> bool:
         """Take a value if it is better than the stored one; whether anything changed."""
@@ -106,6 +142,11 @@ class Circuit:
             return False
         day, value = self.running_day
         self.running_day, self.last_running = None, value
+        if self.doubtful:
+            self.doubted[day] = value
+        # The lists go back 7 days.
+        for old in [old for old in self.doubted if (today - old).days > 8]:
+            del self.doubted[old]
         return self.set_day(day, Measured(value, RUNNING, complete=False))
 
     def read(
@@ -123,9 +164,9 @@ class Circuit:
         if feature is not None and period_anchor(feature) == today:
             states = {period: status.get((prefix + name, period)) for period in PERIODS}
             if states["day"] == OK:
-                changed, listed = self._read_days(feature, today)
+                changed, listed = self._read_days(feature, today, careful)
             if states["month"] is not None and states["month"] not in UNTRUSTED:
-                changed |= self._read_months(feature, today, careful)
+                changed |= self._read_months(feature, today, careful, states["month"] == OK)
             if states["year"] is not None and states["year"] not in UNTRUSTED:
                 changed |= bool(self._read_closed(feature, "year", today, self.years))
         if not listed:
@@ -133,12 +174,12 @@ class Circuit:
         self.doubtful = careful and (not listed or status.get((prefix + name, "day[0]")) == IMPLAUSIBLE)
         return changed
 
-    def _read_days(self, feature: dict[str, Any], today: date) -> tuple[bool, bool]:
+    def _read_days(self, feature: dict[str, Any], today: date, careful: bool = False) -> tuple[bool, bool]:
         """Whether a closed day changed, and whether the list can be used."""
         values = self._values(feature, "day")
         labels = [period_label("day", today, i) for i in range(len(values) + 8)]
         listed = {d.isoformat(): m.value for d, m in self.days.items() if m.source == LIST}
-        if not values or not _moved_on(values, labels, listed):
+        if not values or not _moved_on(values, labels, listed) or (careful and _behind(values, labels, listed)):
             return False, False
         changed = False
         for index, value in values:
@@ -146,40 +187,73 @@ class Circuit:
             if index == 0:
                 self.running_day = (today, value)
             elif value or not self._emptied(index, values, day in self.days and self.days[day].value > 0):
-                changed |= self.set_day(day, Measured(value, LIST))
+                # A value that was doubtful is no surer for being listed.
+                sure = self.doubted.get(day) != value
+                changed |= self.set_day(day, Measured(value, LIST, complete=sure))
         return changed, values[0][0] == 0
 
-    def _read_months(self, feature: dict[str, Any], today: date, careful: bool) -> bool:
-        changed = self._read_closed(feature, "month", today, self.months)
+    def _read_months(self, feature: dict[str, Any], today: date, careful: bool, moving: bool = True) -> bool:
+        """Closed and running months.
+
+        With `careful` a month is only proof of its days if its list is live: seen
+        moving on into this month (`moving`), or its running month seen changing.
+        A list that stopped shows its months a place too late. And a month that
+        stood still before it was over is not taken at all.
+        """
+        stale = (
+            {
+                label: value
+                for label, (value, seen) in self.running_months.items()
+                if value > 0 and seen < month_days(label)[1]
+            }
+            if careful
+            else {}
+        )
+        changed = self._read_closed(feature, "month", today, self.months, stale)
         if changed is None:
             return False
         running = [value for index, value in self._values(feature, "month") if index == 0]
+        live = moving
         if running:
             label, seen = period_label("month", today, 0), today
-            if careful and (before := self.running_months.get(label)) and before[0] == running[0]:
+            before = self.running_months.get(label)
+            if careful and before and before[0] == running[0]:
                 # It may have stopped: it says nothing about the days since it last changed.
                 seen = before[1]
+            live |= before is not None and before[0] != running[0]
             self.running_months[label] = (running[0], seen)
+        if careful:
+            shown = {period_label("month", today, i) for i, _ in self._values(feature, "month") if i > 0}
+            self.unsure = (self.unsure - shown) if live else (self.unsure | changed)
+            self.unsure &= self.months.keys()
         for label in self.running_months.keys() & self.months.keys():
             del self.running_months[label]
-        return changed
+        return bool(changed)
 
     def _read_closed(
-        self, feature: dict[str, Any], period: str, today: date, stored: dict[str, float]
-    ) -> bool | None:
-        """Whether a closed value changed; None if the list cannot be used."""
+        self,
+        feature: dict[str, Any],
+        period: str,
+        today: date,
+        stored: dict[str, float],
+        stale: Mapping[str, float] | None = None,
+    ) -> set[str] | None:
+        """The closed values that changed; None if the list cannot be used.
+
+        A value in `stale` is not taken: the period stood still before it ended.
+        """
         values = self._values(feature, period)
         labels = [period_label(period, today, i) for i in range(max((i for i, _ in values), default=0) + 2)]
         if not values or not _moved_on(values, labels, stored):
             return None
-        changed = False
+        changed = set()
         for index, value in values:
             label = labels[index]
-            if index == 0 or stored.get(label) == value:
+            if index == 0 or stored.get(label) == value or (stale or {}).get(label) == value:
                 continue
             if value or not self._emptied(index, values, stored.get(label, 0) > 0):
                 stored[label] = value
-                changed = True
+                changed.add(label)
         return changed
 
     @staticmethod
@@ -245,6 +319,8 @@ class Circuit:
             },
             "last_running": self.last_running,
             **({"doubtful": True} if self.doubtful else {}),
+            **({"doubted": {d.isoformat(): v for d, v in sorted(self.doubted.items())}} if self.doubted else {}),
+            **({"unsure": sorted(self.unsure)} if self.unsure else {}),
         }
 
     @classmethod
@@ -267,6 +343,8 @@ class Circuit:
             },
             last_running=None if last_running is None else float(last_running),
             doubtful=bool(data.get("doubtful", False)),
+            doubted={date.fromisoformat(d): float(v) for d, v in data.get("doubted", {}).items()},
+            unsure={str(label) for label in data.get("unsure", [])},
         )
 
 
@@ -279,6 +357,8 @@ class Device:
     circuits: dict[str, Circuit] = field(default_factory=dict)
     # Whether `total` counts instead of heating + hot water.
     uses_total: bool = False
+    # Whether it counts for good, see CostKind.total_for_good.
+    total_for_good: bool = False
     # Last day the recorder was read for this device; None: not yet.
     recorder_read: date | None = None
     # Last day the device reported any value.
@@ -430,6 +510,7 @@ class Device:
             "model": self.model,
             "unit": self.unit,
             "uses_total": self.uses_total,
+            **({"total_for_good": True} if self.total_for_good else {}),
             "recorder_read": self.recorder_read.isoformat() if self.recorder_read else None,
             "last_seen": self.last_seen.isoformat() if self.last_seen else None,
             "circuits": {name: circuit.dump() for name, circuit in self.circuits.items()},
@@ -450,6 +531,7 @@ class Device:
             unit=str(data["unit"]),
             circuits={str(name): Circuit.load(c) for name, c in data["circuits"].items()},
             uses_total=bool(data["uses_total"]),
+            total_for_good=bool(data.get("total_for_good", False)),
             recorder_read=date.fromisoformat(read) if read else None,
             last_seen=date.fromisoformat(seen) if seen else None,
             kept={
@@ -513,7 +595,9 @@ class Diary:
                 )
             return False  # m³ and kWh have no common sum
         device.other_unit = False
-        uses_total = self.kind.needs_total(snapshot.features, device.uses_total)
+        if not device.total_for_good and self.kind.total_for_good(snapshot.features):
+            device.total_for_good = changed = True
+        uses_total = device.total_for_good or self.kind.needs_total(snapshot.features)
         if (device.model, device.uses_total, device.last_seen) != (snapshot.model, uses_total, today):
             device.model, device.uses_total, device.last_seen = snapshot.model, uses_total, today
             changed = True

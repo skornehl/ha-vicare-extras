@@ -571,6 +571,7 @@ class CostTracker:
                     dict(circuit.years),
                     dict(circuit.running_months),
                     dict(circuit.imported),
+                    frozenset(circuit.unsure),
                 )
                 for name in CIRCUIT_NAMES
                 if (circuit := device.circuits.get(name))
@@ -589,8 +590,8 @@ class CostTracker:
         for identifier, device in self.diary.devices.items():
             months, step = device.closed_months(), self.kind.steps[device.unit]
             self._quantities[identifier] = {
-                name: daily_quantities(days, months[name], step, today, running, imported, self.kind.careful)
-                for name, (days, _, _, running, imported) in basis[identifier].items()
+                name: daily_quantities(days, months[name], step, today, running, imported, self.kind.careful, unsure)
+                for name, (days, _, _, running, imported, unsure) in basis[identifier].items()
             }
             if self.kind.careful:
                 device.mark_contradictions(self._quantities[identifier])
@@ -815,9 +816,10 @@ class CostTracker:
     ) -> None:
         circuit = device.circuit(name)
         if source == OWN:
-            before = None
+            # Read from the first row on: its sum starts at 0.
+            before = 0.0
             for start, (state, total) in sorted(rows.items()):
-                if self.kind.careful and before is not None:
+                if self.kind.careful:
                     # 1.4.0 could store wrong days, and the README says to repair them with
                     # "Adjust sum". That changes the sum only, not the value of the day.
                     state = max(total - before, 0.0)

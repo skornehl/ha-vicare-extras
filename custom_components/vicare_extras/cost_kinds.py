@@ -40,9 +40,11 @@ class CostKind:
     steps: Mapping[str, float]
     # "Today" sensors of the core integration by circuit, as (source, key), the best one first
     core_sensors: Mapping[str, tuple[tuple[str, str], ...]]
-    # Whether heating + hot water is not all of it, so `total` counts. Gets
-    # the features and what was true so far.
-    needs_total: Callable[[Features, bool], bool]
+    # Whether heating + hot water is not all of it, so `total` counts
+    needs_total: Callable[[Features], bool]
+    # Whether it counts for good once seen: a heat pump that cooled has cost
+    # in the total that its lists keep only for a while.
+    total_for_good: Callable[[Features], bool]
     # What the cost statistic of the total has in its name
     total_label: str
     # Whether its tariffs have a standing charge
@@ -74,7 +76,7 @@ class CostKind:
         return None
 
 
-def _gas_needs_total(features: Features, _before: bool) -> bool:
+def _gas_needs_total(features: Features) -> bool:
     """A fuel cell burns some too."""
     return has_enabled(dict(features), FUEL_CELL_PREFIX) or not GAS_COSTS.reports(features, HEATING)
 
@@ -97,24 +99,31 @@ GAS_COSTS = CostKind(
         TOTAL: ((CORE_LIST, "gas_consumption_total_today"),),
     },
     needs_total=_gas_needs_total,
+    total_for_good=lambda features: False,
     total_label="total incl. standing charge",
     standing_charge=True,
     careful=False,
 )
 
 
-def _electricity_needs_total(features: Features, before: bool) -> bool:
-    """Cooling is only in the total, and stays there after the summer.
-
-    Some devices do not tell heating and hot water apart at all.
-    """
+def _electricity_cools(features: Features) -> bool:
+    """Whether the device cooled: that is only in the total, and stays there after the summer."""
     cooling = enabled(features, f"{ELECTRICITY.prefix}cooling") or {}
     listed = [prop(cooling, period) for period in PERIODS]
-    return (
-        before
-        or cools(dict(features))
-        or any(any(isinstance(v, (int, float)) and v > 0 for v in values) for values in listed if isinstance(values, list))
-        or not all(ELECTRICITY_COSTS.reports(features, circuit) for circuit in (HEATING, HOT_WATER))
+    return cools(dict(features)) or any(
+        any(isinstance(v, (int, float)) and v > 0 for v in values) for values in listed if isinstance(values, list)
+    )
+
+
+def _electricity_needs_total(features: Features) -> bool:
+    """With cooling, and on devices that report a total but do not tell heating and hot water apart.
+
+    Not for a poll in which a list is missing for once, and not on a device
+    without a total, such as one for hot water only.
+    """
+    return _electricity_cools(features) or (
+        ELECTRICITY_COSTS.reports(features, TOTAL)
+        and not all(ELECTRICITY_COSTS.reports(features, circuit) for circuit in (HEATING, HOT_WATER))
     )
 
 
@@ -130,6 +139,7 @@ ELECTRICITY_COSTS = CostKind(
         TOTAL: ((CORE_LIST, "power consumption today"),),
     },
     needs_total=_electricity_needs_total,
+    total_for_good=_electricity_cools,
     total_label="total",
     standing_charge=False,
     careful=True,

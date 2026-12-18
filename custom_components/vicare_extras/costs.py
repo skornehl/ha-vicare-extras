@@ -19,7 +19,12 @@ Viessmann stops its electricity lists for days now and then (issue #28), and
 what was recorded then is wrong. With `careful` such days only count as sure
 when Viessmann's own day list has them or its closed month agrees; until then
 they are estimated. So is everything the running month fills, and a closed
-month clearly below the days Viessmann listed itself is no value.
+month clearly below the days Viessmann listed itself is no value. A closed
+month is only proof if its list was seen moving on, otherwise all its days
+are estimated. Proof is also a month of 0, for days nothing else confirms (a
+heating list in summer never moves), and a month clearly above the days
+listed for it: then days the list shows as 0 had what is missing, as an
+estimate.
 
 Viessmann's value of a month counts first. A month the user entered
 (gas_actions.py) counts where Viessmann has none; it never wins against days
@@ -31,7 +36,7 @@ from __future__ import annotations
 
 from calendar import isleap, monthrange
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from enum import Enum
 from typing import Any
@@ -230,11 +235,29 @@ def merge_month(
     step: float,
     source: Source = Source.VIESSMANN,
     careful: bool = False,
+    sure: bool = True,
 ) -> dict[date, Quantity]:
     """Quantity of each day from `first` to `last`, see the module doc.
 
-    `last` is the last day of the month, or today in the running month.
+    `last` is the last day of the month, or today in the running month. With
+    `careful`, a Viessmann month that is not `sure` makes all its days estimates.
     """
+    out = _merge_month(measured, first, last, month, step, source, careful, sure)
+    if careful and month is not None and source is Source.VIESSMANN and not sure:
+        return {day: replace(quantity, estimated=True) for day, quantity in out.items()}
+    return out
+
+
+def _merge_month(
+    measured: Mapping[date, Measured],
+    first: date,
+    last: date,
+    month: float | None,
+    step: float,
+    source: Source,
+    careful: bool,
+    sure: bool,
+) -> dict[date, Quantity]:
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     full = {day: measured[day].value for day in days if day in measured and measured[day].complete}
     # A 0 the user entered is a value, but takes nothing away from what was measured.
@@ -254,11 +277,21 @@ def merge_month(
         }
     out = {day: Quantity(value, unsure(day)) for day, value in full.items()}
     total = sum(full.values())
+    proof = careful and sure and source is Source.VIESSMANN
     if open_days := [day for day in days if day not in full]:
-        return out | _spread(open_days, measured, month - total, careful)
+        # A month that is proof and leaves nothing over makes days of 0 sure.
+        return out | _spread(open_days, measured, month - total, careful and not proof)
     exact = {LIST} if careful else _VIESSMANN
     core = {day: value for day, value in full.items() if measured[day].source not in exact}
-    if source is Source.RUNNING or not core:
+    if source is Source.RUNNING:
+        return out
+    if not core:
+        if proof and month > total and really_differs(month, total, len(days), step):
+            # The list lost days and shows them as 0; the month has them.
+            zeros = [day for day, value in full.items() if value == 0]
+            if not zeros:
+                return {day: replace(quantity, estimated=True) for day, quantity in out.items()}
+            out |= {day: Quantity((month - total) / len(zeros), True) for day in zeros}
         return out
     if month == 0 or abs(month - total) < 1e-6:
         return {day: Quantity(value) for day, value in full.items()}
@@ -290,8 +323,11 @@ def daily_quantities(
     running_months: Mapping[str, tuple[float, date]] | None = None,
     imported: Mapping[str, float] | None = None,
     careful: bool = False,
+    unsure: Collection[str] = (),
 ) -> dict[date, Quantity]:
     """Quantity of every known day up to today, one circuit.
+
+    `unsure`: closed months that are no proof of their days, see merge_month.
 
     `measured` includes today's so far, if known. `running_months` has the
     last value Viessmann had for a month while it was running, and the day it
@@ -314,7 +350,7 @@ def daily_quantities(
             # Without a value for today it is not missing, the day just started.
             last = today if today in days else today - timedelta(days=1)
         if label in months and not (label in imported and was_reset(months[label], days.values())):
-            out |= merge_month(days, first, last, months[label], step, careful=careful)
+            out |= merge_month(days, first, last, months[label], step, careful=careful, sure=label not in unsure)
             continue
         if label in imported:
             out |= merge_month(days, first, last, imported[label], step, Source.IMPORTED)

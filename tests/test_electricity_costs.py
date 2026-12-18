@@ -184,7 +184,8 @@ SPLIT = (_list("heating", TODAY, day=[1.0]), _list("dhw", TODAY, day=[1.0]), _li
     [
         (SPLIT, False),
         (SPLIT[2:], True),  # older gas boilers: nothing but the total
-        (SPLIT[1:], True),  # a hot water heat pump
+        (SPLIT[1:], True),  # hot water and a total: the total counts
+        (SPLIT[1:2], False),  # hot water only, no total: nothing more to count
         ((*SPLIT, _list("cooling", TODAY, day=[0.0, 0.0])), False),
         ((*SPLIT, _list("cooling", TODAY, day=[0.0, 0.0], month=[0.1, 0.0])), True),
         ((*SPLIT, feature(f"{PREFIX}summary.cooling", {"currentYear": num(0)})), False),
@@ -194,9 +195,9 @@ SPLIT = (_list("heating", TODAY, day=[1.0]), _list("dhw", TODAY, day=[1.0]), _li
 )
 def test_total_counts_with_cooling_or_without_a_split(features, expected: bool) -> None:
     by_name = {f["feature"]: f for f in features}
-    assert ELECTRICITY_COSTS.needs_total(by_name, False) is expected
-    # Cooling is gone from Viessmann's values after two years, its cost is not.
-    assert ELECTRICITY_COSTS.needs_total(by_name, True) is True
+    assert ELECTRICITY_COSTS.needs_total(by_name) is expected
+    # Cooling is gone from Viessmann's values after two years, its cost is not: it counts for good.
+    assert ELECTRICITY_COSTS.total_for_good(by_name) is (expected and "cooling" in json.dumps(features))
 
 
 def test_unit_is_always_kwh() -> None:

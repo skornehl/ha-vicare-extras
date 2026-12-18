@@ -255,6 +255,23 @@ async def test_statistic_of_1_4(setup, writes) -> None:  # noqa: F811
     assert {sid for _, sid, _ in writes} == set(COSTS)
 
 
+async def test_adjusted_sum_of_the_first_day_of_1_4(setup) -> None:
+    """Finding 8: "Adjust sum" on the very first row of the 1.4 statistic counts as well."""
+    hass = setup.hass
+    await setup.start(options={CONF_IMPORT_ELECTRICITY: True})
+    for days in range(1, 3):
+        await setup.poll(local(TODAY + timedelta(days=days), 12 + days))
+    first = min(await changes(hass, USED[0]))
+    start = dt_util.as_utc(local(date.fromisoformat(first), 0))
+    get_instance(hass).async_adjust_statistics(USED[0], start, -4.0, "kWh")
+    await settle(hass)
+    hass.config_entries.async_add_subentry(setup.entry, _subentry(TARIFFS[0]))
+    await settle(hass)
+    days = _circuit(setup, "heating").days
+    day = date.fromisoformat(first)
+    assert days[day].value == setup.house.used(day)[0] - 4.0
+
+
 def _subentry(new: dict[str, Any]) -> ConfigSubentry:
     return ConfigSubentry(**{**new, "data": MappingProxyType(new["data"])})
 
