@@ -183,7 +183,7 @@ CORE_TAKEOVER.update(
 # Per heating circuit: Extras key and features with "{circuit}" -> (core
 # platform, core description key). The core creates one entity per circuit.
 CORE_TAKEOVER_CIRCUITS: dict[str, tuple[str, str, tuple[str, ...]]] = {
-    # home-assistant/core#192754 (open)
+    # home-assistant/core#192754 (merged, HA 2027.1)
     "circuit_{circuit}_target_supply_temperature": (
         "sensor",
         "target_supply_temperature",

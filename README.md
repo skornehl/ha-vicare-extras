@@ -88,7 +88,7 @@ Enabled by default (tested on a Vitodens 200 / E3):
 |---|---|
 | Heat produced, heating and DHW (today / month / year) - on gas boilers **an estimate**: Viessmann derives it as gas m³ × 10 kWh/m³, it is not measured (heat pumps report their own value) | `heating.heat.production.summary.*` |
 | Hydraulic separator temperature | `heating.sensors.temperature.hydraulicSeparator` (the core entity stays empty on gas boilers) |
-| Target supply temperature per heating circuit | `heating.circuits.{x}.temperature` (core only reads it device-wide, so it never shows up) |
+| Target supply temperature per heating circuit | `heating.circuits.{x}.temperature` (the core reads it per circuit from Home Assistant 2027.1 on) |
 | Internal boiler pump (running) and its set output in % | `heating.boiler.pumps.internal`, `heating.boiler.pumps.internal.target` |
 | Malfunction, external locks (the heating lock is deprecated, see below) | `device.lock.*`, `heating.external.lock` |
 | Status / service / info messages (count + entries) | `device.messages.*.raw` |
@@ -908,7 +908,7 @@ the value for, everything stays as before.
 | Boiler target temperature (`boiler_target_temperature`) | Boiler target temperature | [#194940](https://github.com/home-assistant/core/pull/194940) | 2027.1 (merged, not in 2026.12.x) |
 | Malfunction (`malfunction`) | Malfunction lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
 | External lock device (`device_external_lock`) | External lock | [#194930](https://github.com/home-assistant/core/pull/194930) | not merged yet |
-| Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | not merged yet |
+| Target supply temperature circuit N (`circuit_N_target_supply_temperature`) | Target supply temperature, per heating circuit | [#192754](https://github.com/home-assistant/core/pull/192754) | 2027.1 (merged, not in 2026.12.x) |
 | Burner stops by reason, total (`burner_stops_<reason>_allstops`) | One burner stop sensor per reason, such as Normal burner stops | [#195089](https://github.com/home-assistant/core/pull/195089) | 2027.1 (merged, not in 2026.12.x) |
 | generic `heating.power.consumption.current` | Power consumption | [#195299](https://github.com/home-assistant/core/pull/195299) | 2027.1 (merged, not in 2026.12.x) |
 | generic `photovoltaic.string.N.power` and `photovoltaic.string.N.voltage` | PV string N power, PV string N voltage | [#196136](https://github.com/home-assistant/core/pull/196136) | 2027.1 (merged, not in 2026.12.x) |
@@ -947,7 +947,7 @@ Some values stay in Extras next to a core entity, because the core shows less:
 - **Extended heating:** the core gets the switch. The Extras binary sensor that
   shows whether the program runs stays.
 
-Two actions exist in the core as well. Those of Extras stay and work as before;
+Some actions exist in the core as well. Those of Extras stay and work as before;
 use whichever you like:
 
 | Extras action | Core action | Core pull request | In Home Assistant |
@@ -955,9 +955,14 @@ use whichever you like:
 | `vicare_extras.set_holiday` | `vicare.schedule_holiday` | [#189772](https://github.com/home-assistant/core/pull/189772) | 2027.1 (merged, not in 2026.12.x) |
 | `vicare_extras.cancel_holiday` | `vicare.cancel_holiday` | [#189772](https://github.com/home-assistant/core/pull/189772) | 2027.1 (merged, not in 2026.12.x) |
 | `vicare_extras.change_holiday_end` | none | | |
+| `vicare_extras.get_schedule`, `set_schedule_day`, `copy_schedule_day` with `schedule: circulation` | `vicare.get_circulation_schedule`, `vicare.set_circulation_schedule` | [#185711](https://github.com/home-assistant/core/pull/185711) | 2026.11 |
+| the same with `schedule: dhw` | `vicare.get_hot_water_schedule`, `vicare.set_hot_water_schedule` | [#197252](https://github.com/home-assistant/core/pull/197252) | 2027.1 (merged, not in 2026.12.x) |
+| `vicare_extras.reset_schedule`, `reset_schedule_day` | none | | |
 
-The core actions take a climate entity as their target, not a device, and call
-the dates `start_date` and `end_date`.
+The core holiday actions take a climate entity as their target, the schedule
+actions the water heater, not a device. The holiday dates are called
+`start_date` and `end_date`. The core sets a whole week; days you leave out keep
+their slots.
 
 ### Keeping the entity IDs
 
