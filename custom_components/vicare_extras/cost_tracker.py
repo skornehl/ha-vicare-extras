@@ -93,7 +93,7 @@ from .costs import (
 )
 from .diary import Device, Diary, diary_store
 from .electricity_file import ElectricityFile
-from .meter_book import MeterBook
+from .meter_book import MeterBook, price_mark
 from .price_book import PriceBook
 from .statistics_import import (
     CIRCUITS,
@@ -714,9 +714,8 @@ class CostTracker:
             by_window = (
                 costs is not None
                 and rod_costs is not None
-                and tariff is not None
-                and tariff.price_entity is not None
-                and counted.priced_by == tariff.price_entity
+                and price_mark(tariff) is not None
+                and counted.priced_by == price_mark(tariff)
             )
             rods[day] = Metered(
                 rod_kwh,

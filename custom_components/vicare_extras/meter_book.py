@@ -63,7 +63,8 @@ class DeviceDay:
 
     meter: MeterDay
     rod: MeterDay | None = None
-    # The price sensor its windows were priced with; None: a fixed price, or none
+    # The price sensor and replacement price its windows were priced with, see
+    # price_mark; None: a fixed price, or none
     priced_by: str | None = None
 
     @property
@@ -92,6 +93,16 @@ class _Read:
     # Closed days the recorder had no row for: not asked for again
     empty: set[date] = field(default_factory=set)
     until: datetime | None = None
+
+
+def price_mark(tariff: Tariff | None) -> str | None:
+    """What the costs per five minutes of a day depend on: the sensor of its tariff and the replacement price.
+
+    None for a fixed price: such a day costs its quantity × the price.
+    """
+    if tariff is None or tariff.price_entity is None:
+        return None
+    return f"{tariff.price_entity}@{tariff.price:g}"
 
 
 def charging(device: ExtrasDevice | None) -> bool | None:
@@ -216,7 +227,7 @@ class MeterBook:
             for day in open_days:
                 counted = main.get(day)
                 new = (
-                    DeviceDay(counted, self._rod_day(meter, rod, day), self._sensor_on(day))
+                    DeviceDay(counted, self._rod_day(meter, rod, day), self._mark_on(day))
                     if counted is not None
                     else None
                 )
@@ -247,10 +258,13 @@ class MeterBook:
         tariff = tariff_on(self._tariffs, day)
         return tariff.price_entity if tariff is not None else None
 
+    def _mark_on(self, day: date) -> str | None:
+        return price_mark(tariff_on(self._tariffs, day))
+
     def _other_price(self, read: _Read, day: date) -> bool:
-        """Whether the tariff of a day takes its price from another sensor than the day was priced with."""
-        known, sensor = read.days.get(day), self._sensor_on(day)
-        return known is not None and sensor is not None and known.priced_by != sensor
+        """Whether the tariff of a day has another sensor or replacement price than the day was priced with."""
+        known, mark = read.days.get(day), self._mark_on(day)
+        return known is not None and mark is not None and known.priced_by != mark
 
     async def _async_price(
         self, first: date, now: datetime

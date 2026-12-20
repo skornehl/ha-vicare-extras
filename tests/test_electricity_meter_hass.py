@@ -303,7 +303,7 @@ async def test_each_five_minutes_at_their_price(setup, hass_storage) -> None:  #
     assert (yesterday["energy_kwh"], yesterday["price_source"], yesterday["energy_source"]) == (57.6, "sensor", "meter")
     assert await hass.config_entries.async_unload(setup.entry.entry_id)
     await settle(hass)
-    assert hass_storage[STORE]["data"]["meters"][IDENT]["days"][YESTERDAY.isoformat()]["priced_by"] == "sensor.test_price"
+    assert hass_storage[STORE]["data"]["meters"][IDENT]["days"][YESTERDAY.isoformat()]["priced_by"] == "sensor.test_price@0.25"
 
     # A fixed price again: the quantities of the meter at that price.
     await setup.restart()
@@ -324,7 +324,14 @@ async def test_each_five_minutes_at_their_price(setup, hass_storage) -> None:  #
     assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(57.6 * 0.5, abs=1e-3)
     shown = (await _diagnostics(setup))["meter"]
     assert shown["estimated_days"]["no_price"] == 2
-    assert _meter(setup).days(IDENT)[YESTERDAY].priced_by == "sensor.other"
+    assert _meter(setup).days(IDENT)[YESTERDAY].priced_by == "sensor.other@0.5"
+    # Another replacement price: the hours without a price are priced again.
+    hass.config_entries.async_update_subentry(
+        setup.entry, subentry, data={"valid_from": "2025-11-16", "price": 0.3, "price_entity": "sensor.other"}
+    )
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 20))
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(57.6 * 0.3, abs=1e-3)
 
 
 async def test_exact_day_with_a_price_from_a_sensor(setup) -> None:  # noqa: F811
