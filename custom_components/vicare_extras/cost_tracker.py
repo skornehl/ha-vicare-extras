@@ -90,6 +90,7 @@ from .costs import (
     year_length,
 )
 from .diary import Device, Diary, diary_store
+from .electricity_file import ElectricityFile
 from .price_book import PriceBook
 from .statistics_import import (
     CIRCUITS,
@@ -215,6 +216,7 @@ class CostTracker:
         diary: Diary | None,
         readable: bool = True,
         preview: bool = False,
+        file: ElectricityFile | None = None,
         prices: PriceBook | None = None,
     ) -> None:
         self.hass = hass
@@ -229,6 +231,8 @@ class CostTracker:
         self._preview = preview
         # Averages of the days for tariffs with a price from a sensor; None without such a tariff
         self.prices = prices
+        # Where they are stored
+        self._file = file
         self._price_revision = 0
         # After a reload another tracker has the diary: this one must not save.
         self._stopped = False
@@ -285,8 +289,8 @@ class CostTracker:
         does not read the file of before.
         """
         self._stopped = True
-        if self.prices is not None:
-            await self.prices.async_stop()
+        if self._file is not None:
+            await self._file.async_stop()
         if self.diary.devices:
             await self._store.async_save(self.diary.dump())
 

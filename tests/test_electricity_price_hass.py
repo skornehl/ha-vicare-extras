@@ -9,13 +9,16 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 
 from custom_components.vicare_extras.const import SUBENTRY_ELECTRICITY_TARIFF
+from custom_components.vicare_extras.electricity_file import ElectricityFile
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 from custom_components.vicare_extras.price_book import day_start
 
@@ -99,8 +102,8 @@ async def test_costs_at_the_average_price_of_each_day(setup, hass_storage) -> No
     assert await hass.config_entries.async_unload(setup.entry.entry_id)
     await settle(hass)
     stored = hass_storage[STORE]["data"]["prices"][SENSOR]
-    # Ten days back from the start: what the recorder keeps.
-    assert stored["from"] == "2025-11-29"
+    # The days the costs ask for before the first price: read once, then left alone.
+    assert stored["empty"] == ["2025-11-30", *(f"2025-12-{day:02d}" for day in range(1, 8))]
     assert stored["days"][BEFORE.isoformat()] == [0.2, 1.0]
     assert stored["days"][YESTERDAY.isoformat()] == [0.3, 1.0]
     assert list(stored["days"]) == [day.isoformat() for day in (BEFORE, YESTERDAY, TODAY)]
@@ -116,10 +119,10 @@ async def test_stored_prices_outlast_the_recorder(setup, hass_storage) -> None: 
             "something_newer": {"kept": True},
             "prices": {
                 SENSOR: {
-                    "from": "2025-11-16", "read": local(BEFORE, 0, 20).isoformat(),
+                    "read": local(BEFORE, 0, 20).isoformat(), "empty": ["2025-12-06"],
                     "days": {long_ago.isoformat(): [0.5, 1.0], (BEFORE - timedelta(days=1)).isoformat(): [0.1, 0.5]},
                 },
-                "sensor.gone": {"from": "2025-11-16", "read": local(BEFORE, 0, 20).isoformat(), "days": {"2025-11-17": [9.0, 1.0]}},
+                "sensor.gone": {"read": local(BEFORE, 0, 20).isoformat(), "empty": [], "days": {"2025-11-17": [9.0, 1.0]}},
             },
         },
     }
@@ -134,8 +137,53 @@ async def test_stored_prices_outlast_the_recorder(setup, hass_storage) -> None: 
     data = hass_storage[STORE]["data"]
     assert data["something_newer"] == {"kept": True}
     assert data["prices"]["sensor.gone"]["days"] == {"2025-11-17": [9.0, 1.0]}
-    assert data["prices"][SENSOR]["from"] == "2025-11-16"
     assert data["prices"][SENSOR]["days"][long_ago.isoformat()] == [0.5, 1.0]
+
+
+async def test_day_that_only_now_belongs_to_the_sensor(setup, hass_storage) -> None:  # noqa: F811
+    """A tariff moved to an earlier start: the days in between were never read, although later ones were."""
+    await _prices(setup)
+    hass_storage[STORE] = {
+        "version": 1, "minor_version": 1, "key": STORE,
+        "data": {"prices": {SENSOR: {"read": local(TODAY, 0, 20).isoformat(), "empty": ["2025-12-01"], "days": {YESTERDAY.isoformat(): [0.3, 1.0]}}}},
+    }
+    await setup.start(*TARIFFS)
+    heating = await changes(setup.hass, HEATING)
+    assert heating[BEFORE.isoformat()] == pytest.approx(14 * 0.2)
+    assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
+    stored = hass_storage[STORE]["data"]["prices"][SENSOR]
+    assert BEFORE.isoformat() in stored["days"]
+    assert "2025-12-01" in stored["empty"] and "2025-12-02" in stored["empty"]
+
+
+async def test_sensor_that_does_not_exist(setup, caplog) -> None:  # noqa: F811
+    """Renamed or removed: the replacement price counts, and the log says why, once."""
+    await setup.start(tariff("2025-01-01", 0.2), dynamic("2025-11-16", 0.25, "sensor.renamed_away"))
+    assert (await changes(setup.hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(14 * 0.25)
+    await setup.poll(local(TODAY, 12))
+    await setup.poll(local(TODAY, 18))
+    assert caplog.text.count("The price sensor sensor.renamed_away of an electricity tariff does not exist") == 1
+
+
+async def test_file_is_saved_once_and_not_after_the_stop(hass, hass_storage) -> None:
+    """Every change asking for a later save would move the save away for good."""
+    file = ElectricityFile(hass, "an_entry")
+    await file.async_load()
+    file.keep("prices", lambda: {"kept": 1})
+    with patch.object(Store, "async_delay_save", autospec=True) as delayed:
+        file.changed()
+        file.changed()
+        assert delayed.call_count == 1
+        assert delayed.call_args.args[1]() == {"prices": {"kept": 1}}
+        file.changed()
+        assert delayed.call_count == 2
+        await file.async_stop()
+        assert hass_storage["vicare_extras.an_entry.electricity_meter"]["data"] == {"prices": {"kept": 1}}
+        file.keep("prices", lambda: {"kept": 2})
+        file.changed()
+        await file.async_stop()
+        assert delayed.call_count == 2
+    assert hass_storage["vicare_extras.an_entry.electricity_meter"]["data"] == {"prices": {"kept": 1}}
 
 
 async def test_sensor_without_a_value(setup) -> None:  # noqa: F811
@@ -196,7 +244,7 @@ async def test_file_that_cannot_be_read(setup, hass_storage, caplog) -> None:  #
     await _prices(setup)
     hass_storage[STORE] = {"version": 2, "minor_version": 1, "key": STORE, "data": {"prices": "new"}}
     await setup.start(*TARIFFS)
-    assert "The stored electricity prices cannot be read" in caplog.text
+    assert "The stored electricity prices and meter values cannot be read" in caplog.text
     assert (await changes(setup.hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(14 * 0.25)
     assert _attributes(setup, "previous_day")["price_source"] == "fixed"
     devices = (await async_get_config_entry_diagnostics(setup.hass, setup.entry))["devices"]

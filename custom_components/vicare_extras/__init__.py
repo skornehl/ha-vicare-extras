@@ -48,7 +48,7 @@ from .cost_kinds import COST_KINDS, CostKind
 from .cost_sensors import cost_keys
 from .costs import Tariff, read_tariff
 from .diary import async_load_diary, diary_store
-from .price_book import PriceBook, meter_store
+from .electricity_file import ElectricityFile, meter_store
 from .entity import device_specs
 from .hygiene import hygiene_keys
 from .power_check import ELECTRICITY, GAS, Family
@@ -188,11 +188,17 @@ async def _async_start_costs(
     # Imported here: it needs the recorder.
     from .cost_tracker import CostTracker
 
-    prices = None
+    file = prices = None
     if readable and any(tariff.price_entity is not None for tariff in entered):
-        prices = PriceBook(hass, entry.entry_id, entered)
-        await prices.async_load()
-    tracker = coordinator.costs[kind.name] = CostTracker(hass, entry, kind, entered, diary, readable, prices=prices)
+        # Imported here: it needs the recorder.
+        from .price_book import PriceBook
+
+        file = ElectricityFile(hass, entry.entry_id)
+        await file.async_load()
+        prices = PriceBook(hass, file, entered)
+    tracker = coordinator.costs[kind.name] = CostTracker(
+        hass, entry, kind, entered, diary, readable, file=file, prices=prices
+    )
     if not readable:
         # The sensors stay, without a value. Nothing is written or saved.
         return

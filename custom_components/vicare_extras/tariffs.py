@@ -165,10 +165,12 @@ def check_price_entity(hass: HomeAssistant, entity_id: str) -> str | None:
         unit = registered.unit_of_measurement
     if unit_factor(unit, hass.config.currency) is None:
         return "price_unit"
+    if "recorder" not in hass.config.components:
+        return "price_not_recorded"
     # Imported here: it needs the recorder.
     from homeassistant.components.recorder import is_entity_recorded
 
-    if "recorder" not in hass.config.components or not is_entity_recorded(hass, entity_id):
+    if not is_entity_recorded(hass, entity_id):
         return "price_not_recorded"
     return None
 

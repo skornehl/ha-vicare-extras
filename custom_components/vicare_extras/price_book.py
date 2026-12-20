@@ -1,9 +1,8 @@
 """Keeps the average price of each day for tariffs that take their price from a sensor.
 
 The recorder keeps the states of a sensor for some days only (10 by default).
-The averages are therefore stored, in a file of their own next to the diary:
-`.storage/vicare_extras.<entry>.electricity_meter`. It only exists once a
-tariff names a sensor; without one nothing here runs.
+The averages are therefore stored (electricity_file.py). Without a tariff that
+names a sensor nothing here runs.
 
 The days of today and of yesterday (until shortly after midnight) are read
 again at most every five minutes, older ones once: what the recorder still
@@ -21,29 +20,22 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.history import state_changes_during_period
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers.storage import Store
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
 from .costs import Tariff
+from .electricity_file import UNREADABLE, ElectricityFile
 from .prices import DayPrice, PriceLine, PricePoint, unit_factor
 
 _LOGGER = logging.getLogger(__name__)
 
-STORE_VERSION = 1
 # Between two looks at the recorder
 READ_EVERY = timedelta(minutes=5)
 # The recorder commits the last states of a day a little after midnight.
 SETTLED_AFTER = timedelta(minutes=15)
-SAVE_DELAY = 900
 BEFORE_MIDNIGHT = timedelta(seconds=1)
 # Never further back, however long the recorder keeps its states.
 READ_BACK = timedelta(days=31)
-
-
-def meter_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
-    return Store(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.electricity_meter")
 
 
 def price_points(states: list[State], currency: str) -> list[PricePoint]:
@@ -69,73 +61,54 @@ def day_start(day: date) -> datetime:
 class PriceBook:
     """The stored averages by sensor and day."""
 
-    def __init__(self, hass: HomeAssistant, entry_id: str, tariffs: list[Tariff]) -> None:
+    def __init__(self, hass: HomeAssistant, file: ElectricityFile, tariffs: list[Tariff]) -> None:
         self.hass = hass
         self._tariffs = tariffs
-        self._store = meter_store(hass, entry_id)
+        self._file = file
         # Sensor -> day -> average
         self.days: dict[str, dict[date, DayPrice]] = {}
-        # Sensor -> first day and time up to which the recorder was read
-        self._read: dict[str, tuple[date, datetime]] = {}
-        # What else the file holds, kept as it is
-        self._other: dict[str, Any] = {}
-        # False if the file cannot be read: nothing is saved then.
-        self.readable = True
+        # Sensor -> time up to which the recorder was read
+        self._read: dict[str, datetime] = {}
+        # Sensor -> closed days the recorder had no price for: not asked for again
+        self._empty: dict[str, set[date]] = {}
+        # Sensors already reported as gone
+        self._warned: set[str] = set()
         # Counts the changes, so the costs know when to be worked out again.
         self.revision = 0
         self._checked: datetime | None = None
-        self._unsaved = False
-        self._stopped = False
+        try:
+            prices = file.data.get("prices", {}) if file.readable else {}
+            self.days = {
+                sensor: {date.fromisoformat(day): DayPrice(float(mean), float(share)) for day, (mean, share) in book["days"].items()}
+                for sensor, book in prices.items()
+            }
+            self._read = {sensor: datetime.fromisoformat(book["read"]) for sensor, book in prices.items()}
+            self._empty = {
+                sensor: {date.fromisoformat(day) for day in book["empty"]} for sensor, book in prices.items()
+            }
+        except UNREADABLE:
+            file.unreadable()
+            self.days, self._read, self._empty = {}, {}, {}
+        file.keep("prices", self.dump)
+
+    @property
+    def readable(self) -> bool:
+        return self._file.readable
 
     @property
     def sensors(self) -> set[str]:
         return {tariff.price_entity for tariff in self._tariffs if tariff.price_entity is not None}
 
-    async def async_load(self) -> None:
-        try:
-            data = await self._store.async_load()
-            if data is None:
-                return
-            prices = data.get("prices", {})
-            self.days = {
-                sensor: {date.fromisoformat(day): DayPrice(float(mean), float(share)) for day, (mean, share) in book["days"].items()}
-                for sensor, book in prices.items()
-            }
-            self._read = {
-                sensor: (date.fromisoformat(book["from"]), datetime.fromisoformat(book["read"]))
-                for sensor, book in prices.items()
-            }
-            self._other = {key: value for key, value in data.items() if key != "prices"}
-        except (HomeAssistantError, NotImplementedError, KeyError, TypeError, ValueError, AttributeError):
-            _LOGGER.exception(
-                "The stored electricity prices cannot be read. The file is left as it is, "
-                "and the replacement prices of the tariffs count"
-            )
-            self.days, self._read, self.readable = {}, {}, False
-
     def dump(self) -> dict[str, Any]:
         return {
-            **self._other,
-            "prices": {
-                sensor: {
-                    "from": self._read[sensor][0].isoformat(),
-                    "read": self._read[sensor][1].isoformat(),
-                    "days": {day.isoformat(): [round(p.mean, 6), round(p.share, 4)] for day, p in sorted(days.items())},
-                }
-                for sensor, days in sorted(self.days.items())
-                if sensor in self._read
-            },
+            sensor: {
+                "read": self._read[sensor].isoformat(),
+                "empty": sorted(day.isoformat() for day in self._empty.get(sensor, ())),
+                "days": {day.isoformat(): [round(p.mean, 6), round(p.share, 4)] for day, p in sorted(days.items())},
+            }
+            for sensor, days in sorted(self.days.items())
+            if sensor in self._read
         }
-
-    def _dump_saved(self) -> dict[str, Any]:
-        self._unsaved = False
-        return self.dump()
-
-    async def async_stop(self) -> None:
-        """Save what is new, which also cancels the delayed save; after it nothing is saved any more."""
-        self._stopped = True
-        if self._unsaved and self.readable:
-            await self._store.async_save(self._dump_saved())
 
     def _needed(self, sensor: str, today: date) -> list[date]:
         """The days a tariff with this sensor applies to, as far back as the recorder may reach."""
@@ -155,7 +128,7 @@ class PriceBook:
     async def async_update(self, now: datetime) -> None:
         """Read what is new from the recorder, at most every READ_EVERY."""
         now = dt_util.as_utc(now)
-        if not self.readable or self._stopped:
+        if not self.readable:
             return
         if self._checked is not None and timedelta() <= now - self._checked < READ_EVERY:
             return
@@ -164,16 +137,23 @@ class PriceBook:
         oldest = today - min(timedelta(days=get_instance(self.hass).keep_days), READ_BACK)
         for sensor in sorted(self.sensors):
             known = self.days.setdefault(sensor, {})
-            span = self._read.get(sensor)
-            # Final: read when the day was over and settled. Also a day without any price.
+            read = self._read.get(sensor)
+            # Days the recorder cannot reach any more are not remembered as empty.
+            empty = self._empty[sensor] = {day for day in self._empty.get(sensor, ()) if day >= oldest}
+            # Final: read when the day was over and settled, with a price or without.
             open_days = [
                 day
                 for day in self._needed(sensor, today)
                 if day >= oldest
-                and (span is None or day < span[0] or day_start(day + timedelta(days=1)) + SETTLED_AFTER > span[1])
+                and (
+                    read is None
+                    or day_start(day + timedelta(days=1)) + SETTLED_AFTER > read
+                    or (day not in known and day not in empty)
+                )
             ]
             if not open_days:
                 continue
+            self._warn_if_gone(sensor)
             first = min(open_days)
             # From a moment before midnight: the recorder leaves out a state
             # written exactly at the start it is asked for.
@@ -186,16 +166,27 @@ class PriceBook:
                 price = line.mean(day_start(day), min(day_start(day + timedelta(days=1)), now))
                 if price is None:
                     changed |= known.pop(day, None) is not None
-                elif known.get(day) != price:
+                    empty.add(day)
+                    continue
+                empty.discard(day)
+                if known.get(day) != price:
                     known[day] = price
                     changed = True
-            self._read[sensor] = (min(first, span[0]) if span else first, now)
-            self._unsaved = True
-            if changed:
-                self.revision += 1
-                # Not only when Home Assistant stops: after a power cut the recorder
-                # may have forgotten the days since the last start.
-                self._store.async_delay_save(self._dump_saved, SAVE_DELAY)
+            self._read[sensor] = now
+            self._file.changed(save_soon=changed)
+            self.revision += changed
+
+    def _warn_if_gone(self, sensor: str) -> None:
+        """A renamed sensor is a new one for the tariff: say so once, the costs fall back silently."""
+        if self.hass.states.get(sensor) is not None or er.async_get(self.hass).async_get(sensor) is not None:
+            self._warned.discard(sensor)
+        elif sensor not in self._warned:
+            self._warned.add(sensor)
+            _LOGGER.warning(
+                "The price sensor %s of an electricity tariff does not exist. Was it renamed? Until "
+                "the tariff names an existing sensor, its replacement price counts",
+                sensor,
+            )
 
     def summary(self) -> dict[str, Any]:
         """For the diagnostics: counts only, never a price or the name of a sensor."""
