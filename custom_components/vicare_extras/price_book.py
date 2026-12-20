@@ -53,6 +53,16 @@ def price_points(states: list[State], currency: str) -> list[PricePoint]:
     return points
 
 
+async def async_price_line(hass: HomeAssistant, sensor: str, start: datetime, end: datetime) -> PriceLine:
+    """The price of a sensor from `start` to `end`, from the states the recorder keeps."""
+    # From a moment before: the recorder leaves out a state written exactly
+    # at the start it is asked for.
+    states = await get_instance(hass).async_add_executor_job(
+        state_changes_during_period, hass, start - BEFORE_MIDNIGHT, end, sensor
+    )
+    return PriceLine(price_points(states.get(sensor, []), hass.config.currency))
+
+
 def day_start(day: date) -> datetime:
     """Local midnight in UTC; a day has 23 or 25 hours when the clocks change."""
     return dt_util.as_utc(dt_util.start_of_local_day(day))
@@ -155,12 +165,7 @@ class PriceBook:
                 continue
             self._warn_if_gone(sensor)
             first = min(open_days)
-            # From a moment before midnight: the recorder leaves out a state
-            # written exactly at the start it is asked for.
-            states = await get_instance(self.hass).async_add_executor_job(
-                state_changes_during_period, self.hass, day_start(first) - BEFORE_MIDNIGHT, now, sensor
-            )
-            line = PriceLine(price_points(states.get(sensor, []), self.hass.config.currency))
+            line = await async_price_line(self.hass, sensor, day_start(first), now)
             changed = False
             for day in open_days:
                 price = line.mean(day_start(day), min(day_start(day + timedelta(days=1)), now))

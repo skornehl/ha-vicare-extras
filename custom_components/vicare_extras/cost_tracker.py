@@ -74,6 +74,7 @@ from .costs import (
     BillCheck,
     DayUse,
     Measured,
+    Metered,
     Periods,
     Quantity,
     Range,
@@ -86,6 +87,7 @@ from .costs import (
     fill_years,
     month_label,
     summarize,
+    tariff_on,
     used_range,
     year_length,
 )
@@ -239,8 +241,8 @@ class CostTracker:
         # What the meters of the devices counted; None without a meter
         self.meters = meters
         self._meter_revision = 0
-        # Device -> metered day -> kWh of a heating rod with a meter of its own
-        self._metered: dict[str, dict[date, float]] = {}
+        # Device -> metered day -> the heating rod and the costs per five minutes
+        self._metered: dict[str, dict[date, Metered]] = {}
         self._entry_id = entry.entry_id
         # After a reload another tracker has the diary: this one must not save.
         self._stopped = False
@@ -675,11 +677,12 @@ class CostTracker:
 
     def _take_meter(
         self, identifier: str, device: Device, quantities: dict[str, dict[date, Quantity]]
-    ) -> dict[date, float]:
+    ) -> dict[date, Metered]:
         """Put what the meter of a device counted in the place of Viessmann's values.
 
-        Returns the metered days with the kWh of a heating rod that has a meter
-        of its own; they are in heating and hot water. What the meter could not
+        Returns the metered days. The kWh of a heating rod that has a meter of
+        its own are in heating and hot water. A day priced with the sensor of
+        its tariff has its costs per five minutes. What the meter could not
         tell apart is split like Viessmann's values of that day, all heating
         without them. From the first day of the meter on, a day it has nothing
         of keeps Viessmann's values as an estimate.
@@ -690,7 +693,7 @@ class CostTracker:
         days = self.meters.days(identifier)
         heating, hot_water = quantities.setdefault(HEATING, {}), quantities.setdefault(HOT_WATER, {})
         total = quantities.setdefault(TOTAL, {}) if device.uses_total else quantities.get(TOTAL, {})
-        rods: dict[date, float] = {}
+        rods: dict[date, Metered] = {}
         for name in CIRCUIT_NAMES:
             circuit = quantities.get(name, {})
             for day, quantity in circuit.items():
@@ -701,10 +704,26 @@ class CostTracker:
             both = sum(quantity.value for quantity in known if quantity is not None)
             share = known[0].value / both if known[0] is not None and known[1] is not None and both > 0 else None
             for_heating, for_hot_water = counted.meter.split(share)
-            rods[day] = 0.0
+            costs = counted.meter.split_cost(share)
+            rod_kwh = 0.0
+            rod_costs: tuple[float, float] | None = (0.0, 0.0)
             if counted.rod is not None:
-                rod = counted.rod.split(share)
-                for_heating, for_hot_water, rods[day] = for_heating + rod[0], for_hot_water + rod[1], sum(rod)
+                rod, rod_costs = counted.rod.split(share), counted.rod.split_cost(share)
+                for_heating, for_hot_water, rod_kwh = for_heating + rod[0], for_hot_water + rod[1], sum(rod)
+            tariff = tariff_on(self.tariffs, day)
+            by_window = (
+                costs is not None
+                and rod_costs is not None
+                and tariff is not None
+                and tariff.price_entity is not None
+                and counted.priced_by == tariff.price_entity
+            )
+            rods[day] = Metered(
+                rod_kwh,
+                (costs[0] + rod_costs[0], costs[1] + rod_costs[1], sum(rod_costs))
+                if by_window and costs is not None and rod_costs is not None
+                else None,
+            )
             estimated = bool(counted.reasons)
             heating[day] = Quantity(for_heating, estimated)
             hot_water[day] = Quantity(for_hot_water, estimated)

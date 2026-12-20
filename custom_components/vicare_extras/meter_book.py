@@ -17,7 +17,7 @@ Whether a window was heating or hot water comes from the log of
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 import logging
@@ -33,6 +33,7 @@ from .descriptions import prop
 from .electricity_file import UNREADABLE, ElectricityFile
 from .meter import (
     GAP,
+    NO_PRICE,
     NOT_OVER,
     WINDOW,
     ChargingLog,
@@ -44,7 +45,8 @@ from .meter import (
     meter_days,
     power_windows,
 )
-from .price_book import READ_BACK, READ_EVERY, SETTLED_AFTER, day_start
+from .costs import Tariff, tariff_on
+from .price_book import READ_BACK, READ_EVERY, SETTLED_AFTER, async_price_line, day_start
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,17 +63,25 @@ class DeviceDay:
 
     meter: MeterDay
     rod: MeterDay | None = None
+    # The price sensor its windows were priced with; None: a fixed price, or none
+    priced_by: str | None = None
 
     @property
     def reasons(self) -> set[str]:
         return self.meter.reasons | (self.rod.reasons if self.rod is not None else set())
 
     def dump(self) -> dict[str, Any]:
-        return {"meter": self.meter.dump(), **({"rod": self.rod.dump()} if self.rod is not None else {})}
+        return {
+            "meter": self.meter.dump(),
+            **({"rod": self.rod.dump()} if self.rod is not None else {}),
+            **({"priced_by": self.priced_by} if self.priced_by is not None else {}),
+        }
 
     @classmethod
     def load(cls, data: Mapping[str, Any]) -> DeviceDay:
-        return cls(MeterDay.load(data["meter"]), MeterDay.load(data["rod"]) if "rod" in data else None)
+        return cls(
+            MeterDay.load(data["meter"]), MeterDay.load(data["rod"]) if "rod" in data else None, data.get("priced_by")
+        )
 
 
 @dataclass(slots=True)
@@ -94,8 +104,11 @@ def charging(device: ExtrasDevice | None) -> bool | None:
 class MeterBook:
     """The stored days by device, and the log of hot water charging."""
 
-    def __init__(self, hass: HomeAssistant, file: ElectricityFile, meters: list[MeterConfig]) -> None:
+    def __init__(
+        self, hass: HomeAssistant, file: ElectricityFile, meters: list[MeterConfig], tariffs: list[Tariff]
+    ) -> None:
         self.hass = hass
+        self._tariffs = tariffs
         self._file = file
         self.meters = {meter.device: meter for meter in meters}
         self._read: dict[str, _Read] = {}
@@ -183,17 +196,30 @@ class MeterBook:
         for identifier, meter in sorted(self.meters.items()):
             read = self._read.setdefault(identifier, _Read())
             read.empty = {day for day in read.empty if day >= oldest}
-            open_days = [day for day in self._days(meter, today) if day >= oldest and self._open(read, day)]
+            open_days = [
+                day
+                for day in self._days(meter, today)
+                if day >= oldest and (self._open(read, day) or self._other_price(read, day))
+            ]
             if not open_days:
                 continue
             first = min(open_days)
             log = self.logs.get(identifier) or ChargingLog()
-            main = await self._async_days(meter.meter, first, now, log, silent)
-            rod = await self._async_days(meter.rod_meter, first, now, log, silent) if meter.rod_meter else {}
+            price, replaced = await self._async_price(first, now)
+            main = await self._async_days(meter.meter, first, now, log, silent, price)
+            rod = await self._async_days(meter.rod_meter, first, now, log, silent, price) if meter.rod_meter else {}
+            for day in replaced:
+                # Asked for the main meter first: a day only the rod has is not looked at.
+                if day in main:
+                    main[day].reasons.add(NO_PRICE)
             changed = False
             for day in open_days:
                 counted = main.get(day)
-                new = DeviceDay(counted, self._rod_day(meter, rod, day)) if counted is not None else None
+                new = (
+                    DeviceDay(counted, self._rod_day(meter, rod, day), self._sensor_on(day))
+                    if counted is not None
+                    else None
+                )
                 if new is None:
                     changed |= read.days.pop(day, None) is not None
                     if any(later > day for later in main):
@@ -217,6 +243,50 @@ class MeterBook:
             day += timedelta(days=1)
         return days
 
+    def _sensor_on(self, day: date) -> str | None:
+        tariff = tariff_on(self._tariffs, day)
+        return tariff.price_entity if tariff is not None else None
+
+    def _other_price(self, read: _Read, day: date) -> bool:
+        """Whether the tariff of a day takes its price from another sensor than the day was priced with."""
+        known, sensor = read.days.get(day), self._sensor_on(day)
+        return known is not None and sensor is not None and known.priced_by != sensor
+
+    async def _async_price(
+        self, first: date, now: datetime
+    ) -> tuple[Callable[[datetime], float | None], set[date]]:
+        """The price per kWh at a time from `first` on, and the days the replacement price was used on.
+
+        Of the tariff of that day: its fixed price, or what its sensor showed.
+        Where the sensor has no value, the replacement price of the tariff.
+        """
+        start = day_start(first)
+        sensors = {
+            sensor for day in self._days_from(first, now) if (sensor := self._sensor_on(day)) is not None
+        }
+        lines = {sensor: await async_price_line(self.hass, sensor, start, now) for sensor in sorted(sensors)}
+        replaced: set[date] = set()
+
+        def price(when: datetime) -> float | None:
+            day = dt_util.as_local(when).date()
+            tariff = tariff_on(self._tariffs, day)
+            if tariff is None:
+                return None
+            if tariff.price_entity is None:
+                return tariff.price
+            shown = lines[tariff.price_entity].at(when)
+            if shown is None:
+                replaced.add(day)
+                return tariff.price
+            return shown
+
+        return price, replaced
+
+    @staticmethod
+    def _days_from(first: date, now: datetime) -> list[date]:
+        last = dt_util.as_local(now).date()
+        return [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
+
     @staticmethod
     def _rod_day(meter: MeterConfig, rod: Mapping[date, MeterDay], day: date) -> MeterDay | None:
         """The day of the heating rod; one that is missing stays open, and the day an estimate."""
@@ -233,7 +303,13 @@ class MeterBook:
         return day not in read.empty if known is None else NOT_OVER in known.reasons
 
     async def _async_days(
-        self, sensor: str, first: date, now: datetime, log: ChargingLog, silent: set[str]
+        self,
+        sensor: str,
+        first: date,
+        now: datetime,
+        log: ChargingLog,
+        silent: set[str],
+        price: Callable[[datetime], float | None],
     ) -> dict[date, MeterDay]:
         """The days of one sensor from `first` on."""
         recorder = get_instance(self.hass)
@@ -261,7 +337,7 @@ class MeterBook:
         if not rows or now - max(row.start for row in rows) > SILENT_AFTER:
             silent.add(sensor)
         windows, reasons = (energy_windows if kind == ENERGY else power_windows)(rows, begin)
-        days = meter_days(windows, reasons, log, lambda start: dt_util.as_local(start).date())
+        days = meter_days(windows, reasons, log, lambda start: dt_util.as_local(start).date(), price)
         for day, counted in days.items():
             start, end = day_start(day), day_start(day + timedelta(days=1))
             if end <= now and counted.windows < expected_windows(start, end):
