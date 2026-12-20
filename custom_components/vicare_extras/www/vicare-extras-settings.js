@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "7";
+  const PAGE_VERSION = "8";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "electricity", "months", "more"];
@@ -293,9 +293,11 @@
       }
       if (kind === "electricity_tariff") {
         const electricity = this._data.electricity;
-        if (id === null) return electricity ? { stored: { valid_from: null, price: electricity.tariffs.at(-1)?.data.price ?? null }, revision: electricity.revision } : null;
+        // A new one starts with the price and the sensor of the latest one, as ViCare Extras stores it.
+        const latest = electricity?.tariffs.at(-1)?.data;
+        if (id === null) return electricity ? { stored: { valid_from: null, price: latest?.price ?? null, price_entity: latest?.price_entity ?? null }, revision: electricity.revision } : null;
         const tariff = electricity?.tariffs.find((item) => item.id === id);
-        return tariff ? { stored: { valid_from: tariff.data.valid_from, price: tariff.data.price }, revision: tariff.revision } : null;
+        return tariff ? { stored: { valid_from: tariff.data.valid_from, price: tariff.data.price, price_entity: tariff.data.price_entity ?? null }, revision: tariff.revision } : null;
       }
       if (kind === "bill") {
         if (id === null) return gas ? { stored: { kwh: null, from: null, to: null }, revision: gas.revision } : null;
@@ -845,7 +847,8 @@
       const open = this._open.has(key);
       const data = tariff.data;
       const period = tariff.until ? `${this._date(data.valid_from)} – ${this._date(tariff.until)}` : this._t("since", { date: this._date(data.valid_from) });
-      const prices = [this._price(data.price), data.standing_charge ? this._t("per_year", { money: this._money(data.standing_charge) }) : null].filter(Boolean).join(" · ");
+      const sensor = data.price_entity && this._t("price_from", { sensor: this._sensorName(data.price_entity) });
+      const prices = [sensor, sensor ? this._t("replacement", { price: this._price(data.price) }) : this._price(data.price), data.standing_charge ? this._t("per_year", { money: this._money(data.standing_charge) }) : null].filter(Boolean).join(" · ");
       const bill = tariff.bill && this._data.gas.bills.find((item) => item.key === tariff.bill);
       const factor = tariff.factor === null || tariff.factor === undefined ? null
         : bill ? this._t("factor_bill", { factor: this._number(tariff.factor, 3, 3), date: this._date(bill.to) })
@@ -901,12 +904,49 @@
       return h("div", { class: "sub", "data-form": draft.key },
         this._field(draft, "valid_from", this._label(draft, "valid_from"), this._dateInput(draft, "valid_from")),
         this._field(draft, "price", this._label(draft, "price"), this._numberInput(draft, "price", { factor, unit })),
+        this._field(draft, "price_entity", this._label(draft, "price_entity"), this._sensorSelect(draft, "price_entity")),
         draft.errors.filter((error) => error.setting === "base").map((error) => h("div", { class: "error" }, this._errorText(error))),
         this._foot(draft, () => this._saveTariff(draft), { create: draft.isNew, remove }));
     }
 
+    _sensorName(id) {
+      return (this._data.electricity.price_sensors || []).find((sensor) => sensor.id === id)?.name || id;
+    }
+
+    /** The sensors that show a price in the currency; none is a fixed price. */
+    _sensorSelect(draft, name) {
+      const value = draft.get(name) || "";
+      const sensors = this._data.electricity.price_sensors || [];
+      const select = h("select", {
+        "data-focus": `${draft.key}:${name}`,
+        "aria-invalid": draft.errors.some((error) => error.setting === name) ? "true" : null,
+        onchange: (event) => {
+          draft.set(name, event.target.value || null);
+          this._changed(draft);
+          this._render();
+        },
+      },
+        h("option", { value: "" }, this._t("fixed_price")),
+        sensors.map((sensor) => h("option", { value: sensor.id }, sensor.name === sensor.id ? sensor.id : `${sensor.name} (${sensor.id})`)),
+        value && !sensors.some((sensor) => sensor.id === value) && h("option", { value }, value));
+      select.value = value;
+      return select;
+    }
+
+    /** The meters of the heat pumps, to read: they are changed in the dialog of ViCare Extras. */
+    _metersCard() {
+      const meters = this._data.electricity.meters || [];
+      if (!meters.length) return null;
+      return this._card(this._t("meters"), this._t("meters_text"),
+        meters.map((meter) => this._row("⚡", meter.device, [
+          [meter.meter, meter.rod_in_meter && this._t("meter_rod_in")].filter(Boolean).join(" · "),
+          meter.rod_meter && this._t("meter_rod", { sensor: meter.rod_meter }),
+          this._t("since", { date: this._date(meter.since) }),
+        ])));
+    }
+
     _tab_electricity() {
-      return [this._tariffsCard("electricity_tariff")];
+      return [this._tariffsCard("electricity_tariff"), this._metersCard()];
     }
 
     async _saveTariff(draft) {

@@ -1514,6 +1514,13 @@
     "page_diagnostics": "Diagnostics",
     "page_diagnostics_text": "To attach to a report of a problem. Without prices and bills.",
     "page_dialog_note": "The dialogs and actions of ViCare Extras stay as they are. Under ⋮ → Reconfigure you can have the gear open the options dialog again.",
-    "page_page_version": "page {version}"
+    "page_page_version": "page {version}",
+    "page_fixed_price": "No sensor: fixed price",
+    "page_price_from": "Price from {sensor}",
+    "page_replacement": "otherwise {price}",
+    "page_meters": "Meter of the heat pump",
+    "page_meters_text": "What it counted replaces Viessmann's electricity values in the costs. Add or change it under Settings → Devices & services → ViCare Extras.",
+    "page_meter_rod": "Heating rod: {sensor}",
+    "page_meter_rod_in": "with the heating rod"
   }
 }

@@ -218,3 +218,45 @@ async def test_a_heat_pump_next_to_a_gas_boiler(open_page) -> None:
     answer = await view.get()
     assert answer["gas"]["tariffs"] and answer["electricity"]["tariffs"] == []
     assert len(answer["electricity"]["without_gas"]) == 1
+
+
+async def test_price_sensor_and_meter(open_page, recorder_mock) -> None:
+    """A tariff takes a price sensor on the page; the meter of the heat pump is shown."""
+    hass_meter = {
+        "data": {"device": "7633_dev_1", "meter": "sensor.test_meter", "since": "2025-12-11", "rod_meter": "sensor.test_rod"},
+        "subentry_type": "electricity_meter", "title": "Heat pump", "unique_id": "electricity_meter_7633_dev_1",
+        "subentry_id": "the_meter",
+    }
+    view = await open_page("heat_pump", tariff("2025-01-01", 0.3), hass_meter)
+    hass = view.setup.hass
+    hass.states.async_set("sensor.test_price", "0.31", {"unit_of_measurement": "EUR/kWh", "friendly_name": "Spot price"})
+    hass.states.async_set("sensor.test_cents", "31", {"unit_of_measurement": "ct/kWh"})
+    hass.states.async_set("sensor.test_meter", "50", {"unit_of_measurement": "kWh", "friendly_name": "Heat pump energy"})
+    await settle(hass)
+    electricity = (await view.get())["electricity"]
+    assert electricity["price_sensors"] == [{"id": "sensor.test_price", "name": "Spot price"}]
+    assert electricity["meters"] == [
+        {"device": electricity["devices"][0]["name"], "meter": "Heat pump energy", "rod_meter": "sensor.test_rod", "rod_in_meter": False, "since": "2025-12-11"}
+    ]
+    first = electricity["tariffs"][0]
+    for sensor, wrong in (("sensor.test_nothing", "price_entity_missing"), ("sensor.test_cents", "price_unit"), (5, "invalid")):
+        result = await _send(view, "save_tariff", tariff=first["id"], revision=first["revision"], changes={"price_entity": sensor})
+        assert (result["saved"], result["errors"][0]["setting"], result["errors"][0]["error"]) == (False, "price_entity", wrong)
+    assert read_page_texts("en")["error"]["price_unit"].startswith("The sensor has to show a price")
+    assert read_page_texts("de")["error"]["date_exists"] == "Es gibt schon einen Tarif ab diesem Datum."
+
+    result = await _send(view, "save_tariff", tariff=first["id"], revision=first["revision"], changes={"price_entity": "sensor.test_price"})
+    assert result["saved"]
+    first = (await view.get())["electricity"]["tariffs"][0]
+    assert first["data"] == {"valid_from": "2025-01-01", "price": 0.3, "price_entity": "sensor.test_price"}
+    # A new one starts with the sensor of the latest; the page can take it away.
+    revision = (await view.get())["electricity"]["revision"]
+    assert (await _send(view, "save_tariff", kind="electricity", revision=revision, changes={"valid_from": "2025-11-16"}))["saved"]
+    new = (await view.get())["electricity"]["tariffs"][1]
+    assert new["data"] == {"valid_from": "2025-11-16", "price": 0.3, "price_entity": "sensor.test_price"}
+    assert (await _send(view, "save_tariff", tariff=new["id"], revision=new["revision"], changes={"price_entity": None}))["saved"]
+    assert (await view.get())["electricity"]["tariffs"][1]["data"] == {"valid_from": "2025-11-16", "price": 0.3}
+    # The sensor of a tariff stays in the list when it is gone.
+    hass.states.async_remove("sensor.test_price")
+    await settle(hass)
+    assert (await view.get())["electricity"]["price_sensors"] == [{"id": "sensor.test_price", "name": "sensor.test_price"}]
