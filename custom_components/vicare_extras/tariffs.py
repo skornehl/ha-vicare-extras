@@ -175,6 +175,41 @@ def check_price_entity(hass: HomeAssistant, entity_id: str) -> str | None:
     return None
 
 
+# Units and state classes a meter may have, by what it measures
+_METER_KINDS = (
+    ({"Wh", "kWh", "MWh"}, {"total", "total_increasing"}),
+    ({"W", "kW"}, {"measurement"}),
+)
+
+
+def check_meter(hass: HomeAssistant, entity_id: str) -> str | None:
+    """What is wrong with a sensor as the meter of a heat pump, None if it can be used.
+
+    An energy sensor that counts up, or a power sensor, with statistics: what
+    it counted comes from the five-minute statistics of the recorder.
+    """
+    state = hass.states.get(entity_id)
+    registered = er.async_get(hass).async_get(entity_id)
+    if state is None and registered is None:
+        return "meter_missing"
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state is not None else None
+    state_class = state.attributes.get("state_class") if state is not None else None
+    if registered is not None:
+        unit = unit or registered.unit_of_measurement
+        state_class = state_class or (registered.capabilities or {}).get("state_class")
+    kind = next((classes for units, classes in _METER_KINDS if unit in units), None)
+    if kind is None:
+        return "meter_unit"
+    if state_class not in kind:
+        return "meter_no_statistics"
+    if "recorder" not in hass.config.components:
+        return "meter_no_statistics"
+    # Imported here: it needs the recorder.
+    from homeassistant.components.recorder import is_entity_recorded
+
+    return None if is_entity_recorded(hass, entity_id) else "meter_no_statistics"
+
+
 def tariff_unique_id(data: Mapping[str, Any], subentry_type: str = SUBENTRY_GAS_TARIFF) -> str:
     """With the type: it has to be unique among all kinds of subentries."""
     return f"{subentry_type}_{data[CONF_VALID_FROM]}"

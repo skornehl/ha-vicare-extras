@@ -1,0 +1,373 @@
+"""A meter of the heat pump in the electricity costs, against a real recorder (needs the test harness).
+
+The numbers are invented. By Viessmann's lists the heat pump uses 14 kWh a
+day for heating and 3 kWh for hot water; a kWh costs 0.25. The meter counts
+0.1 kWh in every five minutes.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from typing import Any
+
+import pytest
+
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.db_schema import StatisticsShortTerm
+from homeassistant.components.recorder.models import StatisticMeanType
+from homeassistant.components.recorder.statistics import async_import_statistics
+from homeassistant.components.recorder.util import session_scope
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+
+from custom_components.vicare_extras.const import DOMAIN, SUBENTRY_ELECTRICITY_METER
+from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
+
+from .common import feature, num
+from .gas_setup import IDENT, changes, local, settle
+from .test_electricity_costs_hass import HEATING, HOT_WATER, TOTAL, HeatPump, setup, tariff  # noqa: F401 - fixtures
+from .test_electricity_price_hass import STORE, dynamic, show
+from .test_gas_tracker_hass import TODAY, _quiet_database  # noqa: F401 - fixtures
+
+METER, ROD, POWER = "sensor.test_meter", "sensor.test_rod", "sensor.test_power"
+YESTERDAY = TODAY - timedelta(days=1)
+ISSUE = "meter_unavailable_extras_entry"
+WINDOW = timedelta(minutes=5)
+TARIFF = tariff("2025-01-01", 0.25)
+
+
+def meter(since: date, **more: Any) -> dict[str, Any]:
+    return {
+        "data": {"device": IDENT, "meter": METER, "since": since.isoformat(), **more},
+        "subentry_type": SUBENTRY_ELECTRICITY_METER, "title": "Heat pump",
+        "unique_id": f"electricity_meter_{IDENT}", "subentry_id": "the_meter",
+    }
+
+
+async def count(hass, sensor: str, values: dict[datetime, float], power: bool = False) -> None:
+    """Five-minute rows of the recorder: the running sum in kWh at the end of each window, or the mean in kW."""
+    async_import_statistics(
+        hass,
+        {
+            "source": "recorder", "statistic_id": sensor, "name": None, "has_sum": not power,
+            "mean_type": StatisticMeanType.ARITHMETIC if power else StatisticMeanType.NONE,
+            "unit_of_measurement": "kW" if power else "kWh", "unit_class": "power" if power else "energy",
+        },
+        [{"start": dt_util.as_utc(datetime(2025, 1, 1)), **({"mean": 0.0} if power else {"sum": 0.0, "state": 0.0})}],
+    )
+    await settle(hass)
+
+    def _write() -> None:
+        with session_scope(hass=hass) as session:
+            metadata_id = get_instance(hass).statistics_meta_manager.get(session, sensor)[0]
+            for start, value in values.items():
+                at = dt_util.as_utc(start).timestamp()
+                row = {"mean": value} if power else {"sum": value, "state": value}
+                session.add(StatisticsShortTerm(metadata_id=metadata_id, start_ts=at, created_ts=at, **row))
+
+    await get_instance(hass).async_add_executor_job(_write)
+
+
+def steady(first: datetime, last: datetime, each: float = 0.1, start: float = 50.0) -> dict[datetime, float]:
+    """The meter counts `each` in every window from `first` up to the one that begins at `last`."""
+    rows = {first - WINDOW: start}
+    at, total = first, start
+    while at <= last:
+        total += each
+        rows[at] = total
+        at += WINDOW
+    return rows
+
+
+def midnight(day: date) -> datetime:
+    return local(day, 0)
+
+
+def _attributes(setup: HeatPump, key: str) -> dict[str, Any]:  # noqa: F811
+    return setup.state(f"electricity_cost_{key}").attributes
+
+
+def _today(setup: HeatPump) -> Any:  # noqa: F811
+    """The running day has no sensor."""
+    return setup.entry.runtime_data.costs["electricity"].periods[IDENT].day[TODAY.isoformat()]
+
+
+def _meter(setup: HeatPump) -> dict[str, Any]:  # noqa: F811
+    return setup.entry.runtime_data.costs["electricity"].meters
+
+
+async def _diagnostics(setup: HeatPump) -> dict[str, Any]:  # noqa: F811
+    return (await async_get_config_entry_diagnostics(setup.hass, setup.entry))["devices"][0]["electricity_costs"]
+
+
+async def test_a_day_of_the_meter(setup, hass_storage) -> None:  # noqa: F811
+    """Yesterday by the meter. Nobody wrote down when hot water was heated: split like Viessmann's values."""
+    hass = setup.hass
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(TARIFF, meter(YESTERDAY))
+    heating, hot_water = await changes(hass, HEATING), await changes(hass, HOT_WATER)
+    assert heating[YESTERDAY.isoformat()] == pytest.approx(28.8 * 14 / 17 * 0.25, abs=1e-3)
+    assert hot_water[YESTERDAY.isoformat()] == pytest.approx(28.8 * 3 / 17 * 0.25, abs=1e-3)
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(28.8 * 0.25, abs=1e-3)
+    # The day before the meter began is Viessmann's.
+    assert heating[(YESTERDAY - timedelta(days=1)).isoformat()] == pytest.approx(14 * 0.25)
+
+    yesterday = _attributes(setup, "previous_day")
+    assert yesterday["energy_kwh"] == 28.8
+    assert (yesterday["energy_source"], yesterday["metered_days"], yesterday["estimated_days"]) == ("meter", 1, 1)
+    assert yesterday["includes_heating_rod"] is False
+    assert "heating_rod_kwh" not in yesterday and "price_source" not in yesterday
+    month = _attributes(setup, "current_month")
+    assert (month["energy_source"], month["metered_days"]) == ("mixed", 2)
+    assert _attributes(setup, "previous_month")["energy_source"] == "viessmann"
+
+    shown = (await _diagnostics(setup))["meter"]
+    assert shown == {
+        "since": YESTERDAY.isoformat(), "meter_of_the_heating_rod": False, "heating_rod_in_the_meter": False,
+        "silent": False, "days": 2, "estimated_days": {"no_state": 2}, "charging_log_entries": shown["charging_log_entries"],
+        "readable": True,
+    }
+    assert METER not in str(shown)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    stored = hass_storage[STORE]["data"]
+    assert stored["meters"][IDENT]["days"][YESTERDAY.isoformat()]["meter"] == {
+        "heating": [0.0, 0.0], "dhw": [0.0, 0.0], "unknown": [28.8, None], "windows": 288, "estimated": ["no_state"],
+    }
+    assert stored["meters"][IDENT]["empty"] == [] and "prices" not in stored
+    assert stored["charging"][IDENT]["log"]
+
+
+async def test_hot_water_by_what_the_heat_pump_did(setup) -> None:  # noqa: F811
+    """Ten minutes of hot water today, written down with every look at the device."""
+    hass = setup.hass
+    setup.more = [feature("heating.dhw.charging", {"active": {"type": "boolean", "value": False}})]
+    await count(hass, METER, steady(local(TODAY, 12), local(TODAY, 12, 25)))
+    await setup.start(TARIFF, meter(TODAY))
+    for minute, charging in ((5, False), (10, True), (15, True), (20, False), (25, False), (30, False)):
+        setup.more[0]["properties"]["active"]["value"] = charging
+        await setup.poll(local(TODAY, 12, minute))
+    today = _today(setup)
+    assert (today.heating, today.hot_water) == (pytest.approx(0.4 * 0.25), pytest.approx(0.2 * 0.25))
+    assert (today.kwh, today.metered_days, today.estimated_days) == (pytest.approx(0.6), 1, 0)
+    assert (await changes(hass, HOT_WATER))[TODAY.isoformat()] == pytest.approx(0.05)
+    # Yesterday is before the meter.
+    assert "energy_source" in _attributes(setup, "previous_day")
+    assert _attributes(setup, "previous_day")["metered_days"] == 0
+
+
+async def test_stored_days_and_the_log_come_back(setup, hass_storage) -> None:  # noqa: F811
+    hass = setup.hass
+    setup.more = [feature("heating.dhw.charging", {"active": {"type": "boolean", "value": True}})]
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 12, 10)))
+    await setup.start(TARIFF, meter(YESTERDAY))
+    await setup.poll(local(TODAY, 12, 5))
+    await setup.poll(local(TODAY, 12, 10))
+    before = _today(setup).hot_water
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    days = hass_storage[STORE]["data"]["meters"][IDENT]["days"]
+    # A closed day the recorder has forgotten since.
+    days["2025-12-01"] = {"meter": {"heating": [20.0, None], "dhw": [5.0, None], "unknown": [0.0, 0.0], "windows": 288, "estimated": []}}
+    await setup.restart()
+    await setup.poll(local(TODAY, 12, 15))
+    assert (await changes(hass, HEATING))["2025-12-01"] == pytest.approx(14 * 0.25)  # before `since`
+    assert _today(setup).hot_water >= before > 0
+    log = _meter(setup).logs[IDENT]
+    assert [state for _, state in log.entries][-1] is True
+
+
+async def test_heating_rod_with_a_meter_of_its_own(setup) -> None:  # noqa: F811
+    hass = setup.hass
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await count(hass, ROD, steady(midnight(YESTERDAY), local(TODAY, 11, 55), each=0.01))
+    await setup.start(TARIFF, meter(YESTERDAY, rod_meter=ROD))
+    yesterday = _attributes(setup, "previous_day")
+    assert yesterday["energy_kwh"] == pytest.approx(28.8 + 2.88, abs=0.05)
+    assert (yesterday["includes_heating_rod"], yesterday["heating_rod_kwh"]) == (True, 2.9)
+    assert yesterday["heating_rod_cost"] == pytest.approx(2.88 * 0.25, abs=0.005)
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(31.68 * 0.25, abs=1e-3)
+    assert (await _diagnostics(setup))["meter"]["meter_of_the_heating_rod"] is True
+
+
+async def test_heating_rod_whose_meter_is_late(setup) -> None:  # noqa: F811
+    """Nothing of the rod yet: the day is an estimate and read again, until the rod is there."""
+    hass = setup.hass
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(TARIFF, meter(YESTERDAY, rod_meter=ROD))
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_kwh"], yesterday["heating_rod_kwh"], yesterday["estimated_days"]) == (28.8, 0.0, 1)
+    assert (await _diagnostics(setup))["meter"]["estimated_days"] == {"no_state": 2, "not_over": 2}
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE).translation_placeholders == {"sensors": ROD}
+    await count(hass, ROD, steady(midnight(YESTERDAY), local(TODAY, 12, 5), each=0.01))
+    await setup.poll(local(TODAY, 12, 10))
+    assert _attributes(setup, "previous_day")["heating_rod_kwh"] == 2.9
+    assert (await _diagnostics(setup))["meter"]["estimated_days"] == {"no_state": 2}
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+
+
+async def test_heating_rod_on_the_meter(setup) -> None:  # noqa: F811
+    await count(setup.hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(TARIFF, meter(YESTERDAY, rod_in_meter=True))
+    yesterday = _attributes(setup, "previous_day")
+    assert yesterday["includes_heating_rod"] is True and "heating_rod_kwh" not in yesterday
+
+
+async def test_power_sensor(setup) -> None:  # noqa: F811
+    """1.2 kW all day are 0.1 kWh in five minutes."""
+    hass = setup.hass
+    rows = {midnight(YESTERDAY) + step * WINDOW: 1.2 for step in range(288)}
+    del rows[midnight(YESTERDAY) + 100 * WINDOW]
+    await count(hass, POWER, rows, power=True)
+    await setup.start(TARIFF, meter(YESTERDAY, meter=POWER))
+    yesterday = _attributes(setup, "previous_day")
+    # The window without a row is lost.
+    assert (yesterday["energy_kwh"], yesterday["energy_source"]) == (28.7, "meter")
+    assert (await _diagnostics(setup))["meter"]["estimated_days"] == {"gap": 1, "no_state": 1}
+
+
+async def test_home_assistant_was_off(setup) -> None:  # noqa: F811
+    """Three hours without rows yesterday: the meter counted on, the day is an estimate."""
+    hass = setup.hass
+    rows = steady(midnight(YESTERDAY), local(TODAY, 11, 55))
+    for step in range(36):
+        del rows[local(YESTERDAY, 3) + step * WINDOW]
+    await count(hass, METER, rows)
+    await setup.start(TARIFF, meter(YESTERDAY))
+    assert _attributes(setup, "previous_day")["energy_kwh"] == 28.8
+    assert (await _diagnostics(setup))["meter"]["estimated_days"] == {"gap": 1, "no_state": 2}
+
+
+async def test_meter_that_is_gone(setup) -> None:  # noqa: F811
+    """No statistics: the days stay Viessmann's, as an estimate, and a repair says so. Then it is back."""
+    hass = setup.hass
+    await setup.start(TARIFF, meter(YESTERDAY))
+    assert (await changes(hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(14 * 0.25)
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_source"], yesterday["metered_days"], yesterday["estimated_days"]) == ("viessmann", 0, 1)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE)
+    assert issue is not None and issue.translation_placeholders == {"sensors": METER}
+    assert (await _diagnostics(setup))["meter"]["silent"] is True
+
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 12)))
+    await setup.poll(local(TODAY, 12, 10))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+    assert _attributes(setup, "previous_day")["energy_source"] == "meter"
+
+    # Nothing new for more than three hours.
+    await setup.poll(local(TODAY, 16))
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is not None
+    hass.config_entries.async_remove_subentry(setup.entry, "the_meter")
+    await settle(hass)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is None
+    assert "energy_source" not in _attributes(setup, "previous_day")
+    assert (await changes(hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(14 * 0.25)
+
+
+async def test_meter_and_a_price_from_a_sensor(setup, hass_storage) -> None:  # noqa: F811
+    """Both in one file; the day of the meter at the average price of the day."""
+    hass = setup.hass
+    show(setup, midnight(YESTERDAY), 0.4)
+    await settle(hass)
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(tariff("2025-01-01", 0.2), dynamic("2025-11-16", 0.25), meter(YESTERDAY))
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(28.8 * 0.4, abs=1e-3)
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_source"], yesterday["price_source"]) == ("meter", "sensor")
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    assert {"prices", "meters", "charging"} <= hass_storage[STORE]["data"].keys()
+
+
+async def test_file_that_cannot_be_read(setup, hass_storage, caplog) -> None:  # noqa: F811
+    hass_storage[STORE] = {
+        "version": 1, "minor_version": 1, "key": STORE, "data": {"meters": {IDENT: {"days": "?"}}, "charging": {}},
+    }
+    await count(setup.hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(TARIFF, meter(YESTERDAY))
+    assert "The stored electricity prices and meter values cannot be read" in caplog.text
+    assert _attributes(setup, "previous_day")["energy_source"] == "viessmann"
+    assert (await _diagnostics(setup))["meter"]["readable"] is False
+    assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
+    assert hass_storage[STORE]["data"]["meters"] == {IDENT: {"days": "?"}}
+
+
+# ---------------------------------------------------------------------- the form
+
+
+async def _open(setup: HeatPump, **context: Any):  # noqa: F811
+    return await setup.hass.config_entries.subentries.async_init(
+        (setup.entry.entry_id, SUBENTRY_ELECTRICITY_METER), context={"source": "user", **context}
+    )
+
+
+async def test_meter_in_the_form(setup) -> None:  # noqa: F811
+    hass, flow = setup.hass, setup.hass.config_entries.subentries
+    energy = {"unit_of_measurement": "kWh", "state_class": "total_increasing"}
+    hass.states.async_set(METER, "50", energy)
+    hass.states.async_set(ROD, "5", {"unit_of_measurement": "Wh", "state_class": "total"})
+    hass.states.async_set(POWER, "400", {"unit_of_measurement": "W", "state_class": "measurement"})
+    hass.states.async_set("sensor.test_warm", "40", {"unit_of_measurement": "°C", "state_class": "measurement"})
+    hass.states.async_set("sensor.test_plain", "40", {"unit_of_measurement": "kWh"})
+    await setup.start(TARIFF)
+    result = await _open(setup)
+    assert result["type"] is FlowResultType.FORM
+    assert [str(key) for key in result["data_schema"].schema] == ["device", "meter", "rod_meter", "rod_in_meter"]
+
+    for entered, errors in (
+        ({"meter": "sensor.test_nothing"}, {"meter": "meter_missing"}),
+        ({"meter": "sensor.test_warm"}, {"meter": "meter_unit"}),
+        ({"meter": "sensor.test_plain"}, {"meter": "meter_no_statistics"}),
+        ({"meter": METER, "rod_meter": METER}, {"rod_meter": "rod_is_the_meter"}),
+        ({"meter": METER, "rod_meter": ROD, "rod_in_meter": True}, {"rod_in_meter": "rod_twice"}),
+        ({"meter": METER, "rod_meter": "sensor.test_warm"}, {"rod_meter": "meter_unit"}),
+    ):
+        result = await flow.async_configure(result["flow_id"], {"device": IDENT, **entered})
+        assert result["errors"] == errors, entered
+    result = await flow.async_configure(result["flow_id"], {"device": IDENT, "meter": POWER, "rod_meter": ROD, "rod_in_meter": False})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await settle(hass)
+    subentry, = (s for s in setup.entry.subentries.values() if s.subentry_type == SUBENTRY_ELECTRICITY_METER)
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    assert dict(subentry.data) == {"device": IDENT, "meter": POWER, "rod_meter": ROD, "since": tomorrow}
+    assert (subentry.unique_id, subentry.title) == (f"electricity_meter_{IDENT}", "E3 Vitodens 200")
+    assert _meter(setup).meters[IDENT].rod_meter == ROD
+
+    # One meter per device.
+    result = await _open(setup)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "every_device_has_a_meter")
+
+    # Two days later the heating rod goes: the meter still counts from its first day.
+    await setup.poll(local(TODAY + timedelta(days=2)))
+    result = await _open(setup, source="reconfigure", subentry_id=subentry.subentry_id)
+    assert result["step_id"] == "reconfigure"
+    result = await flow.async_configure(result["flow_id"], {"device": IDENT, "meter": POWER, "rod_in_meter": True})
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "reconfigure_successful")
+    await settle(hass)
+    subentry = setup.entry.subentries[subentry.subentry_id]
+    assert dict(subentry.data) == {"device": IDENT, "meter": POWER, "rod_in_meter": True, "since": tomorrow}
+    # Another sensor for the same device goes on: the days counted so far stay.
+    result = await _open(setup, source="reconfigure", subentry_id=subentry.subentry_id)
+    result = await flow.async_configure(result["flow_id"], {"device": IDENT, "meter": METER})
+    await settle(hass)
+    assert dict(setup.entry.subentries[subentry.subentry_id].data) == {"device": IDENT, "meter": METER, "since": tomorrow}
+
+
+async def test_form_without_a_device(setup) -> None:  # noqa: F811
+    """An older heat pump; and one without current data."""
+    await setup.start()
+    setup.boiler.report([feature("heating.compressors.0", {"active": num(1)})], dt_util.now())
+    await setup.entry.runtime_data.async_refresh()
+    result = await _open(setup)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_electricity_device")
+    setup.move_to(local(TODAY + timedelta(days=1)))
+    await setup.entry.runtime_data.async_refresh()
+    result = await _open(setup)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_current_data")
+    assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
+    result = await _open(setup)
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "entry_not_loaded")

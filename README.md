@@ -769,6 +769,61 @@ Going back to v1.9 works: it uses the replacement price as the fixed price of
 the tariff, and leaves the file alone. Deleting ViCare Extras there leaves the
 file behind; delete it by hand.
 
+#### Meter of the heat pump (since v1.10)
+
+Viessmann's electricity values come a few times a day, sometimes days late, and
+nobody knows whether the heating rod is in them. If the heat pump has a meter
+of its own in Home Assistant, the costs can use that instead: **Settings →
+Devices & services → ViCare Extras → Add electricity meter**.
+
+- **Meter of the heat pump:** an energy sensor that counts up (Wh, kWh or MWh,
+  state class `total` or `total_increasing`), or a power sensor (W or kW,
+  state class `measurement`). Energy is better: after a break it still knows
+  how much was used, a power sensor does not.
+- **Meter of the heating rod** (optional): only if the rod has a meter of its
+  own that is not part of the first one. Its electricity is added to heating
+  and hot water.
+- **The heating rod is on the meter of the heat pump:** only says so in the
+  attributes.
+
+The meter counts from the day after it was entered, one meter per device. The
+quantities come from the five-minute statistics of the recorder. Each five
+minutes go to hot water while the heat pump reported `heating.dhw.charging`,
+and to heating for the rest: cooling and what the device uses while it rests
+are therefore in heating. The costs need an electricity tariff, as before.
+
+The cost sensors of a device with a meter get these attributes:
+
+| Attribute | Meaning |
+| --- | --- |
+| `energy_source` | `meter`, `viessmann` or `mixed` for the period |
+| `metered_days` | days of the period the meter counted |
+| `includes_heating_rod` | whether the heating rod is in the costs of the metered days |
+| `heating_rod_kwh`, `heating_rod_cost` | only with a meter of the heating rod |
+
+A day counts in `estimated_days` when
+
+- Home Assistant was off for a while: an energy meter counted on, and what it
+  had more afterwards is spread evenly over the gap; a power sensor loses it,
+- the meter went backwards,
+- nobody knows what the heat pump was doing, because there was no data of the
+  ViCare integration: that part is split like Viessmann's values of the day,
+- the meter has nothing of the day at all: the day keeps Viessmann's values.
+
+While a meter has no values for more than three hours, a repair says so. What
+each day came to is stored in the same file as the prices of a sensor,
+`.storage/vicare_extras.<entry>.electricity_meter`.
+
+Limits:
+
+- Only for devices that report their electricity to Viessmann. A heat pump
+  without those values gets no costs, with or without a meter.
+- With a [price from a sensor](#price-from-a-sensor-since-v110) the metered
+  quantity of a day is still priced at the average of that day.
+- A heating rod without a meter is not counted.
+- v1.9 does not know the meter: going back there leaves it in place unused, and
+  the costs use Viessmann's values again.
+
 ## Actions
 
 All actions have the optional field `device_id`: the ViCare device to use.

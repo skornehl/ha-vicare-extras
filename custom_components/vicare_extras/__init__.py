@@ -26,6 +26,8 @@ from .const import (
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
     DOMAIN,
+    ISSUE_METER_UNAVAILABLE,
+    SUBENTRY_ELECTRICITY_METER,
     VICARE_DOMAIN,
 )
 from .coordinator import (
@@ -44,13 +46,14 @@ from .core_overlap import (
     takeover_targets,
     unique_ids,
 )
-from .cost_kinds import COST_KINDS, CostKind
+from .cost_kinds import COST_KINDS, ELECTRICITY_COSTS, CostKind
 from .cost_sensors import cost_keys
 from .costs import Tariff, read_tariff
 from .diary import async_load_diary, diary_store
 from .electricity_file import ElectricityFile, meter_store
 from .entity import device_specs
 from .hygiene import hygiene_keys
+from .meter import MeterConfig, read_meter
 from .power_check import ELECTRICITY, GAS, Family
 from .programs import program_switch_keys
 from .services import async_register_services
@@ -170,11 +173,23 @@ def tariffs_of(entry: ViCareExtrasConfigEntry, kind: CostKind) -> list[Tariff]:
     )
 
 
+def meters_of(entry: ViCareExtrasConfigEntry) -> list[MeterConfig]:
+    """The meters of the heat pumps, one per device."""
+    return [
+        read_meter(subentry.data)
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_ELECTRICITY_METER
+    ]
+
+
 async def _async_start_costs(
     hass: HomeAssistant, entry: ViCareExtrasConfigEntry, coordinator: ViCareExtrasCoordinator, kind: CostKind
 ) -> None:
     """Keep the diary and the costs up to date, once there was a tariff."""
     entered = tariffs_of(entry, kind)
+    entered_meters = meters_of(entry) if kind is ELECTRICITY_COSTS else []
+    if kind is ELECTRICITY_COSTS and not entered_meters:
+        ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_METER_UNAVAILABLE}_{entry.entry_id}")
     readable = True
     try:
         diary = await async_load_diary(hass, entry.entry_id, kind)
@@ -188,16 +203,19 @@ async def _async_start_costs(
     # Imported here: it needs the recorder.
     from .cost_tracker import CostTracker
 
-    file = prices = None
-    if readable and any(tariff.price_entity is not None for tariff in entered):
-        # Imported here: it needs the recorder.
+    file = prices = meters = None
+    with_price = any(tariff.price_entity is not None for tariff in entered)
+    if readable and (with_price or entered_meters):
+        # Imported here: they need the recorder.
+        from .meter_book import MeterBook
         from .price_book import PriceBook
 
         file = ElectricityFile(hass, entry.entry_id)
         await file.async_load()
-        prices = PriceBook(hass, file, entered)
+        prices = PriceBook(hass, file, entered) if with_price else None
+        meters = MeterBook(hass, file, entered_meters) if entered_meters else None
     tracker = coordinator.costs[kind.name] = CostTracker(
-        hass, entry, kind, entered, diary, readable, file=file, prices=prices
+        hass, entry, kind, entered, diary, readable, file=file, prices=prices, meters=meters
     )
     if not readable:
         # The sensors stay, without a value. Nothing is written or saved.
@@ -290,6 +308,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     if unloaded:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
         ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
+        # Back with the first look at the meters, if one is still silent.
+        ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_METER_UNAVAILABLE}_{entry.entry_id}")
     return unloaded
 
 
@@ -299,6 +319,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     ir.async_delete_issue(hass, DOMAIN, ISSUE_INTERNALS)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
+    ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_METER_UNAVAILABLE}_{entry.entry_id}")
     await arrays_store(hass, entry.entry_id).async_remove()
     for kind in COST_KINDS:
         await diary_store(hass, entry.entry_id, kind).async_remove()

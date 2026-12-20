@@ -135,6 +135,25 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                     if value.sensor_price_days == value.days
                     else "mixed"
                 )
+            meters = self._tracker.meters
+            if meters is not None and (meter := meters.meters.get(self._identifier)) is not None:
+                # Only with a meter of this device.
+                attrs |= {
+                    "energy_source": (
+                        "viessmann"
+                        if not value.metered_days
+                        else "meter"
+                        if value.metered_days == value.days
+                        else "mixed"
+                    ),
+                    "metered_days": value.metered_days,
+                    "includes_heating_rod": meter.with_rod,
+                }
+                if meter.rod_meter is not None:
+                    attrs |= {
+                        "heating_rod_kwh": round(value.rod_kwh, 1),
+                        "heating_rod_cost": round(value.rod_cost, 2),
+                    }
         if not self._running:
             closed = [(name, p) for name, p in periods.items() if name <= label]
             attrs["history"] = {
