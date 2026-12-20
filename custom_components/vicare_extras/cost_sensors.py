@@ -126,6 +126,15 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                 "estimated_days": value.estimated_days,
                 "missing_days": value.missing_days,
             }
+            if self._tracker.prices is not None:
+                # Only with a tariff that takes its price from a sensor.
+                attrs["price_source"] = (
+                    "fixed"
+                    if not value.sensor_price_days
+                    else "sensor"
+                    if value.sensor_price_days == value.days
+                    else "mixed"
+                )
         if not self._running:
             closed = [(name, p) for name, p in periods.items() if name <= label]
             attrs["history"] = {

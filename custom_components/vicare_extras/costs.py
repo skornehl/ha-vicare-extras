@@ -39,12 +39,18 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .prices import DayPrice
 
 CONF_VALID_FROM = "valid_from"
 CONF_CALORIFIC = "calorific_value"
 CONF_Z_NUMBER = "z_number"
 CONF_PRICE = "price"
+# Electricity: a sensor with the current price per kWh; `price` is then the
+# replacement while the sensor has none. 1.9.0 reads `price` only.
+CONF_PRICE_ENTITY = "price_entity"
 CONF_STANDING_CHARGE = "standing_charge"
 # The factor from the gas bill: {kwh, from, to, factor when it was entered}
 CONF_BILL = "bill"
@@ -106,6 +112,8 @@ class Tariff:
     factor: float | None
     standing_charge: float = 0.0  # per year, gross
     bill: Bill | None = None
+    # Sensor the price comes from; `price` then only counts while it has none.
+    price_entity: str | None = None
 
     def standing_per_day(self, day: date) -> float:
         return self.standing_charge / year_length(day.year)
@@ -136,6 +144,7 @@ def read_tariff(data: Mapping[str, Any]) -> Tariff:
         float(bill[CONF_BILL_FACTOR]) if bill else conversion_factor(data),
         float(data.get(CONF_STANDING_CHARGE) or 0),
         read_bill(bill) if bill else None,
+        data.get(CONF_PRICE_ENTITY) or None,
     )
 
 
@@ -441,6 +450,7 @@ class DayCost:
     standing: float
     estimated: bool = False
     incomplete: bool = False  # a circuit has no value on this day
+    sensor_price: bool = False  # the price is the average of a sensor on this day
 
     @property
     def total(self) -> float:
@@ -582,8 +592,14 @@ def daily_costs(
     others: Iterable[Range] = (),
     entered_only: Collection[str] = (),
     strict: bool = False,
+    prices: Mapping[str, Mapping[date, DayPrice]] | None = None,
 ) -> dict[date, DayCost]:
-    """Cost of every day that has a tariff and any value, see daily_use."""
+    """Cost of every day that has a tariff and any value, see daily_use.
+
+    `prices`: the average of each day by sensor, for tariffs with a price from
+    a sensor (prices.py). Nobody knows at which time of the day the quantity
+    was used, so such a day is always an estimate.
+    """
     others = list(others)
     out: dict[date, DayCost] = {}
     for day, use in daily_use(heating, hot_water, total, entered_only, strict).items():
@@ -591,7 +607,12 @@ def daily_costs(
         factor = 1.0 if unit == KWH else tariff.factor if tariff else None
         if tariff is None or factor is None:
             continue
-        per_unit = factor * tariff.price
+        price, known = tariff.price, None
+        if tariff.price_entity is not None:
+            known = (prices or {}).get(tariff.price_entity, {}).get(day)
+            if known is not None:
+                price = known.with_replacement(tariff.price)
+        per_unit = factor * price
         out[day] = DayCost(
             quantity=use.quantity,
             kwh=use.quantity * factor,
@@ -599,8 +620,9 @@ def daily_costs(
             hot_water=hot_water[day].value * per_unit if day in hot_water else 0.0,
             energy=use.quantity * per_unit,
             standing=standing_charge(tariff, day, others),
-            estimated=use.estimated,
+            estimated=use.estimated or tariff.price_entity is not None,
             incomplete=use.incomplete,
+            sensor_price=known is not None,
         )
     return out
 
@@ -619,6 +641,7 @@ class Period:
     estimated_days: int = 0
     incomplete_days: int = 0
     missing_days: int = 0
+    sensor_price_days: int = 0
 
     @property
     def cost(self) -> float:
@@ -638,6 +661,7 @@ class Period:
         self.days += 1
         self.estimated_days += day.estimated
         self.incomplete_days += day.incomplete
+        self.sensor_price_days += day.sensor_price
 
 
 @dataclass(slots=True)
@@ -691,7 +715,8 @@ def fill_years(
     `quantities` and `years` hold the known days and the year values by
     circuit. A year value below the days known counts as much as the days, and
     so does a circuit that is not in `years`.
-    Only with one tariff for the whole year: the rest cannot be split between two prices. It is not written
+    Only with one tariff for the whole year: the rest cannot be split between two prices.
+    Not with a price from a sensor either. It is not written
     to the daily statistics, nobody knows on which days it was used.
     """
     others = list(others)
@@ -701,6 +726,8 @@ def fill_years(
         tariff = tariff_on(tariffs, first)
         if year >= today.year or tariff is None or tariff_on(tariffs, last) is not tariff:
             continue
+        if tariff.price_entity is not None:
+            continue  # no price for days nobody knows
         factor = 1.0 if unit == KWH else tariff.factor
         length = (last - first).days + 1
         period = periods.year.get(label) or Period(missing_days=length)

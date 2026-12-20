@@ -160,14 +160,16 @@
       "step": {
         "user": {
           "title": "Add electricity tariff",
-          "description": "A tariff applies from its date until the next one starts. Enter older ones too, then the costs go back as far as there are quantities. There is one price for the whole day.",
+          "description": "A tariff applies from its date until the next one starts. Enter older ones too, then the costs go back as far as there are quantities. The price is fixed, or comes from a sensor: for a dynamic tariff with a price for every hour or quarter of an hour.",
           "data": {
             "valid_from": "Valid from",
-            "price": "Unit price"
+            "price": "Unit price",
+            "price_entity": "Price sensor (optional)"
           },
           "data_description": {
             "valid_from": "First day of the tariff.",
-            "price": "Per kWh including tax, in {currency}. For example 0.30, not 30 cents."
+            "price": "Per kWh including tax, in {currency}. For example 0.30, not 30 cents. With a price sensor it only counts while the sensor has no value.",
+            "price_entity": "A sensor with the current price in {currency}/kWh or {currency}/MWh, including tax. Without a meter of the heat pump the costs of a day are Viessmann's quantity × the average price of that day: an estimate. Leave empty for a fixed price."
           }
         },
         "reconfigure": {
@@ -175,16 +177,21 @@
           "description": "The costs since the date of this tariff are worked out again. The quantities stay as they are.",
           "data": {
             "valid_from": "Valid from",
-            "price": "Unit price"
+            "price": "Unit price",
+            "price_entity": "Price sensor (optional)"
           },
           "data_description": {
             "valid_from": "First day of the tariff.",
-            "price": "Per kWh including tax, in {currency}. For example 0.30, not 30 cents."
+            "price": "Per kWh including tax, in {currency}. For example 0.30, not 30 cents. With a price sensor it only counts while the sensor has no value.",
+            "price_entity": "A sensor with the current price in {currency}/kWh or {currency}/MWh, including tax. Without a meter of the heat pump the costs of a day are Viessmann's quantity × the average price of that day: an estimate. Leave empty for a fixed price."
           }
         }
       },
       "error": {
-        "date_exists": "There is already a tariff from this date."
+        "date_exists": "There is already a tariff from this date.",
+        "price_entity_missing": "There is no such sensor.",
+        "price_unit": "The sensor has to show a price in {currency}/kWh or {currency}/MWh.",
+        "price_not_recorded": "The recorder does not keep this sensor. The costs are worked out from its history, so it must not be excluded from the recorder."
       },
       "abort": {
         "already_configured": "There is already a tariff from this date.",

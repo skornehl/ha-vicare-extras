@@ -48,6 +48,7 @@ from .cost_kinds import COST_KINDS, CostKind
 from .cost_sensors import cost_keys
 from .costs import Tariff, read_tariff
 from .diary import async_load_diary, diary_store
+from .price_book import PriceBook, meter_store
 from .entity import device_specs
 from .hygiene import hygiene_keys
 from .power_check import ELECTRICITY, GAS, Family
@@ -187,7 +188,11 @@ async def _async_start_costs(
     # Imported here: it needs the recorder.
     from .cost_tracker import CostTracker
 
-    tracker = coordinator.costs[kind.name] = CostTracker(hass, entry, kind, entered, diary, readable)
+    prices = None
+    if readable and any(tariff.price_entity is not None for tariff in entered):
+        prices = PriceBook(hass, entry.entry_id, entered)
+        await prices.async_load()
+    tracker = coordinator.costs[kind.name] = CostTracker(hass, entry, kind, entered, diary, readable, prices=prices)
     if not readable:
         # The sensors stay, without a value. Nothing is written or saved.
         return
@@ -291,3 +296,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     await arrays_store(hass, entry.entry_id).async_remove()
     for kind in COST_KINDS:
         await diary_store(hass, entry.entry_id, kind).async_remove()
+    await meter_store(hass, entry.entry_id).async_remove()
