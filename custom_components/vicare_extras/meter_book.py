@@ -1,0 +1,293 @@
+"""Reads the meters of the heat pumps from the recorder and keeps what they counted per day.
+
+A meter is entered per device (config subentry `electricity_meter`): an energy
+sensor, or a power sensor, of Home Assistant, and optionally one of the
+heating rod. From the first full day on (`since`) its days replace Viessmann's
+own values in the costs (cost_tracker.py).
+
+The recorder has a row for every five minutes of a sensor with statistics,
+and keeps them for some days (10 by default). Every pass, at most every five
+minutes, reads the running day again, and yesterday until shortly after
+midnight; a day whose last windows are still missing stays open until the
+meter is back. What a day came to is stored (electricity_file.py).
+
+Whether a window was heating or hot water comes from the log of
+`heating.dhw.charging`, written here with every look at the device.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+import logging
+from typing import Any
+
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.statistics import get_metadata, statistics_during_period
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from .coordinator import ExtrasDevice
+from .descriptions import prop
+from .electricity_file import UNREADABLE, ElectricityFile
+from .meter import (
+    GAP,
+    NOT_OVER,
+    WINDOW,
+    ChargingLog,
+    MeterConfig,
+    MeterDay,
+    Row,
+    energy_windows,
+    expected_windows,
+    meter_days,
+    power_windows,
+)
+from .price_book import READ_BACK, READ_EVERY, SETTLED_AFTER, day_start
+
+_LOGGER = logging.getLogger(__name__)
+
+CHARGING = "heating.dhw.charging"
+# A meter without a row for this long is reported (repair issue).
+SILENT_AFTER = timedelta(hours=3)
+ENERGY, POWER = "energy", "power"
+UNITS = {ENERGY: "kWh", POWER: "kW"}
+
+
+@dataclass(slots=True)
+class DeviceDay:
+    """One day of a device: its meter, and the meter of its heating rod if it has one."""
+
+    meter: MeterDay
+    rod: MeterDay | None = None
+
+    @property
+    def reasons(self) -> set[str]:
+        return self.meter.reasons | (self.rod.reasons if self.rod is not None else set())
+
+    def dump(self) -> dict[str, Any]:
+        return {"meter": self.meter.dump(), **({"rod": self.rod.dump()} if self.rod is not None else {})}
+
+    @classmethod
+    def load(cls, data: Mapping[str, Any]) -> DeviceDay:
+        return cls(MeterDay.load(data["meter"]), MeterDay.load(data["rod"]) if "rod" in data else None)
+
+
+@dataclass(slots=True)
+class _Read:
+    """The days of one device and how far the recorder was read for them."""
+
+    days: dict[date, DeviceDay] = field(default_factory=dict)
+    # Closed days the recorder had no row for: not asked for again
+    empty: set[date] = field(default_factory=set)
+    until: datetime | None = None
+
+
+def charging(device: ExtrasDevice | None) -> bool | None:
+    """Whether the device heats hot water right now; None without current data."""
+    feature = device.features.get(CHARGING) if device is not None else None
+    value = prop(feature, "active") if feature is not None else None
+    return value if isinstance(value, bool) else None
+
+
+class MeterBook:
+    """The stored days by device, and the log of hot water charging."""
+
+    def __init__(self, hass: HomeAssistant, file: ElectricityFile, meters: list[MeterConfig]) -> None:
+        self.hass = hass
+        self._file = file
+        self.meters = {meter.device: meter for meter in meters}
+        self._read: dict[str, _Read] = {}
+        self.logs: dict[str, ChargingLog] = {}
+        # Meters that have no rows: not there, without statistics, or silent
+        self.silent: set[str] = set()
+        # Counts the changes, so the costs know when to be worked out again.
+        self.revision = 0
+        self._checked: datetime | None = None
+        try:
+            if file.readable:
+                for identifier, stored in file.data.get("meters", {}).items():
+                    self._read[identifier] = _Read(
+                        {date.fromisoformat(day): DeviceDay.load(value) for day, value in stored["days"].items()},
+                        {date.fromisoformat(day) for day in stored["empty"]},
+                        datetime.fromisoformat(stored["read"]),
+                    )
+                for identifier, stored in file.data.get("charging", {}).items():
+                    self.logs[identifier] = ChargingLog(
+                        [(datetime.fromisoformat(at), state) for at, state in stored["log"]],
+                        datetime.fromisoformat(stored["seen"]),
+                    )
+        except UNREADABLE:
+            file.unreadable()
+            self._read, self.logs = {}, {}
+        file.keep("meters", self._dump_meters)
+        file.keep("charging", self._dump_logs)
+
+    @property
+    def readable(self) -> bool:
+        return self._file.readable
+
+    def days(self, identifier: str) -> Mapping[date, DeviceDay]:
+        """The days of a device that count: from the first full day of its meter on."""
+        meter, read = self.meters.get(identifier), self._read.get(identifier)
+        if meter is None or read is None:
+            return {}
+        return {day: value for day, value in read.days.items() if day >= meter.since}
+
+    def _dump_meters(self) -> dict[str, Any]:
+        return {
+            identifier: {
+                "read": read.until.isoformat(),
+                "empty": sorted(day.isoformat() for day in read.empty),
+                "days": {day.isoformat(): value.dump() for day, value in sorted(read.days.items())},
+            }
+            for identifier, read in sorted(self._read.items())
+            if read.until is not None
+        }
+
+    def _dump_logs(self) -> dict[str, Any]:
+        return {
+            identifier: {
+                "seen": log.seen.isoformat(),
+                "log": [[at.isoformat(), state] for at, state in log.entries],
+            }
+            for identifier, log in sorted(self.logs.items())
+            if log.seen is not None
+        }
+
+    def note(self, now: datetime, devices: Mapping[str, ExtrasDevice]) -> None:
+        """Write down what each device with a meter does right now; with every look at them."""
+        now = dt_util.as_utc(now)
+        for identifier in self.meters:
+            device = devices.get(identifier)
+            fetched = device.cache_time if device is not None else None
+            at = dt_util.as_utc(fetched.astimezone()) if isinstance(fetched, datetime) else None
+            if self.logs.setdefault(identifier, ChargingLog()).note(now, charging(device), at):
+                self._file.changed()
+            else:
+                self._file.changed(save_soon=False)
+
+    async def async_update(self, now: datetime) -> None:
+        """Read what is new from the recorder, at most every READ_EVERY."""
+        now = dt_util.as_utc(now)
+        if not self.readable:
+            return
+        if self._checked is not None and timedelta() <= now - self._checked < READ_EVERY:
+            return
+        self._checked = now
+        today = dt_util.as_local(now).date()
+        # Not the oldest day the recorder keeps: the purge has taken a part of it already.
+        oldest = today - min(timedelta(days=get_instance(self.hass).keep_days - 1), READ_BACK)
+        silent: set[str] = set()
+        for identifier, meter in sorted(self.meters.items()):
+            read = self._read.setdefault(identifier, _Read())
+            read.empty = {day for day in read.empty if day >= oldest}
+            open_days = [day for day in self._days(meter, today) if day >= oldest and self._open(read, day)]
+            if not open_days:
+                continue
+            first = min(open_days)
+            log = self.logs.get(identifier) or ChargingLog()
+            main = await self._async_days(meter.meter, first, now, log, silent)
+            rod = await self._async_days(meter.rod_meter, first, now, log, silent) if meter.rod_meter else {}
+            changed = False
+            for day in open_days:
+                counted = main.get(day)
+                new = DeviceDay(counted, self._rod_day(meter, rod, day)) if counted is not None else None
+                if new is None:
+                    changed |= read.days.pop(day, None) is not None
+                    if any(later > day for later in main):
+                        # The meter is back and has nothing for this day; before that it may still come.
+                        read.empty.add(day)
+                    continue
+                read.empty.discard(day)
+                if read.days.get(day) != new:
+                    read.days[day] = new
+                    changed = True
+            read.until = now
+            self._file.changed(save_soon=changed)
+            self.revision += changed
+        self.silent = silent
+
+    @staticmethod
+    def _days(meter: MeterConfig, today: date) -> list[date]:
+        day, days = meter.since, []
+        while day <= today:
+            days.append(day)
+            day += timedelta(days=1)
+        return days
+
+    @staticmethod
+    def _rod_day(meter: MeterConfig, rod: Mapping[date, MeterDay], day: date) -> MeterDay | None:
+        """The day of the heating rod; one that is missing stays open, and the day an estimate."""
+        if meter.rod_meter is None:
+            return None
+        return rod.get(day) or MeterDay(reasons={NOT_OVER})
+
+    @staticmethod
+    def _open(read: _Read, day: date) -> bool:
+        """Whether a day may still change: not read when it was over and settled, or not complete."""
+        if read.until is None or day_start(day + timedelta(days=1)) + SETTLED_AFTER > read.until:
+            return True
+        known = read.days.get(day)
+        return day not in read.empty if known is None else NOT_OVER in known.reasons
+
+    async def _async_days(
+        self, sensor: str, first: date, now: datetime, log: ChargingLog, silent: set[str]
+    ) -> dict[date, MeterDay]:
+        """The days of one sensor from `first` on."""
+        recorder = get_instance(self.hass)
+        known = await recorder.async_add_executor_job(lambda: get_metadata(self.hass, statistic_ids={sensor}))
+        kind = known[sensor][1]["unit_class"] if sensor in known else None
+        if kind not in UNITS or (kind == ENERGY and not known[sensor][1]["has_sum"]):
+            silent.add(sensor)
+            return {}
+        begin = day_start(first)
+        # A day earlier: the last row before is the start an energy meter is counted from.
+        found = await recorder.async_add_executor_job(
+            statistics_during_period,
+            self.hass,
+            begin - timedelta(days=1),
+            None,
+            {sensor},
+            "5minute",
+            {kind: UNITS[kind]},
+            {"sum"} if kind == ENERGY else {"mean"},
+        )
+        rows = [
+            Row(dt_util.utc_from_timestamp(row["start"]), row.get("sum"), row.get("mean"))
+            for row in found.get(sensor, [])
+        ]
+        if not rows or now - max(row.start for row in rows) > SILENT_AFTER:
+            silent.add(sensor)
+        windows, reasons = (energy_windows if kind == ENERGY else power_windows)(rows, begin)
+        days = meter_days(windows, reasons, log, lambda start: dt_util.as_local(start).date())
+        for day, counted in days.items():
+            start, end = day_start(day), day_start(day + timedelta(days=1))
+            if end <= now and counted.windows < expected_windows(start, end):
+                # An energy meter makes up for it when it is back; a power sensor never does.
+                last = max(window for window in windows if start <= window < end)
+                counted.reasons.add(NOT_OVER if kind == ENERGY and last + WINDOW < end else GAP)
+        return days
+
+    def summary(self, identifier: str) -> dict[str, Any] | None:
+        """For the diagnostics of a device: counts only, never a value or the name of a sensor."""
+        meter = self.meters.get(identifier)
+        if meter is None:
+            return None
+        days = list(self.days(identifier).values())
+        log = self.logs.get(identifier)
+        reasons: dict[str, int] = {}
+        for day in days:
+            for reason in day.reasons:
+                reasons[reason] = reasons.get(reason, 0) + 1
+        return {
+            "since": meter.since.isoformat(),
+            "meter_of_the_heating_rod": meter.rod_meter is not None,
+            "heating_rod_in_the_meter": meter.rod_in_meter,
+            "silent": bool({meter.meter, meter.rod_meter} & self.silent),
+            "days": len(days),
+            "estimated_days": dict(sorted(reasons.items())),
+            "charging_log_entries": len(log.entries) if log is not None else 0,
+            "readable": self.readable,
+        }

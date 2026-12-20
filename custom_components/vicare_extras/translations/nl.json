@@ -200,6 +200,62 @@
         "no_current_data": "Er zijn geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
         "reconfigure_successful": "Het tarief is gewijzigd."
       }
+    },
+    "electricity_meter": {
+      "entry_type": "Elektriciteitsmeter",
+      "initiate_flow": {
+        "user": "Elektriciteitsmeter toevoegen",
+        "reconfigure": "Elektriciteitsmeter wijzigen"
+      },
+      "step": {
+        "user": {
+          "title": "Elektriciteitsmeter toevoegen",
+          "description": "Een meter van de warmtepomp in Home Assistant: een energiesensor die optelt, of een vermogenssensor. Vanaf morgen vervangt wat hij heeft geteld in de kosten de stroomwaarden van Viessmann, verdeeld over verwarming en warm water naar wat de warmtepomp op dat moment deed. Een dag waarvan de meter niets heeft, houdt de waarden van Viessmann, als schatting. De kosten hebben een stroomtarief nodig.",
+          "data": {
+            "device": "Apparaat",
+            "meter": "Meter van de warmtepomp",
+            "rod_meter": "Meter van het verwarmingselement (optioneel)",
+            "rod_in_meter": "Het verwarmingselement hangt aan de meter van de warmtepomp"
+          },
+          "data_description": {
+            "device": "De warmtepomp waar de meter bij hoort.",
+            "meter": "Energie in Wh, kWh of MWh (bij voorkeur) of vermogen in W of kW. Hij heeft statistieken nodig: de statusklasse total, total_increasing of, bij vermogen, measurement.",
+            "rod_meter": "Alleen als het verwarmingselement een eigen meter heeft die niet in de meter hierboven zit. Zijn stroom wordt bij verwarming en warm water geteld.",
+            "rod_in_meter": "Zegt de kostensensoren alleen dat hun kosten het verwarmingselement bevatten."
+          }
+        },
+        "reconfigure": {
+          "title": "Elektriciteitsmeter wijzigen",
+          "description": "Met een ander apparaat telt de meter vanaf morgen. Met een andere sensor voor hetzelfde apparaat loopt hij door, en de tot nu toe getelde dagen blijven.",
+          "data": {
+            "device": "Apparaat",
+            "meter": "Meter van de warmtepomp",
+            "rod_meter": "Meter van het verwarmingselement (optioneel)",
+            "rod_in_meter": "Het verwarmingselement hangt aan de meter van de warmtepomp"
+          },
+          "data_description": {
+            "device": "De warmtepomp waar de meter bij hoort.",
+            "meter": "Energie in Wh, kWh of MWh (bij voorkeur) of vermogen in W of kW. Hij heeft statistieken nodig: de statusklasse total, total_increasing of, bij vermogen, measurement.",
+            "rod_meter": "Alleen als het verwarmingselement een eigen meter heeft die niet in de meter hierboven zit. Zijn stroom wordt bij verwarming en warm water geteld.",
+            "rod_in_meter": "Zegt de kostensensoren alleen dat hun kosten het verwarmingselement bevatten."
+          }
+        }
+      },
+      "error": {
+        "meter_missing": "Deze sensor bestaat niet.",
+        "meter_unit": "De sensor moet energie in Wh, kWh of MWh tonen, of vermogen in W of kW.",
+        "meter_no_statistics": "De sensor heeft geen statistieken. Hij heeft de statusklasse total of total_increasing (energie) of measurement (vermogen) nodig, en de recorder mag hem niet uitsluiten.",
+        "rod_twice": "Het verwarmingselement heeft een eigen meter, of het hangt aan de meter van de warmtepomp.",
+        "rod_is_the_meter": "Dit is de meter van de warmtepomp."
+      },
+      "abort": {
+        "already_configured": "Dit apparaat heeft al een meter.",
+        "every_device_has_a_meter": "Elk apparaat heeft al een meter. Wijzig de bestaande.",
+        "entry_not_loaded": "ViCare Extras draait niet. Probeer het later opnieuw.",
+        "no_electricity_device": "Geen ViCare-apparaat meldt hoeveel stroom het verbruikt. Oudere warmtepompen doen dat niet.",
+        "no_current_data": "Er zijn nu geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
+        "reconfigure_successful": "De meter is gewijzigd."
+      }
     }
   },
   "issues": {
@@ -226,6 +282,10 @@
           "not_all_moved": "Deze entiteit-ID's konden niet worden overgedragen, omdat de ViCare-entiteit ontbreekt of een andere entiteit de oude entiteit-ID al gebruikt:\n\n{skipped}\n\nDe reparatie blijft voor hen open."
         }
       }
+    },
+    "meter_unavailable": {
+      "title": "De meter van de warmtepomp levert geen waarden",
+      "description": "ViCare Extras krijgt niets van deze sensoren, of ze hebben geen statistieken: {sensors}. Tot ze terug zijn, rekenen de stroomkosten met de waarden van Viessmann, als schatting. Is een sensor hernoemd of verwijderd, wijzig dan de elektriciteitsmeter in de instellingen van ViCare Extras."
     }
   },
   "exceptions": {

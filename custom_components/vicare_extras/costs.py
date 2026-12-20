@@ -451,6 +451,9 @@ class DayCost:
     estimated: bool = False
     incomplete: bool = False  # a circuit has no value on this day
     sensor_price: bool = False  # the price is the average of a sensor on this day
+    metered: bool = False  # the quantity is what a meter of the device counted
+    rod_kwh: float = 0.0  # of it the heating rod, where it has a meter of its own
+    rod_cost: float = 0.0
 
     @property
     def total(self) -> float:
@@ -593,8 +596,12 @@ def daily_costs(
     entered_only: Collection[str] = (),
     strict: bool = False,
     prices: Mapping[str, Mapping[date, DayPrice]] | None = None,
+    metered: Mapping[date, float] | None = None,
 ) -> dict[date, DayCost]:
     """Cost of every day that has a tariff and any value, see daily_use.
+
+    `metered`: the days whose quantities a meter of the device counted, with
+    the kWh of the heating rod in them that a meter of its own counted.
 
     `prices`: the average of each day by sensor, for tariffs with a price from
     a sensor (prices.py). Nobody knows at which time of the day the quantity
@@ -623,6 +630,9 @@ def daily_costs(
             estimated=use.estimated or tariff.price_entity is not None,
             incomplete=use.incomplete,
             sensor_price=known is not None,
+            metered=metered is not None and day in metered,
+            rod_kwh=(metered or {}).get(day, 0.0),
+            rod_cost=(metered or {}).get(day, 0.0) * per_unit,
         )
     return out
 
@@ -642,6 +652,9 @@ class Period:
     incomplete_days: int = 0
     missing_days: int = 0
     sensor_price_days: int = 0
+    metered_days: int = 0
+    rod_kwh: float = 0.0
+    rod_cost: float = 0.0
 
     @property
     def cost(self) -> float:
@@ -662,6 +675,9 @@ class Period:
         self.estimated_days += day.estimated
         self.incomplete_days += day.incomplete
         self.sensor_price_days += day.sensor_price
+        self.metered_days += day.metered
+        self.rod_kwh += day.rod_kwh
+        self.rod_cost += day.rod_cost
 
 
 @dataclass(slots=True)

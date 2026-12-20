@@ -200,6 +200,62 @@
         "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
         "reconfigure_successful": "The tariff was changed."
       }
+    },
+    "electricity_meter": {
+      "entry_type": "Electricity meter",
+      "initiate_flow": {
+        "user": "Add electricity meter",
+        "reconfigure": "Change electricity meter"
+      },
+      "step": {
+        "user": {
+          "title": "Add electricity meter",
+          "description": "A meter of the heat pump in Home Assistant: an energy sensor that counts up, or a power sensor. From tomorrow on, what it counted replaces Viessmann's own electricity values in the costs, split into heating and hot water by what the heat pump was doing. A day the meter has nothing of keeps Viessmann's values, as an estimate. The costs need an electricity tariff.",
+          "data": {
+            "device": "Device",
+            "meter": "Meter of the heat pump",
+            "rod_meter": "Meter of the heating rod (optional)",
+            "rod_in_meter": "The heating rod is on the meter of the heat pump"
+          },
+          "data_description": {
+            "device": "The heat pump the meter belongs to.",
+            "meter": "Energy in Wh, kWh or MWh (preferred), or power in W or kW. It needs statistics: the state class total, total_increasing or, for power, measurement.",
+            "rod_meter": "Only if the heating rod has a meter of its own that is not part of the meter above. Its electricity is added to heating and hot water.",
+            "rod_in_meter": "Only tells the cost sensors that their costs include the heating rod."
+          }
+        },
+        "reconfigure": {
+          "title": "Change electricity meter",
+          "description": "With another device the meter counts from tomorrow on. With another sensor for the same device it goes on, and the days counted so far stay.",
+          "data": {
+            "device": "Device",
+            "meter": "Meter of the heat pump",
+            "rod_meter": "Meter of the heating rod (optional)",
+            "rod_in_meter": "The heating rod is on the meter of the heat pump"
+          },
+          "data_description": {
+            "device": "The heat pump the meter belongs to.",
+            "meter": "Energy in Wh, kWh or MWh (preferred), or power in W or kW. It needs statistics: the state class total, total_increasing or, for power, measurement.",
+            "rod_meter": "Only if the heating rod has a meter of its own that is not part of the meter above. Its electricity is added to heating and hot water.",
+            "rod_in_meter": "Only tells the cost sensors that their costs include the heating rod."
+          }
+        }
+      },
+      "error": {
+        "meter_missing": "There is no such sensor.",
+        "meter_unit": "The sensor has to show energy in Wh, kWh or MWh, or power in W or kW.",
+        "meter_no_statistics": "The sensor has no statistics. It needs the state class total or total_increasing (energy) or measurement (power), and the recorder must not exclude it.",
+        "rod_twice": "Either the heating rod has its own meter, or it is on the meter of the heat pump.",
+        "rod_is_the_meter": "This is the meter of the heat pump."
+      },
+      "abort": {
+        "already_configured": "This device already has a meter.",
+        "every_device_has_a_meter": "Every device already has a meter. Change the one that is there.",
+        "entry_not_loaded": "ViCare Extras is not running. Please try again when it is.",
+        "no_electricity_device": "No ViCare device reports how much electricity it uses. Older heat pumps do not.",
+        "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
+        "reconfigure_successful": "The meter was changed."
+      }
     }
   },
   "issues": {
@@ -226,6 +282,10 @@
           "not_all_moved": "These entity IDs could not be handed on, because the ViCare entity is gone or another entity already uses the old entity ID:\n\n{skipped}\n\nThe repair stays open for them."
         }
       }
+    },
+    "meter_unavailable": {
+      "title": "The meter of the heat pump has no values",
+      "description": "ViCare Extras gets nothing from these sensors, or they have no statistics: {sensors}. Until they are back, the electricity costs use Viessmann's own values, as an estimate. If a sensor was renamed or removed, change the electricity meter in the settings of ViCare Extras."
     }
   },
   "exceptions": {

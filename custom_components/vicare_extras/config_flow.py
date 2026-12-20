@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -28,7 +29,12 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
 )
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_ALLOW_RAW_COMMANDS,
@@ -37,6 +43,7 @@ from .const import (
     CONF_IMPORT_GAS,
     CONF_SETTINGS_PAGE,
     DOMAIN,
+    SUBENTRY_ELECTRICITY_METER,
     SUBENTRY_ELECTRICITY_TARIFF,
     SUBENTRY_GAS_TARIFF,
     VICARE_DOMAIN,
@@ -58,10 +65,12 @@ from .costs import (
     KWH,
     BillCheck,
 )
+from .meter import CONF_DEVICE, CONF_METER, CONF_ROD_IN_METER, CONF_ROD_METER, CONF_SINCE
 from .schema import vol
 from .tariffs import (
     async_check_bill,
     check_conversion,
+    check_meter,
     check_price_entity,
     kind_units,
     number,
@@ -140,7 +149,11 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        return {SUBENTRY_GAS_TARIFF: GasTariffFlow, SUBENTRY_ELECTRICITY_TARIFF: ElectricityTariffFlow}
+        return {
+            SUBENTRY_GAS_TARIFF: GasTariffFlow,
+            SUBENTRY_ELECTRICITY_TARIFF: ElectricityTariffFlow,
+            SUBENTRY_ELECTRICITY_METER: ElectricityMeterFlow,
+        }
 
 
 class ViCareExtrasOptionsFlow(OptionsFlow):
@@ -283,6 +296,88 @@ class ElectricityTariffFlow(_TariffFlow):
             vol.Optional(CONF_PRICE_ENTITY): EntitySelector(EntitySelectorConfig(domain="sensor")),
         }
         return self._form(fields, suggested, errors, {"currency": currency})
+
+
+class ElectricityMeterFlow(ConfigSubentryFlow):
+    """The meter of a heat pump: what it counted replaces Viessmann's own electricity values."""
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        return await self._async_step(user_input, {})
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        return await self._async_step(user_input, self._get_reconfigure_subentry().data)
+
+    async def _async_step(
+        self, user_input: dict[str, Any] | None, suggested: Mapping[str, Any]
+    ) -> SubentryFlowResult:
+        entry: ViCareExtrasConfigEntry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        coordinator = entry.runtime_data
+        current = self._get_reconfigure_subentry() if self.source == SOURCE_RECONFIGURE else None
+        taken = {
+            subentry.data[CONF_DEVICE]
+            for subentry in entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_ELECTRICITY_METER
+            and (current is None or subentry.subentry_id != current.subentry_id)
+        }
+        devices = {
+            identifier: device.model
+            for identifier, device in sorted(coordinator.data.items())
+            if ELECTRICITY_COSTS.unit(device.features) and identifier not in taken
+        }
+        if current is not None:
+            # Its device may have no data right now.
+            devices.setdefault(current.data[CONF_DEVICE], current.title)
+        if not devices:
+            if taken:
+                return self.async_abort(reason="every_device_has_a_meter")
+            stale = any(not dev.features for dev in coordinator.data.values())
+            return self.async_abort(reason="no_current_data" if stale else "no_electricity_device")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            data = {key: value for key, value in user_input.items() if value not in (None, "", False)}
+            if wrong := check_meter(self.hass, data[CONF_METER]):
+                errors[CONF_METER] = wrong
+            if rod := data.get(CONF_ROD_METER):
+                if data.get(CONF_ROD_IN_METER):
+                    errors[CONF_ROD_IN_METER] = "rod_twice"
+                elif rod == data[CONF_METER]:
+                    errors[CONF_ROD_METER] = "rod_is_the_meter"
+                elif wrong := check_meter(self.hass, rod):
+                    errors[CONF_ROD_METER] = wrong
+            if not errors:
+                same = current is not None and current.data[CONF_DEVICE] == data[CONF_DEVICE]
+                # It counts from the first whole day. Another sensor for the same
+                # device goes on: the days counted so far are kept by device.
+                tomorrow = (dt_util.now().date() + timedelta(days=1)).isoformat()
+                data[CONF_SINCE] = current.data[CONF_SINCE] if current is not None and same else tomorrow
+                title = devices[data[CONF_DEVICE]]
+                unique_id = f"{SUBENTRY_ELECTRICITY_METER}_{data[CONF_DEVICE]}"
+                if current is None:
+                    return self.async_create_entry(title=title, data=data, unique_id=unique_id)
+                # The update listener of the entry reloads it.
+                return self.async_update_and_abort(entry, current, title=title, data=data, unique_id=unique_id)
+            suggested = user_input
+        sensor = EntitySelector(EntitySelectorConfig(domain="sensor"))
+        fields: dict[vol.Marker, Any] = {
+            vol.Required(CONF_DEVICE, default=next(iter(devices))): SelectSelector(
+                SelectSelectorConfig(
+                    options=[SelectOptionDict(value=identifier, label=name) for identifier, name in devices.items()],
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(CONF_METER): sensor,
+            vol.Optional(CONF_ROD_METER): sensor,
+            vol.Optional(CONF_ROD_IN_METER, default=False): BooleanSelector(),
+        }
+        return self.async_show_form(
+            step_id="user" if self.source == SOURCE_USER else "reconfigure",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), suggested),
+            errors=errors,
+        )
 
 
 class GasTariffFlow(_TariffFlow):

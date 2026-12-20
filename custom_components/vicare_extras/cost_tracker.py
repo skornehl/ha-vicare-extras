@@ -58,11 +58,11 @@ from homeassistant.components.recorder.statistics import (
     statistics_during_period,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .commands import validation_error
-from .const import DOMAIN, VICARE_DOMAIN
+from .const import DOMAIN, ISSUE_METER_UNAVAILABLE, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry
 from .cost_kinds import CostKind
 from .costs import (
@@ -91,6 +91,7 @@ from .costs import (
 )
 from .diary import Device, Diary, diary_store
 from .electricity_file import ElectricityFile
+from .meter_book import MeterBook
 from .price_book import PriceBook
 from .statistics_import import (
     CIRCUITS,
@@ -218,6 +219,7 @@ class CostTracker:
         preview: bool = False,
         file: ElectricityFile | None = None,
         prices: PriceBook | None = None,
+        meters: MeterBook | None = None,
     ) -> None:
         self.hass = hass
         self.kind = kind
@@ -234,6 +236,12 @@ class CostTracker:
         # Where they are stored
         self._file = file
         self._price_revision = 0
+        # What the meters of the devices counted; None without a meter
+        self.meters = meters
+        self._meter_revision = 0
+        # Device -> metered day -> kWh of a heating rod with a meter of its own
+        self._metered: dict[str, dict[date, float]] = {}
+        self._entry_id = entry.entry_id
         # After a reload another tracker has the diary: this one must not save.
         self._stopped = False
         # Whether our daily statistic is written too, and its parts: name as in
@@ -350,6 +358,8 @@ class CostTracker:
         }
         if self.prices is not None:
             out["price_sensors"] = self.prices.summary()
+        if self.meters is not None:
+            out["meter"] = self.meters.summary(identifier)
         if not self.kind.careful:
             return out
         # Electricity: no bills and no entered months, and its daily statistic is
@@ -424,6 +434,8 @@ class CostTracker:
             changed |= self.diary.read(snapshot, today)
         if changed:
             self._save_later()
+        if self.meters is not None:
+            self.meters.note(now, devices)
         new = not all(device.recorder_read for device in self.diary.devices.values())
         if not new:
             # A new diary waits for the recorder, so the costs do not start
@@ -435,6 +447,11 @@ class CostTracker:
                 await self.prices.async_update(now)
                 if self._stopped:
                     raise TrackerStopped
+            if self.meters is not None:
+                await self.meters.async_update(now)
+                if self._stopped:
+                    raise TrackerStopped
+                self._report_silent_meters()
             await self._async_read_recorder(now)
             if new and not self._preview:
                 # On disk before anything is written, see the module doc.
@@ -626,13 +643,15 @@ class CostTracker:
         # Which circuits must have a value, for the days and the years
         reported = {identifier: frozenset(device.reported) for identifier, device in self.diary.devices.items()}
         price_revision = self.prices.revision if self.prices is not None else 0
+        meter_revision = self.meters.revision if self.meters is not None else 0
         if (
             today == self.today
             and (basis, seen, needs_total, reported) == self._basis
-            and price_revision == self._price_revision
+            and (price_revision, meter_revision) == (self._price_revision, self._meter_revision)
         ):
             return
-        self.today, self._basis, self._price_revision = today, (basis, seen, needs_total, reported), price_revision
+        self.today, self._basis = today, (basis, seen, needs_total, reported)
+        self._price_revision, self._meter_revision = price_revision, meter_revision
         if not self._unsaved:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {}
@@ -644,6 +663,7 @@ class CostTracker:
             }
             if self.kind.careful:
                 device.mark_contradictions(self._quantities[identifier])
+            self._metered[identifier] = self._take_meter(identifier, device, self._quantities[identifier])
         used = {key: used_range(circuits.values(), seen[key]) for key, circuits in self._quantities.items()}
         self._billable = None
         self._work_out_factors()
@@ -652,6 +672,62 @@ class CostTracker:
             self._work_out_device(identifier, device, others)
         for listener in list(self._listeners):
             listener()
+
+    def _take_meter(
+        self, identifier: str, device: Device, quantities: dict[str, dict[date, Quantity]]
+    ) -> dict[date, float]:
+        """Put what the meter of a device counted in the place of Viessmann's values.
+
+        Returns the metered days with the kWh of a heating rod that has a meter
+        of its own; they are in heating and hot water. What the meter could not
+        tell apart is split like Viessmann's values of that day, all heating
+        without them. From the first day of the meter on, a day it has nothing
+        of keeps Viessmann's values as an estimate.
+        """
+        meter = self.meters.meters.get(identifier) if self.meters is not None else None
+        if meter is None or self.meters is None:
+            return {}
+        days = self.meters.days(identifier)
+        heating, hot_water = quantities.setdefault(HEATING, {}), quantities.setdefault(HOT_WATER, {})
+        total = quantities.setdefault(TOTAL, {}) if device.uses_total else quantities.get(TOTAL, {})
+        rods: dict[date, float] = {}
+        for name in CIRCUIT_NAMES:
+            circuit = quantities.get(name, {})
+            for day, quantity in circuit.items():
+                if day >= meter.since and day not in days and not quantity.estimated:
+                    circuit[day] = Quantity(quantity.value, estimated=True)
+        for day, counted in days.items():
+            known = (heating.get(day), hot_water.get(day))
+            both = sum(quantity.value for quantity in known if quantity is not None)
+            share = known[0].value / both if known[0] is not None and known[1] is not None and both > 0 else None
+            for_heating, for_hot_water = counted.meter.split(share)
+            rods[day] = 0.0
+            if counted.rod is not None:
+                rod = counted.rod.split(share)
+                for_heating, for_hot_water, rods[day] = for_heating + rod[0], for_hot_water + rod[1], sum(rod)
+            estimated = bool(counted.reasons)
+            heating[day] = Quantity(for_heating, estimated)
+            hot_water[day] = Quantity(for_hot_water, estimated)
+            if device.uses_total or day in total:
+                total[day] = Quantity(for_heating + for_hot_water, estimated)
+        return rods
+
+    def _report_silent_meters(self) -> None:
+        """A repair while a meter has no values; the days fall back to Viessmann's."""
+        assert self.meters is not None
+        issue = f"{ISSUE_METER_UNAVAILABLE}_{self._entry_id}"
+        if not self.meters.silent:
+            ir.async_delete_issue(self.hass, DOMAIN, issue)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_METER_UNAVAILABLE,
+            translation_placeholders={"sensors": ", ".join(sorted(self.meters.silent))},
+        )
 
     def check_bill(self, bill: Bill) -> BillCheck:
         """The quantity of a billing period, from the same quantities as the costs."""
@@ -719,6 +795,7 @@ class CostTracker:
             entered_only,
             strict=self.kind.careful,
             prices=self.prices.days if self.prices is not None else None,
+            metered=self._metered.get(identifier) if self.meters is not None else None,
         )
         periods = summarize(costs, self.today)
         counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}

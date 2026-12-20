@@ -26,6 +26,10 @@ SUBENTRY_GAS_TARIFF = "gas_tariff"
 # Entry data: whether the gear opens the settings page (default) or the dialog.
 CONF_SETTINGS_PAGE = "settings_page"
 SUBENTRY_ELECTRICITY_TARIFF = "electricity_tariff"
+# Config subentry with the meter of a heat pump (meter.py).
+SUBENTRY_ELECTRICITY_METER = "electricity_meter"
+# Repair issue while such a meter has no values, with the entry ID behind it.
+ISSUE_METER_UNAVAILABLE = "meter_unavailable"
 
 # How often the already-fetched PyViCare cache is re-read. This never
 # touches the network - the core integration owns all API traffic.

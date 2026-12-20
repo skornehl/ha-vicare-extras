@@ -200,6 +200,62 @@
         "no_current_data": "Von der ViCare-Integration gibt es keine aktuellen Daten. Bitte später erneut versuchen.",
         "reconfigure_successful": "Der Tarif wurde geändert."
       }
+    },
+    "electricity_meter": {
+      "entry_type": "Stromzähler",
+      "initiate_flow": {
+        "user": "Stromzähler hinzufügen",
+        "reconfigure": "Stromzähler ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Stromzähler hinzufügen",
+          "description": "Ein Zähler der Wärmepumpe in Home Assistant: ein Energiesensor, der hochzählt, oder ein Leistungssensor. Ab morgen ersetzt das, was er gezählt hat, in den Kosten die Stromwerte von Viessmann, aufgeteilt in Heizung und Warmwasser nach dem, was die Wärmepumpe gerade tat. Ein Tag, von dem der Zähler nichts hat, behält die Werte von Viessmann, als Schätzung. Die Kosten brauchen einen Stromtarif.",
+          "data": {
+            "device": "Gerät",
+            "meter": "Zähler der Wärmepumpe",
+            "rod_meter": "Zähler des Heizstabs (optional)",
+            "rod_in_meter": "Der Heizstab hängt am Zähler der Wärmepumpe"
+          },
+          "data_description": {
+            "device": "Die Wärmepumpe, zu der der Zähler gehört.",
+            "meter": "Energie in Wh, kWh oder MWh (bevorzugt) oder Leistung in W oder kW. Er braucht Statistiken: die Zustandsklasse total, total_increasing oder, bei Leistung, measurement.",
+            "rod_meter": "Nur wenn der Heizstab einen eigenen Zähler hat, der nicht im Zähler oben enthalten ist. Sein Strom wird zu Heizung und Warmwasser gezählt.",
+            "rod_in_meter": "Sagt den Kostensensoren nur, dass ihre Kosten den Heizstab enthalten."
+          }
+        },
+        "reconfigure": {
+          "title": "Stromzähler ändern",
+          "description": "Mit einem anderen Gerät zählt der Zähler ab morgen. Mit einem anderen Sensor für dasselbe Gerät läuft er weiter, und die bisher gezählten Tage bleiben.",
+          "data": {
+            "device": "Gerät",
+            "meter": "Zähler der Wärmepumpe",
+            "rod_meter": "Zähler des Heizstabs (optional)",
+            "rod_in_meter": "Der Heizstab hängt am Zähler der Wärmepumpe"
+          },
+          "data_description": {
+            "device": "Die Wärmepumpe, zu der der Zähler gehört.",
+            "meter": "Energie in Wh, kWh oder MWh (bevorzugt) oder Leistung in W oder kW. Er braucht Statistiken: die Zustandsklasse total, total_increasing oder, bei Leistung, measurement.",
+            "rod_meter": "Nur wenn der Heizstab einen eigenen Zähler hat, der nicht im Zähler oben enthalten ist. Sein Strom wird zu Heizung und Warmwasser gezählt.",
+            "rod_in_meter": "Sagt den Kostensensoren nur, dass ihre Kosten den Heizstab enthalten."
+          }
+        }
+      },
+      "error": {
+        "meter_missing": "Diesen Sensor gibt es nicht.",
+        "meter_unit": "Der Sensor muss Energie in Wh, kWh oder MWh zeigen oder Leistung in W oder kW.",
+        "meter_no_statistics": "Der Sensor hat keine Statistiken. Er braucht die Zustandsklasse total oder total_increasing (Energie) oder measurement (Leistung), und der Recorder darf ihn nicht ausschließen.",
+        "rod_twice": "Entweder hat der Heizstab einen eigenen Zähler, oder er hängt am Zähler der Wärmepumpe.",
+        "rod_is_the_meter": "Das ist der Zähler der Wärmepumpe."
+      },
+      "abort": {
+        "already_configured": "Dieses Gerät hat schon einen Zähler.",
+        "every_device_has_a_meter": "Jedes Gerät hat schon einen Zähler. Ändere den vorhandenen.",
+        "entry_not_loaded": "ViCare Extras läuft nicht. Bitte später noch einmal versuchen.",
+        "no_electricity_device": "Kein ViCare-Gerät meldet, wie viel Strom es verbraucht. Ältere Wärmepumpen tun das nicht.",
+        "no_current_data": "Es gibt gerade keine aktuellen Daten der ViCare-Integration. Bitte später noch einmal versuchen.",
+        "reconfigure_successful": "Der Zähler wurde geändert."
+      }
     }
   },
   "issues": {
@@ -226,6 +282,10 @@
           "not_all_moved": "Diese Entitäts-IDs konnten nicht übergeben werden, weil die ViCare-Entität fehlt oder eine andere Entität die alte Entitäts-ID schon nutzt:\n\n{skipped}\n\nDie Reparatur bleibt für sie offen."
         }
       }
+    },
+    "meter_unavailable": {
+      "title": "Der Zähler der Wärmepumpe liefert keine Werte",
+      "description": "ViCare Extras bekommt von diesen Sensoren nichts, oder sie haben keine Statistiken: {sensors}. Bis sie wieder da sind, rechnen die Stromkosten mit den Werten von Viessmann, als Schätzung. Wurde ein Sensor umbenannt oder entfernt, ändere den Stromzähler in den Einstellungen von ViCare Extras."
     }
   },
   "exceptions": {
