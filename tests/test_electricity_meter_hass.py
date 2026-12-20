@@ -135,7 +135,7 @@ async def test_a_day_of_the_meter(setup, hass_storage) -> None:  # noqa: F811
     await settle(hass)
     stored = hass_storage[STORE]["data"]
     assert stored["meters"][IDENT]["days"][YESTERDAY.isoformat()]["meter"] == {
-        "heating": [0.0, 0.0], "dhw": [0.0, 0.0], "unknown": [28.8, None], "windows": 288, "estimated": ["no_state"],
+        "heating": [0.0, 0.0], "dhw": [0.0, 0.0], "unknown": [28.8, 7.2], "windows": 288, "estimated": ["no_state"],
     }
     assert stored["meters"][IDENT]["empty"] == [] and "prices" not in stored
     assert stored["charging"][IDENT]["log"]
@@ -281,6 +281,77 @@ async def test_meter_and_a_price_from_a_sensor(setup, hass_storage) -> None:  # 
     assert await hass.config_entries.async_unload(setup.entry.entry_id)
     await settle(hass)
     assert {"prices", "meters", "charging"} <= hass_storage[STORE]["data"].keys()
+
+
+def _uneven() -> dict[datetime, float]:
+    """0.1 kWh per five minutes until noon yesterday, 0.3 after: 14.4 and 43.2 kWh."""
+    rows = steady(midnight(YESTERDAY), local(YESTERDAY, 11, 55))
+    return rows | steady(local(YESTERDAY, 12), local(TODAY, 11, 55), each=0.3, start=max(rows.values()))
+
+
+async def test_each_five_minutes_at_their_price(setup, hass_storage) -> None:  # noqa: F811
+    """0.20 until noon, 0.40 after, and most is used after: more than the average of the day says."""
+    hass = setup.hass
+    show(setup, midnight(YESTERDAY), 0.2)
+    show(setup, local(YESTERDAY, 12), 0.4)
+    await settle(hass)
+    await count(hass, METER, _uneven())
+    await setup.start(tariff("2025-01-01", 0.2), dynamic("2025-11-16", 0.25), meter(YESTERDAY))
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(14.4 * 0.2 + 43.2 * 0.4, abs=1e-3)
+    assert (await changes(hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(20.16 * 14 / 17, abs=1e-3)
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_kwh"], yesterday["price_source"], yesterday["energy_source"]) == (57.6, "sensor", "meter")
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    assert hass_storage[STORE]["data"]["meters"][IDENT]["days"][YESTERDAY.isoformat()]["priced_by"] == "sensor.test_price@0.25"
+
+    # A fixed price again: the quantities of the meter at that price.
+    await setup.restart()
+    subentry = setup.entry.subentries["power_2025-11-16"]
+    hass.config_entries.async_update_subentry(setup.entry, subentry, data={"valid_from": "2025-11-16", "price": 0.5})
+    await settle(hass)
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(57.6 * 0.5, abs=1e-3)
+
+    # Another sensor: the day is priced again from what the recorder has of it.
+    show(setup, local(TODAY, 12, 1), 0.1, sensor="sensor.other")
+    await settle(hass)
+    hass.config_entries.async_update_subentry(
+        setup.entry, subentry, data={"valid_from": "2025-11-16", "price": 0.5, "price_entity": "sensor.other"}
+    )
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 10))
+    # It had no price yesterday: the replacement price, an estimate.
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(57.6 * 0.5, abs=1e-3)
+    shown = (await _diagnostics(setup))["meter"]
+    assert shown["estimated_days"]["no_price"] == 2
+    assert _meter(setup).days(IDENT)[YESTERDAY].priced_by == "sensor.other@0.5"
+    # Another replacement price: the hours without a price are priced again.
+    hass.config_entries.async_update_subentry(
+        setup.entry, subentry, data={"valid_from": "2025-11-16", "price": 0.3, "price_entity": "sensor.other"}
+    )
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 20))
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(57.6 * 0.3, abs=1e-3)
+
+
+async def test_exact_day_with_a_price_from_a_sensor(setup) -> None:  # noqa: F811
+    """The meter, the log of hot water and the price of every five minutes: no estimate."""
+    hass = setup.hass
+    setup.more = [feature("heating.dhw.charging", {"active": {"type": "boolean", "value": False}})]
+    show(setup, local(YESTERDAY, 20), 0.2)
+    await settle(hass)
+    await count(hass, METER, steady(local(TODAY, 12), local(TODAY, 12, 25)))
+    await setup.start(tariff("2025-01-01", 0.2), dynamic("2025-11-16", 0.25), meter(TODAY))
+    for minute, charging, price in ((5, False, 0.2), (10, True, 0.6), (15, True, 0.6), (20, False, 0.6), (25, False, 0.6), (30, False, 0.6)):
+        if minute == 10:
+            show(setup, local(TODAY, 12, 10), price)
+            await settle(hass)
+        setup.more[0]["properties"]["active"]["value"] = charging
+        await setup.poll(local(TODAY, 12, minute))
+    today = _today(setup)
+    # Heating 12:00 to 12:10 at 0.20 and 12:20 to 12:30 at 0.60, hot water in between at 0.60.
+    assert (today.heating, today.hot_water) == (pytest.approx(0.2 * 0.2 + 0.2 * 0.6), pytest.approx(0.2 * 0.6))
+    assert (today.estimated_days, today.sensor_price_days, today.metered_days) == (0, 1, 1)
 
 
 async def test_file_that_cannot_be_read(setup, hass_storage, caplog) -> None:  # noqa: F811

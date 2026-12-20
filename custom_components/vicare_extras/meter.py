@@ -70,7 +70,8 @@ GAP = "gap"  # windows without a row of the recorder
 BACKWARDS = "backwards"  # the meter fell
 NO_STATE = "no_state"  # not known whether hot water was heated
 NOT_OVER = "not_over"  # for a day that is over: its last windows are still missing
-REASONS = (GAP, BACKWARDS, NO_STATE, NOT_OVER)
+NO_PRICE = "no_price"  # the price sensor had no value: the replacement price of the tariff
+REASONS = (GAP, BACKWARDS, NO_STATE, NOT_OVER, NO_PRICE)
 
 # The log of hot water charging forgets what is older.
 LOG_DAYS = timedelta(days=11)
@@ -212,6 +213,14 @@ class MeterDay:
     @property
     def kwh(self) -> float:
         return self.heating.kwh + self.hot_water.kwh + self.unknown.kwh
+
+    def split_cost(self, heating_share: float | None) -> tuple[float, float] | None:
+        """The same for the costs; None if a window had no price."""
+        costs = (self.heating.cost, self.hot_water.cost, self.unknown.cost)
+        if costs[0] is None or costs[1] is None or costs[2] is None:
+            return None
+        share = 1.0 if heating_share is None else heating_share
+        return costs[0] + costs[2] * share, costs[1] + costs[2] * (1 - share)
 
     def split(self, heating_share: float | None) -> tuple[float, float]:
         """Heating and hot water with the unknown part: by `heating_share`, all heating without one."""

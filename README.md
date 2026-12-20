@@ -756,7 +756,8 @@ therefore the quantity × the average price of that day. That is an estimate:
 every such day counts in `estimated_days`, and the attribute `price_source`
 of the cost sensors says `sensor`, `fixed` (the replacement price) or `mixed`
 for the period. A heat pump that runs in the cheap hours costs less than
-this.
+this. With a [meter of the heat pump](#meter-of-the-heat-pump-since-v110) the
+costs follow the price of every five minutes instead.
 
 The average of each day is stored in
 `.storage/vicare_extras.<entry>.electricity_meter`, because the recorder keeps
@@ -810,6 +811,11 @@ A day counts in `estimated_days` when
   ViCare integration: that part is split like Viessmann's values of the day,
 - the meter has nothing of the day at all: the day keeps Viessmann's values.
 
+With a [price from a sensor](#price-from-a-sensor-since-v110), each five
+minutes of the meter cost what the sensor showed in their middle. Such a day
+is no estimate any more, unless the sensor had no value for more than two
+hours: then the replacement price counts for that time.
+
 While a meter has no values for more than three hours, a repair says so. What
 each day came to is stored in the same file as the prices of a sensor,
 `.storage/vicare_extras.<entry>.electricity_meter`.
@@ -818,8 +824,10 @@ Limits:
 
 - Only for devices that report their electricity to Viessmann. A heat pump
   without those values gets no costs, with or without a meter.
-- With a [price from a sensor](#price-from-a-sensor-since-v110) the metered
-  quantity of a day is still priced at the average of that day.
+- A [price from a sensor](#price-from-a-sensor-since-v110) is worked out again
+  only as far back as the recorder keeps the states of the sensor (10 days by
+  default). When a tariff gets another sensor later, older metered days are
+  priced at the average of the day, or at the replacement price.
 - A heating rod without a meter is not counted.
 - v1.9 does not know the meter: going back there leaves it in place unused, and
   the costs use Viessmann's values again.

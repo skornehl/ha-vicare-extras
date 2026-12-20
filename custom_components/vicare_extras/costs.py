@@ -586,6 +586,17 @@ def check_bill(bill: Bill, devices: Iterable[tuple[Mapping[date, DayUse], Range 
     return check
 
 
+@dataclass(frozen=True, slots=True)
+class Metered:
+    """A day whose quantities a meter of the device counted."""
+
+    # kWh of the heating rod in them that a meter of its own counted
+    rod_kwh: float = 0.0
+    # Heating, hot water and of them the rod at the price of each five minutes;
+    # None: the quantities × the price of the day
+    costs: tuple[float, float, float] | None = None
+
+
 def daily_costs(
     heating: Mapping[date, Quantity],
     hot_water: Mapping[date, Quantity],
@@ -596,12 +607,12 @@ def daily_costs(
     entered_only: Collection[str] = (),
     strict: bool = False,
     prices: Mapping[str, Mapping[date, DayPrice]] | None = None,
-    metered: Mapping[date, float] | None = None,
+    metered: Mapping[date, Metered] | None = None,
 ) -> dict[date, DayCost]:
     """Cost of every day that has a tariff and any value, see daily_use.
 
-    `metered`: the days whose quantities a meter of the device counted, with
-    the kWh of the heating rod in them that a meter of its own counted.
+    `metered`: the days whose quantities a meter of the device counted. With
+    a price from a sensor they have their costs per five minutes: no estimate.
 
     `prices`: the average of each day by sensor, for tariffs with a price from
     a sensor (prices.py). Nobody knows at which time of the day the quantity
@@ -620,6 +631,24 @@ def daily_costs(
             if known is not None:
                 price = known.with_replacement(tariff.price)
         per_unit = factor * price
+        counted = (metered or {}).get(day)
+        if counted is not None and counted.costs is not None and tariff.price_entity is not None:
+            for_heating, for_hot_water, for_rod = counted.costs
+            out[day] = DayCost(
+                quantity=use.quantity,
+                kwh=use.quantity * factor,
+                heating=for_heating,
+                hot_water=for_hot_water,
+                energy=for_heating + for_hot_water,
+                standing=standing_charge(tariff, day, others),
+                estimated=use.estimated,
+                incomplete=use.incomplete,
+                sensor_price=True,
+                metered=True,
+                rod_kwh=counted.rod_kwh,
+                rod_cost=for_rod,
+            )
+            continue
         out[day] = DayCost(
             quantity=use.quantity,
             kwh=use.quantity * factor,
@@ -630,9 +659,9 @@ def daily_costs(
             estimated=use.estimated or tariff.price_entity is not None,
             incomplete=use.incomplete,
             sensor_price=known is not None,
-            metered=metered is not None and day in metered,
-            rod_kwh=(metered or {}).get(day, 0.0),
-            rod_cost=(metered or {}).get(day, 0.0) * per_unit,
+            metered=counted is not None,
+            rod_kwh=counted.rod_kwh if counted is not None else 0.0,
+            rod_cost=counted.rod_kwh * per_unit if counted is not None else 0.0,
         )
     return out
 

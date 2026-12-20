@@ -213,7 +213,7 @@ async def _async_start_costs(
         file = ElectricityFile(hass, entry.entry_id)
         await file.async_load()
         prices = PriceBook(hass, file, entered) if with_price else None
-        meters = MeterBook(hass, file, entered_meters) if entered_meters else None
+        meters = MeterBook(hass, file, entered_meters, entered) if entered_meters else None
     tracker = coordinator.costs[kind.name] = CostTracker(
         hass, entry, kind, entered, diary, readable, file=file, prices=prices, meters=meters
     )
