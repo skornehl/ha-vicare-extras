@@ -90,6 +90,8 @@ from .costs import (
     year_length,
 )
 from .diary import Device, Diary, diary_store
+from .electricity_file import ElectricityFile
+from .price_book import PriceBook
 from .statistics_import import (
     CIRCUITS,
     RETRY_SECONDS,
@@ -214,6 +216,8 @@ class CostTracker:
         diary: Diary | None,
         readable: bool = True,
         preview: bool = False,
+        file: ElectricityFile | None = None,
+        prices: PriceBook | None = None,
     ) -> None:
         self.hass = hass
         self.kind = kind
@@ -225,6 +229,11 @@ class CostTracker:
         self.readable = readable
         # Only collects, to answer a check without a diary; saves nothing.
         self._preview = preview
+        # Averages of the days for tariffs with a price from a sensor; None without such a tariff
+        self.prices = prices
+        # Where they are stored
+        self._file = file
+        self._price_revision = 0
         # After a reload another tracker has the diary: this one must not save.
         self._stopped = False
         # Whether our daily statistic is written too, and its parts: name as in
@@ -280,6 +289,8 @@ class CostTracker:
         does not read the file of before.
         """
         self._stopped = True
+        if self._file is not None:
+            await self._file.async_stop()
         if self.diary.devices:
             await self._store.async_save(self.diary.dump())
 
@@ -337,6 +348,8 @@ class CostTracker:
                 set().union(*(days for part, days in device.kept.items() if part in self._daily_parts))
             ),
         }
+        if self.prices is not None:
+            out["price_sensors"] = self.prices.summary()
         if not self.kind.careful:
             return out
         # Electricity: no bills and no entered months, and its daily statistic is
@@ -418,6 +431,10 @@ class CostTracker:
             self._work_out(today)
         recorder = "recorder" in self.hass.config.components and await get_instance(self.hass).async_db_ready
         if recorder:
+            if self.prices is not None:
+                await self.prices.async_update(now)
+                if self._stopped:
+                    raise TrackerStopped
             await self._async_read_recorder(now)
             if new and not self._preview:
                 # On disk before anything is written, see the module doc.
@@ -608,9 +625,14 @@ class CostTracker:
         needs_total = {identifier for identifier, device in self.diary.devices.items() if device.uses_total}
         # Which circuits must have a value, for the days and the years
         reported = {identifier: frozenset(device.reported) for identifier, device in self.diary.devices.items()}
-        if today == self.today and (basis, seen, needs_total, reported) == self._basis:
+        price_revision = self.prices.revision if self.prices is not None else 0
+        if (
+            today == self.today
+            and (basis, seen, needs_total, reported) == self._basis
+            and price_revision == self._price_revision
+        ):
             return
-        self.today, self._basis = today, (basis, seen, needs_total, reported)
+        self.today, self._basis, self._price_revision = today, (basis, seen, needs_total, reported), price_revision
         if not self._unsaved:
             self._save_later(RUNNING_SAVE_DELAY)
         self._quantities = {}
@@ -696,6 +718,7 @@ class CostTracker:
             others,
             entered_only,
             strict=self.kind.careful,
+            prices=self.prices.days if self.prices is not None else None,
         )
         periods = summarize(costs, self.today)
         counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}

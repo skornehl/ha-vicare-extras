@@ -160,14 +160,16 @@
       "step": {
         "user": {
           "title": "Stromtarif hinzufügen",
-          "description": "Ein Tarif gilt ab seinem Datum, bis der nächste beginnt. Auch ältere eintragen, dann reichen die Kosten so weit zurück wie die Mengen. Der Preis gilt für den ganzen Tag.",
+          "description": "Ein Tarif gilt ab seinem Datum, bis der nächste beginnt. Auch ältere eintragen, dann reichen die Kosten so weit zurück wie die Mengen. Der Preis ist fest oder kommt aus einem Sensor: für einen dynamischen Tarif mit einem Preis je Stunde oder Viertelstunde.",
           "data": {
             "valid_from": "Gültig ab",
-            "price": "Arbeitspreis"
+            "price": "Arbeitspreis",
+            "price_entity": "Preissensor (optional)"
           },
           "data_description": {
             "valid_from": "Erster Tag des Tarifs.",
-            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent."
+            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent. Mit einem Preissensor gilt er nur, solange der Sensor keinen Wert hat.",
+            "price_entity": "Ein Sensor mit dem aktuellen Preis in {currency}/kWh oder {currency}/MWh, brutto. Ohne Zähler der Wärmepumpe sind die Kosten eines Tages Viessmanns Menge × Durchschnittspreis dieses Tages: eine Schätzung. Für einen festen Preis leer lassen."
           }
         },
         "reconfigure": {
@@ -175,16 +177,21 @@
           "description": "Die Kosten ab dem Datum dieses Tarifs werden neu gerechnet. Die Mengen bleiben, wie sie sind.",
           "data": {
             "valid_from": "Gültig ab",
-            "price": "Arbeitspreis"
+            "price": "Arbeitspreis",
+            "price_entity": "Preissensor (optional)"
           },
           "data_description": {
             "valid_from": "Erster Tag des Tarifs.",
-            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent."
+            "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent. Mit einem Preissensor gilt er nur, solange der Sensor keinen Wert hat.",
+            "price_entity": "Ein Sensor mit dem aktuellen Preis in {currency}/kWh oder {currency}/MWh, brutto. Ohne Zähler der Wärmepumpe sind die Kosten eines Tages Viessmanns Menge × Durchschnittspreis dieses Tages: eine Schätzung. Für einen festen Preis leer lassen."
           }
         }
       },
       "error": {
-        "date_exists": "Es gibt schon einen Tarif ab diesem Datum."
+        "date_exists": "Es gibt schon einen Tarif ab diesem Datum.",
+        "price_entity_missing": "Diesen Sensor gibt es nicht.",
+        "price_unit": "Der Sensor muss einen Preis in {currency}/kWh oder {currency}/MWh zeigen.",
+        "price_not_recorded": "Der Recorder zeichnet diesen Sensor nicht auf. Die Kosten werden aus seinem Verlauf berechnet, er darf also nicht vom Recorder ausgeschlossen sein."
       },
       "abort": {
         "already_configured": "Es gibt schon einen Tarif ab diesem Datum.",

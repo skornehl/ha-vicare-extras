@@ -720,7 +720,8 @@ themselves. The statistics cannot mark a day.
 Good to know:
 
 - **One price per day.** With day and night rates enter an average; the cost is
-  then a good guess. Dynamic tariffs do not work.
+  then a good guess. For a dynamic tariff see
+  [Price from a sensor](#price-from-a-sensor-since-v110).
 - **Solar power and batteries:** the device does not know where its electricity
   comes from. The cost is what it would have been from the grid.
 - **No standing charge:** it belongs to the meter, not to the device.
@@ -733,6 +734,40 @@ Good to know:
 - **Going back** to a version before 1.9 and deleting ViCare Extras there
   leaves the file `.storage/vicare_extras.<entry>.electricity_diary` behind:
   that version does not know it. Delete it by hand.
+
+#### Price from a sensor (since v1.10)
+
+For a dynamic tariff with a price for every hour or quarter of an hour, an
+electricity tariff can take its price from a sensor of Home Assistant: choose
+it under **Price sensor** in the tariff. Like every tariff it applies from its
+first day on, so the days before keep their fixed price.
+
+- The sensor shows the current price including tax, in the currency of Home
+  Assistant per kWh or per MWh, for example `EUR/kWh` or `CHF/MWh`. A sensor
+  in cents per kWh does not work.
+- The recorder has to keep the sensor: the costs are worked out from its
+  history.
+- **Unit price** stays, as the replacement price. It counts while the sensor
+  has no value for more than two hours, and for days the recorder has nothing
+  of.
+
+Viessmann tells how much a day used, not at which time. The cost of a day is
+therefore the quantity × the average price of that day. That is an estimate:
+every such day counts in `estimated_days`, and the attribute `price_source`
+of the cost sensors says `sensor`, `fixed` (the replacement price) or `mixed`
+for the period. A heat pump that runs in the cheap hours costs less than
+this.
+
+The average of each day is stored in
+`.storage/vicare_extras.<entry>.electricity_meter`, because the recorder keeps
+the states of a sensor for some days only (10 by default). When a tariff with
+a sensor is entered for days in the past, the days the recorder still has get
+their price from the sensor, older ones the replacement price. The file
+only exists with such a tariff.
+
+Going back to v1.9 works: it uses the replacement price as the fixed price of
+the tariff, and leaves the file alone. Deleting ViCare Extras there leaves the
+file behind; delete it by hand.
 
 ## Actions
 

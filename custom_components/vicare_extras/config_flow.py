@@ -23,6 +23,8 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import (
     BooleanSelector,
     DateSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -49,6 +51,7 @@ from .costs import (
     CONF_BILL_TO,
     CONF_CALORIFIC,
     CONF_PRICE,
+    CONF_PRICE_ENTITY,
     CONF_STANDING_CHARGE,
     CONF_VALID_FROM,
     CONF_Z_NUMBER,
@@ -59,6 +62,7 @@ from .schema import vol
 from .tariffs import (
     async_check_bill,
     check_conversion,
+    check_price_entity,
     kind_units,
     number,
     tariff_title,
@@ -248,7 +252,7 @@ class _TariffFlow(ConfigSubentryFlow):
 
 
 class ElectricityTariffFlow(_TariffFlow):
-    """An electricity tariff is one price per kWh."""
+    """An electricity tariff is one price per kWh, fixed or from a sensor."""
 
     kind = ELECTRICITY_COSTS
 
@@ -262,16 +266,21 @@ class ElectricityTariffFlow(_TariffFlow):
             return self._no_device(entry.runtime_data)
         errors: dict[str, str] = {}
         if user_input is not None:
-            valid_from = cv.date(user_input[CONF_VALID_FROM]).isoformat()
-            if not self._date_exists(valid_from):
-                self._data = {**user_input, CONF_VALID_FROM: valid_from}
+            data = {key: value for key, value in user_input.items() if value not in (None, "")}
+            valid_from = data[CONF_VALID_FROM] = cv.date(data[CONF_VALID_FROM]).isoformat()
+            if self._date_exists(valid_from):
+                errors[CONF_VALID_FROM] = "date_exists"
+            if (sensor := data.get(CONF_PRICE_ENTITY)) and (wrong := check_price_entity(self.hass, sensor)):
+                errors[CONF_PRICE_ENTITY] = wrong
+            if not errors:
+                self._data = data
                 return self._save()
-            errors[CONF_VALID_FROM] = "date_exists"
             suggested = user_input
         currency = self.hass.config.currency
         fields: dict[vol.Marker, Any] = {
             vol.Required(CONF_VALID_FROM): DateSelector(),
             vol.Required(CONF_PRICE): number(f"{currency}/kWh"),
+            vol.Optional(CONF_PRICE_ENTITY): EntitySelector(EntitySelectorConfig(domain="sensor")),
         }
         return self._form(fields, suggested, errors, {"currency": currency})
 

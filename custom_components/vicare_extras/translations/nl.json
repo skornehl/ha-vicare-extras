@@ -160,14 +160,16 @@
       "step": {
         "user": {
           "title": "Stroomtarief toevoegen",
-          "description": "Een tarief geldt vanaf zijn datum totdat het volgende begint. Voer ook oudere in, dan gaan de kosten even ver terug als de hoeveelheden. Er is één prijs voor de hele dag.",
+          "description": "Een tarief geldt vanaf zijn datum totdat het volgende begint. Voer ook oudere in, dan gaan de kosten even ver terug als de hoeveelheden. De prijs is vast of komt uit een sensor: voor een dynamisch tarief met een prijs per uur of kwartier.",
           "data": {
             "valid_from": "Geldig vanaf",
-            "price": "Prijs per kWh"
+            "price": "Prijs per kWh",
+            "price_entity": "Prijssensor (optioneel)"
           },
           "data_description": {
             "valid_from": "Eerste dag van het tarief.",
-            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,30, niet 30 cent."
+            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,30, niet 30 cent. Met een prijssensor telt hij alleen zolang de sensor geen waarde heeft.",
+            "price_entity": "Een sensor met de actuele prijs in {currency}/kWh of {currency}/MWh, inclusief belasting. Zonder meter van de warmtepomp zijn de kosten van een dag de hoeveelheid van Viessmann × de gemiddelde prijs van die dag: een schatting. Laat leeg voor een vaste prijs."
           }
         },
         "reconfigure": {
@@ -175,16 +177,21 @@
           "description": "De kosten vanaf de datum van dit tarief worden opnieuw berekend. De hoeveelheden blijven zoals ze zijn.",
           "data": {
             "valid_from": "Geldig vanaf",
-            "price": "Prijs per kWh"
+            "price": "Prijs per kWh",
+            "price_entity": "Prijssensor (optioneel)"
           },
           "data_description": {
             "valid_from": "Eerste dag van het tarief.",
-            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,30, niet 30 cent."
+            "price": "Per kWh, inclusief belasting, in {currency}. Bijvoorbeeld 0,30, niet 30 cent. Met een prijssensor telt hij alleen zolang de sensor geen waarde heeft.",
+            "price_entity": "Een sensor met de actuele prijs in {currency}/kWh of {currency}/MWh, inclusief belasting. Zonder meter van de warmtepomp zijn de kosten van een dag de hoeveelheid van Viessmann × de gemiddelde prijs van die dag: een schatting. Laat leeg voor een vaste prijs."
           }
         }
       },
       "error": {
-        "date_exists": "Er is al een tarief vanaf deze datum."
+        "date_exists": "Er is al een tarief vanaf deze datum.",
+        "price_entity_missing": "Deze sensor bestaat niet.",
+        "price_unit": "De sensor moet een prijs in {currency}/kWh of {currency}/MWh tonen.",
+        "price_not_recorded": "De recorder bewaart deze sensor niet. De kosten worden uit zijn geschiedenis berekend, dus hij mag niet van de recorder zijn uitgesloten."
       },
       "abort": {
         "already_configured": "Er is al een tarief vanaf deze datum.",

@@ -362,7 +362,7 @@ async def test_add_and_change_a_tariff(setup) -> None:
     result = await _open(setup)
     assert (result["type"], result["step_id"], result["errors"]) == (FlowResultType.FORM, "user", {})
     assert result["description_placeholders"] == {"currency": "EUR"}
-    assert [str(key) for key in result["data_schema"].schema] == ["valid_from", "price"]
+    assert [str(key) for key in result["data_schema"].schema] == ["valid_from", "price", "price_entity"]
     result = await flow.async_configure(result["flow_id"], {"valid_from": "2025-1-1", "price": 0.2})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await settle(setup.hass)
@@ -374,7 +374,7 @@ async def test_add_and_change_a_tariff(setup) -> None:
     # The next one is filled in with the price of the latest; the date must differ.
     result = await _open(setup)
     suggested = {str(key): (key.description or {}).get("suggested_value") for key in result["data_schema"].schema}
-    assert suggested == {"valid_from": None, "price": 0.2}
+    assert suggested == {"valid_from": None, "price": 0.2, "price_entity": None}
     result = await flow.async_configure(result["flow_id"], {"valid_from": "2025-01-01", "price": 0.3})
     assert result["errors"] == {"valid_from": "date_exists"}
 

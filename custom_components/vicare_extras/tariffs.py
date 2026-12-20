@@ -33,8 +33,9 @@ from math import isfinite
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 from homeassistant.util import dt as dt_util
 
@@ -49,6 +50,7 @@ from .costs import (
     CONF_BILL_TO,
     CONF_CALORIFIC,
     CONF_PRICE,
+    CONF_PRICE_ENTITY,
     CONF_VALID_FROM,
     FACTOR_MAX,
     FACTOR_MIN,
@@ -58,6 +60,7 @@ from .costs import (
     conversion_factor,
     read_bill,
 )
+from .prices import unit_factor
 
 if TYPE_CHECKING:
     from .coordinator import ViCareExtrasCoordinator
@@ -142,7 +145,34 @@ def gas_units(coordinator: ViCareExtrasCoordinator) -> set[str]:
 
 def tariff_title(data: Mapping[str, Any], currency: str) -> str:
     """ISO date first, so the tariffs are listed in order."""
+    if sensor := data.get(CONF_PRICE_ENTITY):
+        return f"{data[CONF_VALID_FROM]}: {sensor}"
     return f"{data[CONF_VALID_FROM]}: {data[CONF_PRICE]:g} {currency}/kWh"
+
+
+def check_price_entity(hass: HomeAssistant, entity_id: str) -> str | None:
+    """What is wrong with a sensor as the source of the electricity price, None if it can be used.
+
+    It has to show the currency of Home Assistant per kWh or MWh, and the
+    recorder has to keep its states: the costs are worked out from them.
+    """
+    state = hass.states.get(entity_id)
+    registered = er.async_get(hass).async_get(entity_id)
+    if state is None and registered is None:
+        return "price_entity_missing"
+    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state is not None else None
+    if unit is None and registered is not None:
+        unit = registered.unit_of_measurement
+    if unit_factor(unit, hass.config.currency) is None:
+        return "price_unit"
+    if "recorder" not in hass.config.components:
+        return "price_not_recorded"
+    # Imported here: it needs the recorder.
+    from homeassistant.components.recorder import is_entity_recorded
+
+    if not is_entity_recorded(hass, entity_id):
+        return "price_not_recorded"
+    return None
 
 
 def tariff_unique_id(data: Mapping[str, Any], subentry_type: str = SUBENTRY_GAS_TARIFF) -> str:
