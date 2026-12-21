@@ -838,10 +838,12 @@ class CostTracker:
         if self.meters is not None and identifier in self.meters.meters and not any(device.circuits.values()):
             # Only the meter knows these days. Without it (removed, moved to another
             # device, its file lost) nothing could work them out again, and their
-            # rows would be cleared: the diary keeps what they cost.
+            # rows would be cleared: the diary keeps what they cost. Not the running
+            # day: a meter that falls silent may not stand for it in the end.
             for part in COSTS:
-                if values[part]:
-                    device.kept.setdefault(part, {}).update(values[part])
+                closed = {day: cost for day, cost in values[part].items() if day < self.today}
+                if closed:
+                    device.kept.setdefault(part, {}).update(closed)
         self._add_kept(device, values)
         if self._writes_daily:
             for part, (_, name) in self._daily_parts.items():
