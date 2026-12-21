@@ -256,6 +256,12 @@ async def test_meter_that_stops_in_the_day(setup) -> None:  # noqa: F811
     # The running day is no day of the meter either while it is silent.
     assert (_today(setup).metered_days, _today(setup).estimated_days) == (0, 1)
     assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is not None
+    # Also after a restart, where the stored days are there before the recorder was asked.
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    await setup.restart()
+    assert _attributes(setup, "previous_day")["energy_source"] == "viessmann"
+    assert _today(setup).metered_days == 0
     # The day before is the meter's.
     assert _meter(setup).counted(IDENT).keys() == {before}
     assert _meter(setup).days(IDENT).keys() == {before, YESTERDAY}
@@ -295,6 +301,7 @@ async def test_another_meter_then_another_price(setup) -> None:  # noqa: F811
     # Not asked for again with every look.
     with patch("custom_components.vicare_extras.meter_book.statistics_during_period") as asked:
         await setup.poll(local(TODAY, 12, 20))
+    assert asked.call_args_list
     assert all(call.args[1] >= dt_util.as_utc(midnight(TODAY)) - timedelta(days=1) for call in asked.call_args_list)
 
 

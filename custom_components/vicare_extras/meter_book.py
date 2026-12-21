@@ -224,6 +224,7 @@ class MeterBook:
             return
         if self._checked is not None and timedelta() <= now - self._checked < READ_EVERY:
             return
+        first_look = self._checked is None
         self._checked = now
         today = dt_util.as_local(now).date()
         # Not the oldest day the recorder keeps: the purge has taken a part of it already.
@@ -270,6 +271,8 @@ class MeterBook:
             read.until = now
             self._file.changed(save_soon=changed)
             self.revision += changed
+        # Which days the meter stands for depends on both, see counted().
+        self.revision += first_look or silent != self.silent
         self.silent = silent
 
     @staticmethod
