@@ -751,7 +751,8 @@ first day on, so the days before keep their fixed price.
 
 - The sensor shows the current price including tax, in the currency of Home
   Assistant per kWh or per MWh, for example `EUR/kWh` or `CHF/MWh`, or in
-  hundredths of it: `ct/kWh`, `Rp./kWh`, `p/kWh`, `øre/kWh`.
+  hundredths of it: `ct/kWh`, `Rp./kWh`, `p/kWh`, `øre/kWh`. Not for a
+  currency without hundredths, like JPY.
 - The recorder has to keep the sensor: the costs are worked out from its
   history.
 - **Unit price** stays, as the replacement price. It counts while the sensor
@@ -825,7 +826,13 @@ A day counts in `estimated_days` when
   it, and the day is its own again.
 
 When the meter of a device is changed to another sensor, the days counted so
-far stay as they are stored.
+far stay as they are stored. If their tariff gets another price sensor later,
+they are priced again from the sensor that counted them, as far as the
+recorder still has it. When a meter is removed, its days are forgotten, and
+the costs of those days are Viessmann's again.
+
+The daily statistics of a device with a meter are named `(daily, meter)`
+instead of `(daily, Viessmann)`; their IDs stay the same.
 
 With a [price from a sensor](#price-from-a-sensor-since-v110), each five
 minutes of the meter cost what the sensor showed in their middle. Such a day

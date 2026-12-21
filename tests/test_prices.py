@@ -47,6 +47,8 @@ def at(hour: float) -> datetime:
         ("øre/kWh", "NOK", 0.01),
         ("öre/kWh", "SEK", 0.01),
         ("¢/kWh", "USD", 0.01),
+        ("ct/kWh", "JPY", None),
+        ("JPY/kWh", "JPY", 1.0),
         ("ct/MWh", "EUR", 0.00001),
         ("ct/m³", "EUR", None),
         ("EUR/m³", "EUR", None),

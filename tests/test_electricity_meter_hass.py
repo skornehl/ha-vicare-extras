@@ -17,7 +17,7 @@ import pytest
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.db_schema import StatisticsShortTerm
 from homeassistant.components.recorder.models import StatisticMeanType
-from homeassistant.components.recorder.statistics import async_import_statistics
+from homeassistant.components.recorder.statistics import async_import_statistics, get_metadata
 from homeassistant.components.recorder.util import session_scope
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
@@ -177,6 +177,10 @@ async def test_stored_days_and_the_log_come_back(setup, hass_storage) -> None:  
     await setup.restart()
     await setup.poll(local(TODAY, 12, 15))
     assert (await changes(hass, HEATING))["2025-12-01"] == pytest.approx(14 * 0.25)  # before `since`
+    # Days from before the meter was entered are never counted: they are not kept either.
+    assert date(2025, 12, 1) not in _meter(setup)._read[IDENT].days
+    known = await get_instance(hass).async_add_executor_job(lambda: get_metadata(hass, statistic_ids={TOTAL}))
+    assert known[TOTAL][1]["name"].endswith("(daily, meter)")
     assert _today(setup).hot_water >= before > 0
     log = _meter(setup).logs[IDENT]
     assert [state for _, state in log.entries][-1] is True
@@ -296,7 +300,11 @@ async def test_another_meter_then_another_price(setup) -> None:  # noqa: F811
     await settle(hass)
     await setup.poll(local(TODAY, 12, 10))
     kept = _meter(setup).days(IDENT)[YESTERDAY]
-    assert (kept.meter.dump(), kept.rod.dump()) == (stored.meter.dump(), stored.rod.dump())
+    assert (kept.meter.windows, kept.rod.windows) == (288, 288)
+    assert kept.meter.kwh == pytest.approx(stored.meter.kwh)
+    # Priced again from the sensors that counted it, at the tariff of now.
+    assert (kept.counted_by, kept.rod_by, kept.priced_by) == (METER, ROD, "sensor.test_price@0.3")
+    assert _attributes(setup, "previous_day")["price_source"] == "sensor"
     assert _attributes(setup, "previous_day")["energy_kwh"] == pytest.approx(288 * 0.21, abs=0.05)
     # Not asked for again with every look.
     with patch("custom_components.vicare_extras.meter_book.statistics_during_period") as asked:
@@ -505,3 +513,26 @@ async def test_form_without_a_device(setup) -> None:  # noqa: F811
     assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
     result = await _open(setup)
     assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "entry_not_loaded")
+
+
+async def test_meter_that_was_removed(setup, hass_storage) -> None:  # noqa: F811
+    """What it counted and the log of the device go: nothing counts them again."""
+    hass = setup.hass
+    show(setup, local(YESTERDAY, 0) - timedelta(days=1), 0.2)
+    await settle(hass)
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(tariff("2025-01-01", 0.2), dynamic("2025-11-16", 0.25), meter(YESTERDAY))
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    stored = hass_storage[STORE]["data"]
+    assert YESTERDAY.isoformat() in stored["meters"][IDENT]["days"]
+    # Of a device that has no meter any more, next to the one that has.
+    stored["meters"]["another"], stored["charging"]["another"] = stored["meters"][IDENT], stored["charging"][IDENT]
+    await setup.restart()
+    assert (_meter(setup)._read.keys(), _meter(setup).logs.keys()) == ({IDENT}, {IDENT})
+
+    hass.config_entries.async_remove_subentry(setup.entry, "the_meter")
+    await settle(hass)
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    assert hass_storage[STORE]["data"].keys() == {"prices"}

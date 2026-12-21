@@ -214,6 +214,10 @@ async def _async_start_costs(
         await file.async_load()
         prices = PriceBook(hass, file, entered) if with_price else None
         meters = MeterBook(hass, file, entered_meters, entered) if entered_meters else None
+        if meters is None and file.readable and file.data.keys() & {"meters", "charging"}:
+            # The last meter was removed: its days are never counted again.
+            file.data = {name: part for name, part in file.data.items() if name not in ("meters", "charging")}
+            file.changed()
     tracker = coordinator.costs[kind.name] = CostTracker(
         hass, entry, kind, entered, diary, readable, file=file, prices=prices, meters=meters
     )

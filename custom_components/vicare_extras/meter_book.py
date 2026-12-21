@@ -68,6 +68,10 @@ class DeviceDay:
     # The price sensor and replacement price its windows were priced with, see
     # price_mark; None: a fixed price, or none
     priced_by: str | None = None
+    # The sensors that counted it: the meter, and that of the heating rod.
+    # After the meter was changed to another sensor, the day is theirs still.
+    counted_by: str | None = None
+    rod_by: str | None = None
 
     @property
     def reasons(self) -> set[str]:
@@ -78,12 +82,18 @@ class DeviceDay:
             "meter": self.meter.dump(),
             **({"rod": self.rod.dump()} if self.rod is not None else {}),
             **({"priced_by": self.priced_by} if self.priced_by is not None else {}),
+            **({"by": [self.counted_by, self.rod_by]} if self.counted_by is not None else {}),
         }
 
     @classmethod
     def load(cls, data: Mapping[str, Any]) -> DeviceDay:
+        counted_by, rod_by = data.get("by") or (None, None)
         return cls(
-            MeterDay.load(data["meter"]), MeterDay.load(data["rod"]) if "rod" in data else None, data.get("priced_by")
+            MeterDay.load(data["meter"]),
+            MeterDay.load(data["rod"]) if "rod" in data else None,
+            data.get("priced_by"),
+            counted_by,
+            rod_by,
         )
 
 
@@ -147,6 +157,13 @@ class MeterBook:
         except UNREADABLE:
             file.unreadable()
             self._read, self.logs = {}, {}
+        # A device whose meter was removed, and days from before a meter was entered anew: never counted again.
+        self._read = {identifier: read for identifier, read in self._read.items() if identifier in self.meters}
+        self.logs = {identifier: log for identifier, log in self.logs.items() if identifier in self.meters}
+        for identifier, read in self._read.items():
+            since = self.meters[identifier].since
+            read.days = {day: value for day, value in read.days.items() if day >= since}
+            read.empty = {day for day in read.empty if day >= since}
         file.keep("meters", self._dump_meters)
         file.keep("charging", self._dump_logs)
 
@@ -250,30 +267,78 @@ class MeterBook:
                 if day in main:
                     main[day].reasons.add(NO_PRICE)
             changed = False
+            kept: list[date] = []
             for day in open_days:
                 counted = main.get(day)
+                known = read.days.get(day)
                 new = (
-                    DeviceDay(counted, self._rod_day(meter, rod, day, read.days.get(day)), self._mark_on(day))
+                    DeviceDay(
+                        counted, self._rod_day(meter, rod, day, known), self._mark_on(day), meter.meter, meter.rod_meter
+                    )
                     if counted is not None
                     else None
                 )
-                known = read.days.get(day)
                 if new is None or (known is not None and new.meter.windows < known.meter.windows):
                     # What is stored stays: the recorder has less of the day now, or another sensor counts.
                     if known is not None or any(later > day for later in main):
                         # Nothing more comes for this day; without later rows the meter may still be late.
                         read.empty.add(day)
+                    if known is not None:
+                        kept.append(day)
                     continue
                 read.empty.discard(day)
                 if known != new:
                     read.days[day] = new
                     changed = True
+            changed |= await self._async_price_again(read, kept, now, log, price, replaced)
             read.until = now
             self._file.changed(save_soon=changed)
             self.revision += changed
         # Which days the meter stands for depends on both, see counted().
         self.revision += first_look or silent != self.silent
         self.silent = silent
+
+    async def _async_price_again(
+        self,
+        read: _Read,
+        days: list[date],
+        now: datetime,
+        log: ChargingLog,
+        price: Callable[[datetime], float | None],
+        replaced: set[date],
+    ) -> bool:
+        """Price days again that other sensors counted than the meter has now. Whether one changed.
+
+        A day that was kept has the costs of the price it was counted at. If
+        its tariff has another sensor or replacement price now, its five
+        minutes are asked from the sensors that counted it. A day they have
+        less of than is stored stays as it is: it costs its quantity × the
+        average price of the day then.
+        """
+        again: dict[tuple[str, str | None], list[date]] = {}
+        for day in days:
+            known = read.days[day]
+            if known.counted_by is not None and self._mark_on(day) not in (None, known.priced_by):
+                again.setdefault((known.counted_by, known.rod_by), []).append(day)
+        changed = False
+        for (counted_by, rod_by), theirs in sorted(again.items(), key=lambda item: min(item[1])):
+            first = min(theirs)
+            # Not the meters of now: their silence is no matter for a repair.
+            main = await self._async_days(counted_by, first, now, log, set(), price)
+            rod = await self._async_days(rod_by, first, now, log, set(), price) if rod_by else {}
+            for day in theirs:
+                known, counted, of_rod = read.days[day], main.get(day), rod.get(day)
+                if counted is None or counted.windows < known.meter.windows:
+                    continue
+                if known.rod is not None and (of_rod is None or of_rod.windows < known.rod.windows):
+                    continue
+                if day in replaced:
+                    counted.reasons.add(NO_PRICE)
+                read.days[day] = DeviceDay(
+                    counted, of_rod if known.rod is not None else None, self._mark_on(day), counted_by, rod_by
+                )
+                changed = True
+        return changed
 
     @staticmethod
     def _days(meter: MeterConfig, today: date) -> list[date]:

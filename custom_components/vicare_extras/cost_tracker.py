@@ -1048,10 +1048,12 @@ class CostTracker:
             changed = target
         if changed:
             label = self._daily_parts[part][0] if daily else self._cost_labels[part]
+            metered = self.meters is not None and identifier in self.meters.meters
             metadata = StatisticMetaData(
                 mean_type=StatisticMeanType.NONE,
                 has_sum=True,
-                name=f"{device.model} {label} (daily, Viessmann)",
+                # With a meter of the device the quantities are the meter's from its first day on.
+                name=f"{device.model} {label} (daily, {'meter' if metered else 'Viessmann'})",
                 source=DOMAIN,
                 statistic_id=sid,
                 unit_class=UNIT_CLASSES[device.unit] if daily else None,
