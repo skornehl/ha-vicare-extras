@@ -90,32 +90,26 @@ class DayPrice:
 
 @dataclass(frozen=True, slots=True)
 class Restart:
-    """Home Assistant started at `at`; it had stopped at `stopped`, None if nobody knows when (a crash)."""
+    """Home Assistant started at `at`; it had stopped at `stopped`."""
 
     at: datetime
-    stopped: datetime | None = None
+    stopped: datetime
 
 
 def _while_off(points: Sequence[PricePoint], restarts: Sequence[Restart]) -> list[PricePoint]:
     """Points without a price where Home Assistant went off: nobody saw the sensor from then on.
 
     Like a sensor that says it has no value, the last price goes on for HOLD
-    and ends then, until the sensor shows one again. After a crash the time it
-    went off is not known: the last time the sensor changed counts.
+    and ends then, until the sensor shows one again.
     """
-    known = sorted(point.at for point in points)
-    out = []
-    for restart in restarts:
-        stopped = restart.stopped
-        if stopped is None:
-            index = bisect_right(known, restart.at) - 1
-            if index < 0:
-                continue
-            stopped = known[index]
-        if stopped < restart.at:
-            # A moment later than a price of that very time, so it is not dropped as older.
-            out.append(PricePoint(stopped + timedelta(microseconds=1), None))
-    return out
+    if not points:
+        return []
+    # A moment later than a price of that very time, so it is not dropped as older.
+    return [
+        PricePoint(restart.stopped + timedelta(microseconds=1), None)
+        for restart in restarts
+        if restart.stopped < restart.at
+    ]
 
 
 class PriceLine:

@@ -18,7 +18,7 @@ from math import isfinite
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
-from homeassistant.components.recorder.db_schema import RecorderRuns
+from homeassistant.components.recorder.db_schema import RecorderRuns, States
 from homeassistant.components.recorder.history import state_changes_during_period
 from homeassistant.components.recorder.models import process_timestamp
 from homeassistant.components.recorder.util import session_scope
@@ -26,6 +26,8 @@ from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+
+from sqlalchemy import func
 
 from .costs import Tariff
 from .electricity_file import UNREADABLE, ElectricityFile
@@ -72,20 +74,34 @@ def _restarts(hass: HomeAssistant, start: datetime, end: datetime) -> list[Resta
     """When Home Assistant started between `start` and `end`, and when it had stopped before.
 
     From the runs the recorder writes down. A run that did not end properly
-    has no end. The first run of the database is no restart.
+    (a crash, a power cut) gets the start of the next one as its end: then the
+    last state the recorder wrote before counts, of whatever entity. The first
+    run of the database is no restart.
     """
+    restarts = []
     with session_scope(hass=hass, read_only=True) as session:
         runs = [
-            (process_timestamp(run_start), process_timestamp(run_end))
-            for run_start, run_end in session.query(RecorderRuns.start, RecorderRuns.end)
+            (process_timestamp(run_start), process_timestamp(run_end), bool(crashed))
+            for run_start, run_end, crashed in session.query(
+                RecorderRuns.start, RecorderRuns.end, RecorderRuns.closed_incorrect
+            )
             .filter(RecorderRuns.start <= end)
             .order_by(RecorderRuns.start.asc())
         ]
-    return [
-        Restart(started, stopped)
-        for (_, stopped), (started, _) in pairwise(runs)
-        if started is not None and started > start
-    ]
+        for (_, stopped, crashed), (started, _, _) in pairwise(runs):
+            if started is None or started <= start:
+                continue
+            if crashed or stopped is None or stopped >= started:
+                last = (
+                    session.query(func.max(States.last_updated_ts))
+                    .filter(States.last_updated_ts < started.timestamp())
+                    .scalar()
+                )
+                if last is None:
+                    continue
+                stopped = dt_util.utc_from_timestamp(last)
+            restarts.append(Restart(started, stopped))
+    return restarts
 
 
 def day_start(day: date) -> datetime:

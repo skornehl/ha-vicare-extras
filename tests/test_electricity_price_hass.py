@@ -190,18 +190,27 @@ async def test_file_is_saved_once_and_not_after_the_stop(hass, hass_storage) -> 
     assert hass_storage["vicare_extras.an_entry.electricity_meter"]["data"] == {"prices": {"kept": 1}}
 
 
-async def test_home_assistant_was_off_yesterday(setup) -> None:  # noqa: F811
-    """Off from 2 to 14 o'clock: the 0.20 go on until 4, then the replacement price until the sensor is back."""
+@pytest.mark.parametrize("crash", [False, True])
+async def test_home_assistant_was_off_yesterday(setup, crash: bool) -> None:  # noqa: F811
+    """Off from 2 to 14 o'clock: the 0.20 go on until 4, then the replacement price until the sensor is back.
+
+    After a crash the run ends where the next one starts; the last state written says when it went off.
+    """
     hass = setup.hass
+    stopped, restarted = dt_util.as_utc(local(YESTERDAY, 2)), dt_util.as_utc(local(YESTERDAY, 14))
+    first = {"end": restarted, "closed_incorrect": True} if crash else {"end": stopped}
     show(setup, local(BEFORE, 0), 0.2)
+    setup.freezer.move_to(stopped)
+    hass.states.async_set("sensor.test_something_else", "1")
     show(setup, local(YESTERDAY, 14, 1), 0.4)
     await settle(hass)
 
     def _runs() -> None:
+        # Before the run of this test, which stays as it is.
         with session_scope(hass=hass) as session:
-            session.query(RecorderRuns).delete()
-            session.add(RecorderRuns(start=dt_util.as_utc(local(BEFORE, 0)), end=dt_util.as_utc(local(YESTERDAY, 2))))
-            session.add(RecorderRuns(start=dt_util.as_utc(local(YESTERDAY, 14))))
+            running = session.query(RecorderRuns).order_by(RecorderRuns.start.desc()).first()
+            session.add(RecorderRuns(start=dt_util.as_utc(local(BEFORE, 0)) - timedelta(days=1), **first))
+            session.add(RecorderRuns(start=dt_util.as_utc(local(YESTERDAY, 14)), end=running.start))
 
     await get_instance(hass).async_add_executor_job(_runs)
     await setup.start(*TARIFFS)

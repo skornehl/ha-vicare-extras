@@ -179,12 +179,10 @@ def test_short_restart_changes_nothing() -> None:
     assert line.mean(at(0), at(24)) == DayPrice(pytest.approx(0.2), 1.0)
 
 
-def test_crash_counts_from_the_last_change() -> None:
-    """Nobody wrote down when it went off."""
+def test_restart_that_says_nothing() -> None:
     points = [PricePoint(at(0), 0.2), PricePoint(at(5), 0.3), PricePoint(at(16.5), 0.5)]
-    line = PriceLine(points, [Restart(at(16))])
-    assert [line.at(at(hour)) for hour in (6.9, 7.1, 16.6)] == [0.3, None, 0.5]
-    # A restart before the first price of the sensor says nothing.
-    assert PriceLine(points, [Restart(at(-1))]).at(at(1)) == 0.2
     # A stop after the restart cannot be.
     assert PriceLine(points, [Restart(at(6), at(7))]).at(at(12)) == 0.3
+    # Off before the first price of the sensor.
+    assert PriceLine(points, [Restart(at(-1), at(-5))]).at(at(1)) == 0.2
+    assert PriceLine([], [Restart(at(6), at(2))]).at(at(12)) is None
