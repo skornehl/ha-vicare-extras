@@ -243,7 +243,9 @@ async def test_price_sensor_and_meter(open_page, recorder_mock) -> None:
         result = await _send(view, "save_tariff", tariff=first["id"], revision=first["revision"], changes={"price_entity": sensor})
         assert (result["saved"], result["errors"][0]["setting"], result["errors"][0]["error"]) == (False, "price_entity", wrong)
     assert read_page_texts("en")["error"]["price_unit"].startswith("The sensor has to show a price")
-    assert read_page_texts("de")["error"]["date_exists"] == "Es gibt schon einen Tarif ab diesem Datum."
+    german = read_page_texts("de")["error"]
+    assert german["date_exists"] == "Es gibt schon einen Tarif ab diesem Datum."
+    assert german["price_unit"] != read_page_texts("en")["error"]["price_unit"]
 
     result = await _send(view, "save_tariff", tariff=first["id"], revision=first["revision"], changes={"price_entity": "sensor.test_price"})
     assert result["saved"]
