@@ -305,10 +305,21 @@ async def test_another_meter_then_another_price(setup) -> None:  # noqa: F811
     # Priced again from the sensors that counted it, at the tariff of now.
     assert (kept.counted_by, kept.rod_by, kept.priced_by) == (METER, ROD, "sensor.test_price@0.3")
     assert _attributes(setup, "previous_day")["price_source"] == "sensor"
+    # And with every further price, also after the day is settled.
+    for replacement, minute in ((0.35, 20), (0.4, 30)):
+        hass.config_entries.async_update_subentry(
+            setup.entry,
+            setup.entry.subentries["power_2025-11-16"],
+            data={"valid_from": "2025-11-16", "price": replacement, "price_entity": "sensor.test_price"},
+        )
+        await settle(hass)
+        await setup.poll(local(TODAY, 12, minute))
+        assert _meter(setup).days(IDENT)[YESTERDAY].priced_by == f"sensor.test_price@{replacement:g}"
+        assert _meter(setup).days(IDENT)[YESTERDAY].meter.windows == 288
     assert _attributes(setup, "previous_day")["energy_kwh"] == pytest.approx(288 * 0.21, abs=0.05)
     # Not asked for again with every look.
     with patch("custom_components.vicare_extras.meter_book.statistics_during_period") as asked:
-        await setup.poll(local(TODAY, 12, 20))
+        await setup.poll(local(TODAY, 12, 40))
     assert asked.call_args_list
     assert all(call.args[1] >= dt_util.as_utc(midnight(TODAY)) - timedelta(days=1) for call in asked.call_args_list)
 

@@ -831,7 +831,7 @@ they are priced again from the sensor that counted them, as far as the
 recorder still has it. When a meter is removed, its days are forgotten, and
 the costs of those days are Viessmann's again.
 
-The daily statistics of a device with a meter are named `(daily, meter)`
+The daily statistics of a device with a meter, quantities and costs, are named `(daily, meter)`
 instead of `(daily, Viessmann)`; their IDs stay the same.
 
 With a [price from a sensor](#price-from-a-sensor-since-v110), each five

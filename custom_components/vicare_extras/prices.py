@@ -59,7 +59,7 @@ SYMBOLS: Mapping[str, tuple[str, ...]] = {
 # A hundredth of the currency: as every currency may call it, and by its own name.
 CENTS = ("ct", "ct.", "cent", "cents", "c", "¢")
 # Currencies without hundredths: a cent of them is nothing.
-WHOLE = frozenset({"JPY", "KRW", "ISK", "HUF", "CLP", "PYG", "VND", "UGX", "RWF", "XAF", "XOF", "XPF", "KMF", "GNF", "DJF", "VUV"})
+WHOLE = frozenset({"JPY", "KRW", "ISK", "BIF", "CLP", "PYG", "VND", "UGX", "RWF", "XAF", "XOF", "XPF", "KMF", "GNF", "DJF", "VUV"})
 HUNDREDTHS: Mapping[str, tuple[str, ...]] = {
     "EUR": ("eurocent", "c€"),
     "CHF": ("rp", "rp.", "rappen"),

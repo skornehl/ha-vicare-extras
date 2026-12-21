@@ -105,6 +105,9 @@ class _Read:
     # Closed days the recorder had no row for: not asked for again
     empty: set[date] = field(default_factory=set)
     until: datetime | None = None
+    # The price mark a kept day was last asked for again with, from the
+    # sensors that counted it: not asked with the same one every time
+    tried: dict[date, str] = field(default_factory=dict)
 
 
 def price_mark(tariff: Tariff | None) -> str | None:
@@ -250,6 +253,7 @@ class MeterBook:
         for identifier, meter in sorted(self.meters.items()):
             read = self._read.setdefault(identifier, _Read())
             read.empty = {day for day in read.empty if day >= oldest}
+            read.tried = {day: mark for day, mark in read.tried.items() if day >= oldest}
             open_days = [
                 day
                 for day in self._days(meter, today)
@@ -271,13 +275,12 @@ class MeterBook:
             for day in open_days:
                 counted = main.get(day)
                 known = read.days.get(day)
-                new = (
-                    DeviceDay(
-                        counted, self._rod_day(meter, rod, day, known), self._mark_on(day), meter.meter, meter.rod_meter
-                    )
-                    if counted is not None
-                    else None
-                )
+                new = None
+                if counted is not None:
+                    of_rod = self._rod_day(meter, rod, day, known)
+                    # A day of the rod that was kept is its old sensor's still.
+                    rod_by = known.rod_by if known is not None and of_rod is known.rod is not None else meter.rod_meter
+                    new = DeviceDay(counted, of_rod, self._mark_on(day), meter.meter, rod_by)
                 if new is None or (known is not None and new.meter.windows < known.meter.windows):
                     # What is stored stays: the recorder has less of the day now, or another sensor counts.
                     if known is not None or any(later > day for later in main):
@@ -317,8 +320,10 @@ class MeterBook:
         """
         again: dict[tuple[str, str | None], list[date]] = {}
         for day in days:
-            known = read.days[day]
-            if known.counted_by is not None and self._mark_on(day) not in (None, known.priced_by):
+            known, mark = read.days[day], self._mark_on(day)
+            if known.counted_by is not None and mark not in (None, known.priced_by, read.tried.get(day)):
+                assert mark is not None
+                read.tried[day] = mark
                 again.setdefault((known.counted_by, known.rod_by), []).append(day)
         changed = False
         for (counted_by, rod_by), theirs in sorted(again.items(), key=lambda item: min(item[1])):
@@ -331,7 +336,10 @@ class MeterBook:
                 if counted is None or counted.windows < known.meter.windows:
                     continue
                 if known.rod is not None and (of_rod is None or of_rod.windows < known.rod.windows):
-                    continue
+                    if known.rod.windows:
+                        continue
+                    # Its meter never had the day: that stays so.
+                    of_rod = known.rod
                 if day in replaced:
                     counted.reasons.add(NO_PRICE)
                 read.days[day] = DeviceDay(
@@ -358,7 +366,10 @@ class MeterBook:
     def _other_price(self, read: _Read, day: date) -> bool:
         """Whether the tariff of a day has another sensor or replacement price than the day was priced with."""
         known, mark = read.days.get(day), self._mark_on(day)
-        return known is not None and mark is not None and known.priced_by != mark and day not in read.empty
+        if known is None or mark is None or known.priced_by == mark:
+            return False
+        # A kept day: only the sensors that counted it can say more, once for each price.
+        return day not in read.empty or (known.counted_by is not None and read.tried.get(day) != mark)
 
     async def _async_price(
         self, first: date, now: datetime
