@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 
 from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
+from .cost_kinds import ELECTRICITY_COSTS
 from .costs import HISTORY, M3, Period, month_label
 from .entity import ViCareExtrasBaseEntity
+from .tariffs import metered_devices
 
 if TYPE_CHECKING:
     from .cost_tracker import CostTracker
@@ -33,7 +35,8 @@ PERIODS = {
 def _trackers(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> Iterable[CostTracker]:
     """The kinds of energy with a tariff that the device reports, or that a meter counts for it."""
     for tracker in coordinator.costs.values():
-        metered = tracker.meters is not None and device.identifier in tracker.meters.meters
+        # By what is entered, not by what could be loaded: the sensors stay while a file cannot be read.
+        metered = tracker.kind is ELECTRICITY_COSTS and device.identifier in metered_devices(coordinator.config_entry)
         if tracker.tariffs and (tracker.kind.unit(device.features) is not None or metered):
             yield tracker
 

@@ -647,13 +647,17 @@ async def test_hot_water_of_an_older_heat_pump(setup) -> None:  # noqa: F811
 
 
 async def test_older_heat_pump_whose_meter_was_removed(setup) -> None:  # noqa: F811
-    """Its cost sensors go with the meter; the tariff stays for other devices."""
+    """Its cost sensors go with the meter. What its days cost stays in the statistics: nothing could work it out again."""
     hass = setup.hass
     _older(setup)
     await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
     await setup.start(TARIFF, meter(YESTERDAY))
     assert setup.state("electricity_cost_previous_day").state == "7.2"
+    before = {sid: await changes(hass, sid) for sid in (TOTAL, HEATING)}
+    assert before[TOTAL] == {YESTERDAY.isoformat(): pytest.approx(7.2), TODAY.isoformat(): pytest.approx(3.6)}
     hass.config_entries.async_remove_subentry(setup.entry, "the_meter")
     await settle(hass)
     await setup.poll(local(TODAY, 12, 5))
     assert entity_id(hass, "electricity_cost_previous_day") is None
+    await setup.poll(local(TODAY + timedelta(days=1), 12))
+    assert {sid: await changes(hass, sid) for sid in (TOTAL, HEATING)} == before

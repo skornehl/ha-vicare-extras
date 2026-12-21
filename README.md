@@ -810,6 +810,8 @@ the meter first, then the tariff. Its costs are what the meter counted, from
 the first day of the meter on; the days before have no costs. If it does not
 report `heating.dhw.charging` either, all of it counts as heating, and its
 days stay estimated.
+Removing its meter removes its cost sensors; what the counted days cost stays
+in the statistics.
 
 The cost sensors of a device with a meter get these attributes:
 

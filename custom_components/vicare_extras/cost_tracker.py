@@ -835,6 +835,13 @@ class CostTracker:
             "dhw": {day: cost.hot_water for day, cost in costs.items() if day in hot_water},
             "total": {day: cost.total for day, cost in costs.items()},
         }
+        if self.meters is not None and identifier in self.meters.meters and not any(device.circuits.values()):
+            # Only the meter knows these days. Without it (removed, moved to another
+            # device, its file lost) nothing could work them out again, and their
+            # rows would be cleared: the diary keeps what they cost.
+            for part in COSTS:
+                if values[part]:
+                    device.kept.setdefault(part, {}).update(values[part])
         self._add_kept(device, values)
         if self._writes_daily:
             for part, (_, name) in self._daily_parts.items():
