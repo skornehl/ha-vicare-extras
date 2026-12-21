@@ -169,7 +169,7 @@
           "data_description": {
             "valid_from": "Erster Tag des Tarifs.",
             "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent. Mit einem Preissensor gilt er nur, solange der Sensor keinen Wert hat.",
-            "price_entity": "Ein Sensor mit dem aktuellen Preis in {currency}/kWh oder {currency}/MWh, brutto. Ohne Zähler der Wärmepumpe sind die Kosten eines Tages Viessmanns Menge × Durchschnittspreis dieses Tages: eine Schätzung. Für einen festen Preis leer lassen."
+            "price_entity": "Ein Sensor mit dem aktuellen Preis in {currency}/kWh oder {currency}/MWh oder in Cent (ct/kWh), brutto. Ohne Zähler der Wärmepumpe sind die Kosten eines Tages Viessmanns Menge × Durchschnittspreis dieses Tages: eine Schätzung. Für einen festen Preis leer lassen."
           }
         },
         "reconfigure": {
@@ -183,14 +183,14 @@
           "data_description": {
             "valid_from": "Erster Tag des Tarifs.",
             "price": "Je kWh, brutto, in {currency}. Zum Beispiel 0,30, nicht 30 Cent. Mit einem Preissensor gilt er nur, solange der Sensor keinen Wert hat.",
-            "price_entity": "Ein Sensor mit dem aktuellen Preis in {currency}/kWh oder {currency}/MWh, brutto. Ohne Zähler der Wärmepumpe sind die Kosten eines Tages Viessmanns Menge × Durchschnittspreis dieses Tages: eine Schätzung. Für einen festen Preis leer lassen."
+            "price_entity": "Ein Sensor mit dem aktuellen Preis in {currency}/kWh oder {currency}/MWh oder in Cent (ct/kWh), brutto. Ohne Zähler der Wärmepumpe sind die Kosten eines Tages Viessmanns Menge × Durchschnittspreis dieses Tages: eine Schätzung. Für einen festen Preis leer lassen."
           }
         }
       },
       "error": {
         "date_exists": "Es gibt schon einen Tarif ab diesem Datum.",
         "price_entity_missing": "Diesen Sensor gibt es nicht.",
-        "price_unit": "Der Sensor muss einen Preis in {currency}/kWh oder {currency}/MWh zeigen.",
+        "price_unit": "Der Sensor muss einen Preis in {currency}/kWh oder {currency}/MWh zeigen, oder in Cent, etwa ct/kWh.",
         "price_not_recorded": "Der Recorder zeichnet diesen Sensor nicht auf. Die Kosten werden aus seinem Verlauf berechnet, er darf also nicht vom Recorder ausgeschlossen sein."
       },
       "abort": {

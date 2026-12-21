@@ -230,7 +230,7 @@ async def test_price_sensor_and_meter(open_page, recorder_mock) -> None:
     view = await open_page("heat_pump", tariff("2025-01-01", 0.3), hass_meter)
     hass = view.setup.hass
     hass.states.async_set("sensor.test_price", "0.31", {"unit_of_measurement": "EUR/kWh", "friendly_name": "Spot price"})
-    hass.states.async_set("sensor.test_cents", "31", {"unit_of_measurement": "ct/kWh"})
+    hass.states.async_set("sensor.test_cents", "31", {"unit_of_measurement": "ct/m³"})
     hass.states.async_set("sensor.test_meter", "50", {"unit_of_measurement": "kWh", "friendly_name": "Heat pump energy"})
     await settle(hass)
     electricity = (await view.get())["electricity"]

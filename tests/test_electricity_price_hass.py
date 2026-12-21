@@ -13,7 +13,11 @@ from unittest.mock import patch
 
 import pytest
 
+from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.db_schema import RecorderRuns
+from homeassistant.components.recorder.util import session_scope
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
@@ -184,6 +188,26 @@ async def test_file_is_saved_once_and_not_after_the_stop(hass, hass_storage) -> 
         await file.async_stop()
         assert delayed.call_count == 2
     assert hass_storage["vicare_extras.an_entry.electricity_meter"]["data"] == {"prices": {"kept": 1}}
+
+
+async def test_home_assistant_was_off_yesterday(setup) -> None:  # noqa: F811
+    """Off from 2 to 14 o'clock: the 0.20 go on until 4, then the replacement price until the sensor is back."""
+    hass = setup.hass
+    show(setup, local(BEFORE, 0), 0.2)
+    show(setup, local(YESTERDAY, 14, 1), 0.4)
+    await settle(hass)
+
+    def _runs() -> None:
+        with session_scope(hass=hass) as session:
+            session.query(RecorderRuns).delete()
+            session.add(RecorderRuns(start=dt_util.as_utc(local(BEFORE, 0)), end=dt_util.as_utc(local(YESTERDAY, 2))))
+            session.add(RecorderRuns(start=dt_util.as_utc(local(YESTERDAY, 14))))
+
+    await get_instance(hass).async_add_executor_job(_runs)
+    await setup.start(*TARIFFS)
+    # 4 hours at 0.20 and 10 at 0.40 (less the minute); the other 10 at the replacement price 0.25.
+    mean = (4 * 0.2 + (10 - 1 / 60) * 0.4 + (10 + 1 / 60) * 0.25) / 24
+    assert (await changes(hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(14 * mean, abs=1e-3)
 
 
 async def test_sensor_without_a_value(setup) -> None:  # noqa: F811

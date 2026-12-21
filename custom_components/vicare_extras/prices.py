@@ -33,15 +33,20 @@ def unit_factor(unit: Any, currency: str) -> float | None:
     """Factor from a sensor's unit to currency per kWh; None if it is no price in the currency.
 
     `EUR/kWh` and `EUR/MWh`, also written with the symbol of the currency
-    (`€/kWh`, `Fr./kWh`).
+    (`€/kWh`, `Fr./kWh`), and in hundredths of it (`ct/kWh`, `Rp./kWh`,
+    `p/kWh`, `øre/kWh`).
     """
     if not isinstance(unit, str) or "/" not in unit:
         return None
     money, _, energy = unit.partition("/")
-    names = {currency.casefold(), *SYMBOLS.get(currency, ())}
-    if money.strip().casefold() not in names:
+    money, per_kwh = money.strip().casefold(), PER_KWH.get(energy.strip())
+    if per_kwh is None:
         return None
-    return PER_KWH.get(energy.strip())
+    if money in {currency.casefold(), *SYMBOLS.get(currency, ())}:
+        return per_kwh
+    if money in {*CENTS, *HUNDREDTHS.get(currency, ())}:
+        return per_kwh / 100
+    return None
 
 
 # How a currency is written in units, next to its ISO code.
@@ -50,6 +55,16 @@ SYMBOLS: Mapping[str, tuple[str, ...]] = {
     "USD": ("$",),
     "GBP": ("£",),
     "CHF": ("fr.", "fr", "sfr.", "sfr"),
+}
+# A hundredth of the currency: as every currency may call it, and by its own name.
+CENTS = ("ct", "ct.", "cent", "cents", "c", "¢")
+HUNDREDTHS: Mapping[str, tuple[str, ...]] = {
+    "EUR": ("eurocent", "c€"),
+    "CHF": ("rp", "rp.", "rappen"),
+    "GBP": ("p", "pence"),
+    "SEK": ("öre", "ore"),
+    "NOK": ("øre", "ore"),
+    "DKK": ("øre", "ore"),
 }
 
 
@@ -73,10 +88,41 @@ class DayPrice:
         return self.mean * self.share + replacement * (1 - self.share)
 
 
+@dataclass(frozen=True, slots=True)
+class Restart:
+    """Home Assistant started at `at`; it had stopped at `stopped`, None if nobody knows when (a crash)."""
+
+    at: datetime
+    stopped: datetime | None = None
+
+
+def _while_off(points: Sequence[PricePoint], restarts: Sequence[Restart]) -> list[PricePoint]:
+    """Points without a price where Home Assistant went off: nobody saw the sensor from then on.
+
+    Like a sensor that says it has no value, the last price goes on for HOLD
+    and ends then, until the sensor shows one again. After a crash the time it
+    went off is not known: the last time the sensor changed counts.
+    """
+    known = sorted(point.at for point in points)
+    out = []
+    for restart in restarts:
+        stopped = restart.stopped
+        if stopped is None:
+            index = bisect_right(known, restart.at) - 1
+            if index < 0:
+                continue
+            stopped = known[index]
+        if stopped < restart.at:
+            # A moment later than a price of that very time, so it is not dropped as older.
+            out.append(PricePoint(stopped + timedelta(microseconds=1), None))
+    return out
+
+
 class PriceLine:
     """The price over time, from the points of one sensor."""
 
-    def __init__(self, points: Sequence[PricePoint]) -> None:
+    def __init__(self, points: Sequence[PricePoint], restarts: Sequence[Restart] = ()) -> None:
+        points = [*points, *_while_off(points, restarts)]
         # (from, price); None from where the sensor had no value for longer than HOLD.
         self._steps: list[tuple[datetime, float | None]] = []
         last: float | None = None

@@ -17,7 +17,7 @@ from custom_components.vicare_extras.costs import (
     read_tariff,
     summarize,
 )
-from custom_components.vicare_extras.prices import DayPrice, PriceLine, PricePoint, unit_factor
+from custom_components.vicare_extras.prices import DayPrice, PriceLine, PricePoint, Restart, unit_factor
 
 SENSOR = "sensor.test_price"
 DAY = datetime(2027, 1, 10, tzinfo=timezone.utc)
@@ -38,14 +38,24 @@ def at(hour: float) -> datetime:
         (" eur / kWh ", "EUR", 1.0),
         ("EUR/Wh", "EUR", 1000.0),
         ("EUR/kWh", "CHF", None),
-        ("ct/kWh", "EUR", None),
+        ("ct/kWh", "EUR", 0.01),
+        ("Cent/kWh", "CHF", 0.01),
+        ("Rp./kWh", "CHF", 0.01),
+        ("Rp/kWh", "EUR", None),
+        ("p/kWh", "GBP", 0.01),
+        ("p/kWh", "EUR", None),
+        ("øre/kWh", "NOK", 0.01),
+        ("öre/kWh", "SEK", 0.01),
+        ("¢/kWh", "USD", 0.01),
+        ("ct/MWh", "EUR", 0.00001),
+        ("ct/m³", "EUR", None),
         ("EUR/m³", "EUR", None),
         ("kWh", "EUR", None),
         (None, "EUR", None),
     ],
 )
 def test_unit_of_a_price(unit, currency: str, factor: float | None) -> None:
-    assert unit_factor(unit, currency) == factor
+    assert unit_factor(unit, currency) == (pytest.approx(factor) if factor else None)
 
 
 def test_price_at_a_time() -> None:
@@ -150,3 +160,31 @@ def test_a_closed_year_with_a_sensor_is_not_completed() -> None:
     fill_years(periods, {"heating": {}}, {"heating": {"2026": 3000.0}}, KWH, fixed, date(2027, 1, 4))
     assert periods.year["2026"].energy == pytest.approx(750.0)
     assert Period().sensor_price_days == 0
+
+
+def test_home_assistant_was_off() -> None:
+    """Off from 6 to 16: the price of before goes on for two hours, then nobody knows until the sensor is back."""
+    points = [PricePoint(at(0), 0.2), PricePoint(at(5), 0.3), PricePoint(at(16.5), 0.5)]
+    line = PriceLine(points, [Restart(at(16), at(6))])
+    assert [line.at(at(hour)) for hour in (5.5, 7.9, 8.1, 16.2, 16.5)] == [0.3, 0.3, None, None, 0.5]
+    assert line.mean(at(0), at(24)) == DayPrice(pytest.approx((5 * 0.2 + 3 * 0.3 + 7.5 * 0.5) / 15.5), pytest.approx(15.5 / 24))
+    # Without the restart the 0.30 would count for all of it.
+    assert PriceLine(points).at(at(12)) == 0.3
+
+
+def test_short_restart_changes_nothing() -> None:
+    """Back within two hours with the same price: no gap, also for a sensor that seldom changes."""
+    points = [PricePoint(at(0), 0.2), PricePoint(at(10, ), 0.2)]
+    line = PriceLine(points, [Restart(at(10) - timedelta(seconds=1), at(9.9))])
+    assert line.mean(at(0), at(24)) == DayPrice(pytest.approx(0.2), 1.0)
+
+
+def test_crash_counts_from_the_last_change() -> None:
+    """Nobody wrote down when it went off."""
+    points = [PricePoint(at(0), 0.2), PricePoint(at(5), 0.3), PricePoint(at(16.5), 0.5)]
+    line = PriceLine(points, [Restart(at(16))])
+    assert [line.at(at(hour)) for hour in (6.9, 7.1, 16.6)] == [0.3, None, 0.5]
+    # A restart before the first price of the sensor says nothing.
+    assert PriceLine(points, [Restart(at(-1))]).at(at(1)) == 0.2
+    # A stop after the restart cannot be.
+    assert PriceLine(points, [Restart(at(6), at(7))]).at(at(12)) == 0.3

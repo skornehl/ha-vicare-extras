@@ -12,12 +12,16 @@ has of them when a tariff with a sensor is entered.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 import logging
 from math import isfinite
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.db_schema import RecorderRuns
 from homeassistant.components.recorder.history import state_changes_during_period
+from homeassistant.components.recorder.models import process_timestamp
+from homeassistant.components.recorder.util import session_scope
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
@@ -25,7 +29,7 @@ from homeassistant.util import dt as dt_util
 
 from .costs import Tariff
 from .electricity_file import UNREADABLE, ElectricityFile
-from .prices import DayPrice, PriceLine, PricePoint, unit_factor
+from .prices import DayPrice, PriceLine, PricePoint, Restart, unit_factor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +64,28 @@ async def async_price_line(hass: HomeAssistant, sensor: str, start: datetime, en
     states = await get_instance(hass).async_add_executor_job(
         state_changes_during_period, hass, start - BEFORE_MIDNIGHT, end, sensor
     )
-    return PriceLine(price_points(states.get(sensor, []), hass.config.currency))
+    restarts = await get_instance(hass).async_add_executor_job(_restarts, hass, start, end)
+    return PriceLine(price_points(states.get(sensor, []), hass.config.currency), restarts)
+
+
+def _restarts(hass: HomeAssistant, start: datetime, end: datetime) -> list[Restart]:
+    """When Home Assistant started between `start` and `end`, and when it had stopped before.
+
+    From the runs the recorder writes down. A run that did not end properly
+    has no end. The first run of the database is no restart.
+    """
+    with session_scope(hass=hass, read_only=True) as session:
+        runs = [
+            (process_timestamp(run_start), process_timestamp(run_end))
+            for run_start, run_end in session.query(RecorderRuns.start, RecorderRuns.end)
+            .filter(RecorderRuns.start <= end)
+            .order_by(RecorderRuns.start.asc())
+        ]
+    return [
+        Restart(started, stopped)
+        for (_, stopped), (started, _) in pairwise(runs)
+        if started is not None and started > start
+    ]
 
 
 def day_start(day: date) -> datetime:
