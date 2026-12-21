@@ -819,7 +819,13 @@ A day counts in `estimated_days` when
 - the meter went backwards,
 - nobody knows what the heat pump was doing, because there was no data of the
   ViCare integration: that part is split like Viessmann's values of the day,
-- the meter has nothing of the day at all: the day keeps Viessmann's values.
+- the meter has nothing of the day, or less than nine tenths of it: ten hours
+  are not the day, so it keeps Viessmann's values. The same for the running
+  day while the meter is silent. An energy meter that comes back makes up for
+  it, and the day is its own again.
+
+When the meter of a device is changed to another sensor, the days counted so
+far stay as they are stored.
 
 With a [price from a sensor](#price-from-a-sensor-since-v110), each five
 minutes of the meter cost what the sensor showed in their middle. Such a day

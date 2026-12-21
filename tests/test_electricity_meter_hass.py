@@ -10,6 +10,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from unittest.mock import patch
+
 import pytest
 
 from homeassistant.components.recorder import get_instance
@@ -240,6 +242,60 @@ async def test_home_assistant_was_off(setup) -> None:  # noqa: F811
     await setup.start(TARIFF, meter(YESTERDAY))
     assert _attributes(setup, "previous_day")["energy_kwh"] == 28.8
     assert (await _diagnostics(setup))["meter"]["estimated_days"] == {"gap": 1, "no_state": 2}
+
+
+async def test_meter_that_stops_in_the_day(setup) -> None:  # noqa: F811
+    """It counted until 10 o'clock yesterday: ten hours are not the day, Viessmann's values are, as an estimate."""
+    hass = setup.hass
+    before = YESTERDAY - timedelta(days=1)
+    await count(hass, METER, steady(midnight(before), local(YESTERDAY, 9, 55)))
+    await setup.start(TARIFF, meter(before))
+    assert (await changes(hass, HEATING))[YESTERDAY.isoformat()] == pytest.approx(14 * 0.25)
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_source"], yesterday["metered_days"], yesterday["estimated_days"]) == ("viessmann", 0, 1)
+    # The running day is no day of the meter either while it is silent.
+    assert (_today(setup).metered_days, _today(setup).estimated_days) == (0, 1)
+    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE) is not None
+    # The day before is the meter's.
+    assert _meter(setup).counted(IDENT).keys() == {before}
+    assert _meter(setup).days(IDENT).keys() == {before, YESTERDAY}
+
+    # It is back and counted on in between: what it missed is spread over the gap.
+    await count(hass, METER, {local(TODAY, 12): 50.0 + 0.1 * 12 * 60})
+    await setup.poll(local(TODAY, 12, 10))
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_source"], yesterday["energy_kwh"]) == ("meter", pytest.approx(28.8, abs=0.15))
+    assert _today(setup).metered_days == 1
+
+
+async def test_another_meter_then_another_price(setup) -> None:  # noqa: F811
+    """The new sensor has nothing of yesterday: what the old one counted stays, also when the day is priced again."""
+    hass = setup.hass
+    show(setup, local(YESTERDAY, 0) - timedelta(days=1), 0.2)
+    await settle(hass)
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55), 0.2))
+    await count(hass, ROD, steady(midnight(YESTERDAY), local(TODAY, 11, 55), 0.01))
+    await count(hass, "sensor.test_new", steady(local(TODAY, 6), local(TODAY, 11, 55)))
+    await setup.start(tariff("2025-01-01", 0.2), dynamic("2025-11-16", 0.25), meter(YESTERDAY, rod_meter=ROD))
+    stored = _meter(setup).days(IDENT)[YESTERDAY]
+    assert (stored.meter.windows, stored.rod.windows) == (288, 288)
+
+    changed = {"device": IDENT, "meter": "sensor.test_new", "rod_meter": "sensor.test_new_rod", "since": YESTERDAY.isoformat()}
+    hass.config_entries.async_update_subentry(setup.entry, setup.entry.subentries["the_meter"], data=changed)
+    await settle(hass)
+    subentry = setup.entry.subentries["power_2025-11-16"]
+    hass.config_entries.async_update_subentry(
+        setup.entry, subentry, data={"valid_from": "2025-11-16", "price": 0.3, "price_entity": "sensor.test_price"}
+    )
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 10))
+    kept = _meter(setup).days(IDENT)[YESTERDAY]
+    assert (kept.meter.dump(), kept.rod.dump()) == (stored.meter.dump(), stored.rod.dump())
+    assert _attributes(setup, "previous_day")["energy_kwh"] == pytest.approx(288 * 0.21, abs=0.05)
+    # Not asked for again with every look.
+    with patch("custom_components.vicare_extras.meter_book.statistics_during_period") as asked:
+        await setup.poll(local(TODAY, 12, 20))
+    assert all(call.args[1] >= dt_util.as_utc(midnight(TODAY)) - timedelta(days=1) for call in asked.call_args_list)
 
 
 async def test_meter_that_is_gone(setup) -> None:  # noqa: F811

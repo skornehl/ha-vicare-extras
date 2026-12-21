@@ -53,6 +53,8 @@ _LOGGER = logging.getLogger(__name__)
 CHARGING = "heating.dhw.charging"
 # A meter without a row for this long is reported (repair issue).
 SILENT_AFTER = timedelta(hours=3)
+# The share of its five minutes a day needs for the meter to stand for it.
+MOST = 0.9
 ENERGY, POWER = "energy", "power"
 UNITS = {ENERGY: "kWh", POWER: "kW"}
 
@@ -159,6 +161,29 @@ class MeterBook:
             return {}
         return {day: value for day, value in read.days.items() if day >= meter.since}
 
+    def counted(self, identifier: str) -> Mapping[date, DeviceDay]:
+        """The days the meter stands for: not those it has too little of.
+
+        A day that is over with fewer than MOST of its five minutes, and the
+        running day while the meter is silent: the meter would say too little,
+        so Viessmann's values count for them, as an estimate. An energy meter
+        that comes back makes up for it, and the day is its own again.
+        """
+        meter, days = self.meters.get(identifier), self.days(identifier)
+        if meter is None or self._checked is None:
+            return days
+        today = dt_util.as_local(self._checked).date()
+        return {
+            day: value
+            for day, value in days.items()
+            if (
+                meter.meter not in self.silent
+                if day >= today
+                else value.meter.windows
+                >= MOST * expected_windows(day_start(day), day_start(day + timedelta(days=1)))
+            )
+        }
+
     def _dump_meters(self) -> dict[str, Any]:
         return {
             identifier: {
@@ -227,18 +252,19 @@ class MeterBook:
             for day in open_days:
                 counted = main.get(day)
                 new = (
-                    DeviceDay(counted, self._rod_day(meter, rod, day), self._mark_on(day))
+                    DeviceDay(counted, self._rod_day(meter, rod, day, read.days.get(day)), self._mark_on(day))
                     if counted is not None
                     else None
                 )
-                if new is None:
-                    changed |= read.days.pop(day, None) is not None
-                    if any(later > day for later in main):
-                        # The meter is back and has nothing for this day; before that it may still come.
+                known = read.days.get(day)
+                if new is None or (known is not None and new.meter.windows < known.meter.windows):
+                    # What is stored stays: the recorder has less of the day now, or another sensor counts.
+                    if known is not None or any(later > day for later in main):
+                        # Nothing more comes for this day; without later rows the meter may still be late.
                         read.empty.add(day)
                     continue
                 read.empty.discard(day)
-                if read.days.get(day) != new:
+                if known != new:
                     read.days[day] = new
                     changed = True
             read.until = now
@@ -264,7 +290,7 @@ class MeterBook:
     def _other_price(self, read: _Read, day: date) -> bool:
         """Whether the tariff of a day has another sensor or replacement price than the day was priced with."""
         known, mark = read.days.get(day), self._mark_on(day)
-        return known is not None and mark is not None and known.priced_by != mark
+        return known is not None and mark is not None and known.priced_by != mark and day not in read.empty
 
     async def _async_price(
         self, first: date, now: datetime
@@ -302,11 +328,19 @@ class MeterBook:
         return [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
 
     @staticmethod
-    def _rod_day(meter: MeterConfig, rod: Mapping[date, MeterDay], day: date) -> MeterDay | None:
-        """The day of the heating rod; one that is missing stays open, and the day an estimate."""
+    def _rod_day(
+        meter: MeterConfig, rod: Mapping[date, MeterDay], day: date, known: DeviceDay | None
+    ) -> MeterDay | None:
+        """The day of the heating rod; one that is missing stays open, and the day an estimate.
+
+        What is stored of it stays if the recorder has less of the day now.
+        """
         if meter.rod_meter is None:
             return None
-        return rod.get(day) or MeterDay(reasons={NOT_OVER})
+        new, stored = rod.get(day), known.rod if known is not None else None
+        if stored is not None and stored.windows > (new.windows if new is not None else 0):
+            return stored
+        return new or MeterDay(reasons={NOT_OVER})
 
     @staticmethod
     def _open(read: _Read, day: date) -> bool:
@@ -314,7 +348,7 @@ class MeterBook:
         if read.until is None or day_start(day + timedelta(days=1)) + SETTLED_AFTER > read.until:
             return True
         known = read.days.get(day)
-        return day not in read.empty if known is None else NOT_OVER in known.reasons
+        return day not in read.empty and (known is None or NOT_OVER in known.reasons)
 
     async def _async_days(
         self,

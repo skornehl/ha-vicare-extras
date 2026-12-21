@@ -74,7 +74,7 @@ NO_PRICE = "no_price"  # the price sensor had no value: the replacement price of
 REASONS = (GAP, BACKWARDS, NO_STATE, NOT_OVER, NO_PRICE)
 
 # The log of hot water charging forgets what is older.
-LOG_DAYS = timedelta(days=11)
+LOG_DAYS = timedelta(days=32)
 # Without a look at the device for this long, nobody knows what it did since.
 LOG_STALE = timedelta(minutes=10)
 
@@ -127,6 +127,10 @@ def power_windows(rows: Sequence[Row], first: datetime) -> tuple[dict[datetime, 
     return windows, {}
 
 
+def _at(entry: tuple[datetime, bool | None]) -> datetime:
+    return entry[0]
+
+
 class ChargingLog:
     """When hot water was heated: every change of `heating.dhw.charging`, None while not known."""
 
@@ -166,14 +170,14 @@ class ChargingLog:
         the few minutes until the next one.
         """
         known_until = (self.seen + LOG_STALE) if self.seen is not None else start
-        starts = [entry[0] for entry in self.entries]
-        index = bisect_right(starts, start) - 1
+        entries = self.entries
+        index = bisect_right(entries, start, key=_at) - 1
         seconds = {True: 0.0, False: 0.0, None: 0.0}
         at = start
         while at < end:
-            following = starts[index + 1] if index + 1 < len(starts) else end
+            following = entries[index + 1][0] if index + 1 < len(entries) else end
             until = min(max(following, at), end)
-            state = self.entries[index][1] if index >= 0 else None
+            state = entries[index][1] if index >= 0 else None
             if state is not None and until > known_until:
                 known = max(min(known_until, until), at)
                 seconds[state] += (known - at).total_seconds()
