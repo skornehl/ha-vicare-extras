@@ -68,6 +68,7 @@ from .cost_kinds import CostKind
 from .costs import (
     HEATING,
     HOT_WATER,
+    KWH,
     OWN,
     TOTAL,
     Bill,
@@ -434,6 +435,14 @@ class CostTracker:
         changed = self.diary.close_days(today)
         for snapshot in devices.values():
             changed |= self.diary.read(snapshot, today)
+        if self.meters is not None:
+            for identifier in self.meters.meters:
+                metered = devices.get(identifier)
+                if identifier not in self.diary.devices and metered is not None and metered.features:
+                    # It reports no electricity itself, like an older heat pump:
+                    # its costs are what the meter counted, from its first day on.
+                    self.diary.devices[identifier] = Device(metered.model, KWH)
+                    changed = True
         if changed:
             self._save_later()
         if self.meters is not None:
@@ -826,6 +835,13 @@ class CostTracker:
             "dhw": {day: cost.hot_water for day, cost in costs.items() if day in hot_water},
             "total": {day: cost.total for day, cost in costs.items()},
         }
+        if self.meters is not None and identifier in self.meters.meters and not any(device.circuits.values()):
+            # Only the meter knows these days. Without it (removed, moved to another
+            # device, its file lost) nothing could work them out again, and their
+            # rows would be cleared: the diary keeps what they cost.
+            for part in COSTS:
+                if values[part]:
+                    device.kept.setdefault(part, {}).update(values[part])
         self._add_kept(device, values)
         if self._writes_daily:
             for part, (_, name) in self._daily_parts.items():

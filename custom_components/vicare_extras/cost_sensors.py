@@ -14,8 +14,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 
 from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
+from .cost_kinds import ELECTRICITY_COSTS
 from .costs import HISTORY, M3, Period, month_label
 from .entity import ViCareExtrasBaseEntity
+from .tariffs import metered_devices
 
 if TYPE_CHECKING:
     from .cost_tracker import CostTracker
@@ -31,9 +33,11 @@ PERIODS = {
 
 
 def _trackers(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> Iterable[CostTracker]:
-    """The kinds of energy with a tariff that the device reports."""
+    """The kinds of energy with a tariff that the device reports, or that a meter counts for it."""
     for tracker in coordinator.costs.values():
-        if tracker.tariffs and tracker.kind.unit(device.features) is not None:
+        # By what is entered, not by what could be loaded: the sensors stay while a file cannot be read.
+        metered = tracker.kind is ELECTRICITY_COSTS and device.identifier in metered_devices(coordinator.config_entry)
+        if tracker.tariffs and (tracker.kind.unit(device.features) is not None or metered):
             yield tracker
 
 
@@ -119,7 +123,14 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                 }
             # Electricity of a device that only reports a total, like the auxiliary
             # power of a gas boiler, is no heating or hot water.
-            split = not kind.careful or self._tracker.diary.devices[self._identifier].splits()
+            # A meter tells them apart by what the device was doing, on the days it counted.
+            meters = self._tracker.meters
+            meter = meters.meters.get(self._identifier) if meters is not None else None
+            split = (
+                not kind.careful
+                or (meter is not None and value.metered_days > 0)
+                or self._tracker.diary.devices[self._identifier].splits()
+            )
             attrs |= {
                 "heating_cost": round(value.heating, 2) if split else None,
                 "hot_water_cost": round(value.hot_water, 2) if split else None,
@@ -135,8 +146,7 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                     if value.sensor_price_days == value.days
                     else "mixed"
                 )
-            meters = self._tracker.meters
-            if meters is not None and (meter := meters.meters.get(self._identifier)) is not None:
+            if meter is not None:
                 # Only with a meter of this device.
                 attrs |= {
                     "energy_source": (

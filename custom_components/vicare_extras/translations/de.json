@@ -196,7 +196,7 @@
       "abort": {
         "already_configured": "Es gibt schon einen Tarif ab diesem Datum.",
         "entry_not_loaded": "ViCare Extras läuft gerade nicht. Bitte erneut versuchen, sobald es läuft.",
-        "no_electricity_device": "Kein ViCare-Gerät meldet, wie viel Strom es verbraucht. Ältere Wärmepumpen tun das nicht.",
+        "no_electricity_device": "Kein ViCare-Gerät meldet, wie viel Strom es verbraucht. Ältere Wärmepumpen tun das nicht: Lege zuerst einen Stromzähler für die Wärmepumpe an.",
         "no_current_data": "Von der ViCare-Integration gibt es keine aktuellen Daten. Bitte später erneut versuchen.",
         "reconfigure_successful": "Der Tarif wurde geändert."
       }
@@ -252,7 +252,6 @@
         "already_configured": "Dieses Gerät hat schon einen Zähler.",
         "every_device_has_a_meter": "Jedes Gerät hat schon einen Zähler. Ändere den vorhandenen.",
         "entry_not_loaded": "ViCare Extras läuft nicht. Bitte später noch einmal versuchen.",
-        "no_electricity_device": "Kein ViCare-Gerät meldet, wie viel Strom es verbraucht. Ältere Wärmepumpen tun das nicht.",
         "no_current_data": "Es gibt gerade keine aktuellen Daten der ViCare-Integration. Bitte später noch einmal versuchen.",
         "reconfigure_successful": "Der Zähler wurde geändert."
       }

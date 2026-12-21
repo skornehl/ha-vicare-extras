@@ -24,10 +24,12 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.const import DOMAIN, SUBENTRY_ELECTRICITY_METER
+from custom_components.vicare_extras.const import SUBENTRY_ELECTRICITY_TARIFF
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
+from custom_components.vicare_extras.settings_page import _electricity
 
 from .common import feature, num
-from .gas_setup import IDENT, changes, local, settle
+from .gas_setup import IDENT, changes, entity_id, local, settle
 from .test_electricity_costs_hass import HEATING, HOT_WATER, TOTAL, HeatPump, setup, tariff  # noqa: F401 - fixtures
 from .test_electricity_price_hass import STORE, dynamic, show
 from .test_gas_tracker_hass import TODAY, _quiet_database  # noqa: F401 - fixtures
@@ -511,12 +513,12 @@ async def test_meter_in_the_form(setup) -> None:  # noqa: F811
 
 
 async def test_form_without_a_device(setup) -> None:  # noqa: F811
-    """An older heat pump; and one without current data."""
+    """An older heat pump can have a meter; a device without current data cannot."""
     await setup.start()
     setup.boiler.report([feature("heating.compressors.0", {"active": num(1)})], dt_util.now())
     await setup.entry.runtime_data.async_refresh()
     result = await _open(setup)
-    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_electricity_device")
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "user")
     setup.move_to(local(TODAY + timedelta(days=1)))
     await setup.entry.runtime_data.async_refresh()
     result = await _open(setup)
@@ -547,3 +549,115 @@ async def test_meter_that_was_removed(setup, hass_storage) -> None:  # noqa: F81
     assert await hass.config_entries.async_unload(setup.entry.entry_id)
     await settle(hass)
     assert hass_storage[STORE]["data"].keys() == {"prices"}
+
+
+# ------------------------------------------------- a heat pump that reports no electricity
+def _older(setup: HeatPump) -> None:  # noqa: F811
+    """The device says what it does, and nothing about its electricity."""
+    setup.features = lambda now: [feature("heating.compressors.0", {"active": num(1)}), *setup.more]
+
+
+async def test_older_heat_pump_gets_a_meter_and_a_tariff(setup) -> None:  # noqa: F811
+    """Without a meter there is nothing to price, as before. With one, the tariff can be added."""
+    hass, flow = setup.hass, setup.hass.config_entries.subentries
+    _older(setup)
+    hass.states.async_set(METER, "50", {"unit_of_measurement": "kWh", "state_class": "total_increasing"})
+    await setup.start()
+    tariff_flow = (setup.entry.entry_id, SUBENTRY_ELECTRICITY_TARIFF)
+    result = await flow.async_init(tariff_flow, context={"source": "user"})
+    assert (result["type"], result["reason"]) == (FlowResultType.ABORT, "no_electricity_device")
+    assert _electricity(hass, setup.entry, setup.entry.runtime_data) is None
+    assert entity_id(hass, "electricity_cost_previous_day") is None
+
+    result = await _open(setup)
+    assert result["type"] is FlowResultType.FORM
+    result = await flow.async_configure(result["flow_id"], {"device": IDENT, "meter": METER})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await settle(hass)
+    # No tariff yet: no costs, but the page offers to add one.
+    assert "electricity" not in setup.entry.runtime_data.costs
+    page = _electricity(hass, setup.entry, setup.entry.runtime_data)
+    assert (page["units"], page["tariffs"], len(page["without_gas"]), len(page["meters"])) == (["kWh"], [], 1, 1)
+
+    result = await flow.async_init(tariff_flow, context={"source": "user"})
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, "user")
+    result = await flow.async_configure(result["flow_id"], {"valid_from": "2025-01-01", "price": 0.25})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 5))
+    # The meter counts from tomorrow on: the sensors are there, without a value.
+    assert setup.state("electricity_cost_previous_day").state == "unknown"
+    assert setup.state("electricity_cost_current_month").state == "unknown"
+    device = setup.entry.runtime_data.costs["electricity"].diary.devices[IDENT]
+    assert (device.unit, device.uses_total, any(device.circuits.values())) == ("kWh", False, False)
+
+
+async def test_costs_of_an_older_heat_pump(setup, hass_storage) -> None:  # noqa: F811
+    """Only the meter knows what it used: no costs before its first day, all of it after."""
+    hass = setup.hass
+    _older(setup)
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(TARIFF, meter(YESTERDAY))
+    total, heating = await changes(hass, TOTAL), await changes(hass, HEATING)
+    assert total[YESTERDAY.isoformat()] == pytest.approx(28.8 * 0.25, abs=1e-3)
+    # Nobody wrote down when hot water was heated, and Viessmann has no values to split by.
+    assert heating[YESTERDAY.isoformat()] == pytest.approx(28.8 * 0.25, abs=1e-3)
+    assert (YESTERDAY - timedelta(days=1)).isoformat() not in total
+    assert min(total) == YESTERDAY.isoformat()
+
+    assert setup.state("electricity_cost_previous_day").state == "7.2"
+    yesterday = _attributes(setup, "previous_day")
+    assert (yesterday["energy_kwh"], yesterday["heating_cost"], yesterday["hot_water_cost"]) == (28.8, 7.2, 0.0)
+    assert (yesterday["energy_source"], yesterday["metered_days"], yesterday["missing_days"]) == ("meter", 1, 0)
+    month = _attributes(setup, "current_month")
+    assert (month["energy_source"], month["metered_days"]) == ("meter", 2)
+    assert setup.state("electricity_cost_previous_month").state == "unknown"
+
+    shown = await _diagnostics(setup)
+    assert (shown["unit"], shown["meter"]["days"]) == ("kWh", 2)
+    assert {circuit["first_day"] for circuit in shown["circuits"].values()} == {None}
+    page = _electricity(hass, setup.entry, setup.entry.runtime_data)
+    assert len(page["devices"]) == 1 and page["devices"][0]["summary"]["previous_day"]["cost"] == 7.2
+    assert (page["tariffs"][0]["cost"], page["tariffs"][0]["days"]) == (7.2, 1)
+
+    # The diary of such a device comes back, and nothing is written twice.
+    assert await hass.config_entries.async_unload(setup.entry.entry_id)
+    await settle(hass)
+    assert hass_storage["vicare_extras.extras_entry.electricity_diary"]["data"]["devices"][IDENT]["unit"] == "kWh"
+    assert await hass.config_entries.async_setup(setup.entry.entry_id)
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 5))
+    assert setup.state("electricity_cost_previous_day").state == "7.2"
+    assert (await changes(hass, TOTAL))[YESTERDAY.isoformat()] == pytest.approx(7.2, abs=1e-3)
+
+
+async def test_hot_water_of_an_older_heat_pump(setup) -> None:  # noqa: F811
+    """It still says when it heats hot water: the meter is split by that."""
+    hass = setup.hass
+    _older(setup)
+    setup.more = [feature("heating.dhw.charging", {"active": {"type": "boolean", "value": False}})]
+    await count(hass, METER, steady(local(TODAY, 12), local(TODAY, 12, 25)))
+    await setup.start(TARIFF, meter(TODAY))
+    for minute, charging in ((5, False), (10, True), (15, True), (20, False), (25, False), (30, False)):
+        setup.more[0]["properties"]["active"]["value"] = charging
+        await setup.poll(local(TODAY, 12, minute))
+    today = _today(setup)
+    assert (today.heating, today.hot_water) == (pytest.approx(0.4 * 0.25), pytest.approx(0.2 * 0.25))
+    assert (today.kwh, today.metered_days, today.estimated_days) == (pytest.approx(0.6), 1, 0)
+
+
+async def test_older_heat_pump_whose_meter_was_removed(setup) -> None:  # noqa: F811
+    """Its cost sensors go with the meter. What its days cost stays in the statistics: nothing could work it out again."""
+    hass = setup.hass
+    _older(setup)
+    await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
+    await setup.start(TARIFF, meter(YESTERDAY))
+    assert setup.state("electricity_cost_previous_day").state == "7.2"
+    before = {sid: await changes(hass, sid) for sid in (TOTAL, HEATING)}
+    assert before[TOTAL] == {YESTERDAY.isoformat(): pytest.approx(7.2), TODAY.isoformat(): pytest.approx(3.6)}
+    hass.config_entries.async_remove_subentry(setup.entry, "the_meter")
+    await settle(hass)
+    await setup.poll(local(TODAY, 12, 5))
+    assert entity_id(hass, "electricity_cost_previous_day") is None
+    await setup.poll(local(TODAY + timedelta(days=1), 12))
+    assert {sid: await changes(hass, sid) for sid in (TOTAL, HEATING)} == before
