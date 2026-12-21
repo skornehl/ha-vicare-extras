@@ -808,8 +808,8 @@ are therefore in heating. The costs need an electricity tariff, as before.
 A heat pump that reports no electricity of its own can have a meter too: add
 the meter first, then the tariff. Its costs are what the meter counted, from
 the first day of the meter on; the days before have no costs. If it does not
-report `heating.dhw.charging` either, all of it counts as heating, and its
-days stay estimated.
+report `heating.dhw.charging` either, all of it counts as heating, its days
+stay estimated, and `heating_cost` and `hot_water_cost` are empty.
 Removing its meter removes its cost sensors; what the counted days cost stays
 in the statistics.
 

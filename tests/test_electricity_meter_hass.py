@@ -607,7 +607,7 @@ async def test_costs_of_an_older_heat_pump(setup, hass_storage) -> None:  # noqa
 
     assert setup.state("electricity_cost_previous_day").state == "7.2"
     yesterday = _attributes(setup, "previous_day")
-    assert (yesterday["energy_kwh"], yesterday["heating_cost"], yesterday["hot_water_cost"]) == (28.8, 7.2, 0.0)
+    assert (yesterday["energy_kwh"], yesterday["heating_cost"], yesterday["hot_water_cost"]) == (28.8, None, None)
     assert (yesterday["energy_source"], yesterday["metered_days"], yesterday["missing_days"]) == ("meter", 1, 0)
     month = _attributes(setup, "current_month")
     assert (month["energy_source"], month["metered_days"]) == ("meter", 2)
@@ -644,6 +644,8 @@ async def test_hot_water_of_an_older_heat_pump(setup) -> None:  # noqa: F811
     today = _today(setup)
     assert (today.heating, today.hot_water) == (pytest.approx(0.4 * 0.25), pytest.approx(0.2 * 0.25))
     assert (today.kwh, today.metered_days, today.estimated_days) == (pytest.approx(0.6), 1, 0)
+    month = _attributes(setup, "current_month")
+    assert (month["heating_cost"], month["hot_water_cost"]) == (0.1, 0.05)
 
 
 async def test_older_heat_pump_whose_meter_was_removed(setup) -> None:  # noqa: F811
@@ -653,6 +655,8 @@ async def test_older_heat_pump_whose_meter_was_removed(setup) -> None:  # noqa: 
     await count(hass, METER, steady(midnight(YESTERDAY), local(TODAY, 11, 55)))
     await setup.start(TARIFF, meter(YESTERDAY))
     assert setup.state("electricity_cost_previous_day").state == "7.2"
+    # While the meter counts, the diary keeps closed days only: the running day may not be the meter's in the end.
+    assert set(setup.entry.runtime_data.costs["electricity"].diary.devices[IDENT].kept["total"]) == {YESTERDAY}
     before = {sid: await changes(hass, sid) for sid in (TOTAL, HEATING)}
     assert before[TOTAL] == {YESTERDAY.isoformat(): pytest.approx(7.2), TODAY.isoformat(): pytest.approx(3.6)}
     hass.config_entries.async_remove_subentry(setup.entry, "the_meter")
@@ -660,4 +664,7 @@ async def test_older_heat_pump_whose_meter_was_removed(setup) -> None:  # noqa: 
     await setup.poll(local(TODAY, 12, 5))
     assert entity_id(hass, "electricity_cost_previous_day") is None
     await setup.poll(local(TODAY + timedelta(days=1), 12))
-    assert {sid: await changes(hass, sid) for sid in (TOTAL, HEATING)} == before
+    for sid in (TOTAL, HEATING):
+        assert (await changes(hass, sid))[YESTERDAY.isoformat()] == pytest.approx(7.2)
+    kept = setup.entry.runtime_data.costs["electricity"].diary.devices[IDENT].kept
+    assert kept["total"][YESTERDAY] == kept["heating"][YESTERDAY] == pytest.approx(7.2)
