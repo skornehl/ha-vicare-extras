@@ -123,11 +123,13 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                 }
             # Electricity of a device that only reports a total, like the auxiliary
             # power of a gas boiler, is no heating or hot water.
-            # A meter tells them apart by what the device was doing.
+            # A meter tells them apart by what the device was doing, on the days it counted.
             meters = self._tracker.meters
             meter = meters.meters.get(self._identifier) if meters is not None else None
             split = (
-                not kind.careful or meter is not None or self._tracker.diary.devices[self._identifier].splits()
+                not kind.careful
+                or (meter is not None and value.metered_days > 0)
+                or self._tracker.diary.devices[self._identifier].splits()
             )
             attrs |= {
                 "heating_cost": round(value.heating, 2) if split else None,
