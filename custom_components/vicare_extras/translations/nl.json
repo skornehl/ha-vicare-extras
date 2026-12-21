@@ -1514,6 +1514,13 @@
     "page_diagnostics": "Diagnose",
     "page_diagnostics_text": "Om bij een probleemmelding te voegen. Zonder prijzen en rekeningen.",
     "page_dialog_note": "De dialogen en acties van ViCare Extras blijven zoals ze zijn. Onder ⋮ → Opnieuw configureren kun je instellen dat het tandwiel weer het optiedialoog opent.",
-    "page_page_version": "pagina {version}"
+    "page_page_version": "pagina {version}",
+    "page_fixed_price": "Geen sensor: vaste prijs",
+    "page_price_from": "Prijs van {sensor}",
+    "page_replacement": "anders {price}",
+    "page_meters": "Meter van de warmtepomp",
+    "page_meters_text": "Wat hij heeft geteld, vervangt in de kosten de stroomwaarden van Viessmann. Toevoegen of wijzigen onder Instellingen → Apparaten & diensten → ViCare Extras.",
+    "page_meter_rod": "Verwarmingselement: {sensor}",
+    "page_meter_rod_in": "met verwarmingselement"
   }
 }

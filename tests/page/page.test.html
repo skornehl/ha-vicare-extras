@@ -689,12 +689,17 @@ async function electricity() {
   check("its tariff, in ct", page.text.includes("28.00 ct per kWh") && !page.text.includes("per year"), page.text.slice(0, 600));
   await page.press(`electricity_tariff:${power.id}`);
   const form = `electricity_tariff:${power.id}`;
-  is("a date and a price, nothing else", labels(page, form), [TEXTS.en.label.electricity_tariff.valid_from, TEXTS.en.label.electricity_tariff.price]);
+  is("a date, a price and a price sensor", labels(page, form), [TEXTS.en.label.electricity_tariff.valid_from, TEXTS.en.label.electricity_tariff.price, TEXTS.en.label.electricity_tariff.price_entity]);
+  is("no sensor so far", [page.at(`${form}:price_entity`).value, [...page.at(`${form}:price_entity`).options].map((o) => o.textContent)], ["", ["No sensor: fixed price", "Spot price (sensor.test_price)"]]);
+  check("the meter of the heat pump is shown", page.text.includes("Meter of the heat pump") && page.text.includes("Heat pump energy · with the heating rod"), page.text.slice(0, 1500));
   await page.press(`help:f-${form}-price`);
   check("the help of the price is in the unit it is typed in", page.text.includes("Including tax, in ct per kWh.") && !page.text.includes("not 30 cents"), page.text.slice(0, 900));
   await page.type(`${form}:price`, "31,5");
   await page.press(`${form}:save`);
   is("a stored one is sent without its kind", page.sent("save_tariff").map((m) => [m.tariff, m.kind, m.changes, m.revision]), [[power.id, undefined, { price: 0.315 }, power.revision]]);
+  await page.date(`${form}:price_entity`, "sensor.test_price");
+  await page.press(`${form}:save`);
+  is("the price sensor is sent", page.sent("save_tariff").at(-1).changes.price_entity, "sensor.test_price");
   await page.press(`${form}`);
   await page.press("electricity_tariff:add");
   is("a new one starts with the latest price", page.at("electricity_tariff:new:price").value, "28");

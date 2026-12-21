@@ -739,7 +739,8 @@ Good to know:
 
 For a dynamic tariff with a price for every hour or quarter of an hour, an
 electricity tariff can take its price from a sensor of Home Assistant: choose
-it under **Price sensor** in the tariff. Like every tariff it applies from its
+it under **Price sensor** in the tariff, in the dialog or on the
+[settings page](#settings-page-since-v17). Like every tariff it applies from its
 first day on, so the days before keep their fixed price.
 
 - The sensor shows the current price including tax, in the currency of Home
@@ -788,6 +789,7 @@ Devices & services → ViCare Extras → Add electricity meter**.
   attributes.
 
 The meter counts from the day after it was entered, one meter per device. The
+settings page shows it on the electricity tab; it is changed in the dialog. The
 quantities come from the five-minute statistics of the recorder. Each five
 minutes go to hot water while the heat pump reported `heating.dhw.charging`,
 and to heating for the rest: cooling and what the device uses while it rests

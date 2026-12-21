@@ -41,6 +41,7 @@ VERSIONS = {
     "5": "fdb6684a8d9f99d12c4d006402ca872f83e904da04e9095864b4fbfb894eab9f",
     "6": "072277629f330ea86cbce83cce9a212b75fb4d6a8e569c2cfa8b3d9d344a615d",
     "7": "374649d2115e3d78423fb44923332cede2b8e28833810374d6dace667ac2d01f",
+    "8": "81775e7bc9007f74a3d97326e873b965269ae30db326a5cac2ffffa710033ff9",
 }
 TEST_PAGE = Path(__file__).parent / "page" / "page.test.html"
 SCRIPT = PAGE_FILE.read_text("utf-8")
@@ -185,6 +186,11 @@ async def test_the_page_in_a_browser(frontend, page) -> None:  # noqa: F811
     assert (await view.client.receive_json())["result"]["saved"]
     await settle(view.setup.hass)
     both = await view.get()
+    # Invented: a sensor with a price, and a meter of the device.
+    both["electricity"]["price_sensors"] = [{"id": "sensor.test_price", "name": "Spot price"}]
+    both["electricity"]["meters"] = [
+        {"device": "Heat pump", "meter": "Heat pump energy", "rod_meter": None, "rod_in_meter": True, "since": "2025-12-11"}
+    ]
     texts = {language: read_page_texts(language) for language in ("en", "de")}
     custom = _panel(view.setup.hass).config["_panel_custom"]
     data = json.dumps({"answer": answer, "both": both, "texts": texts, "element": custom["name"]}).replace("</", "<\\/")

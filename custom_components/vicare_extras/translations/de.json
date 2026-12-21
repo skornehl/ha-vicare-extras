@@ -1514,6 +1514,13 @@
     "page_diagnostics": "Diagnosedaten",
     "page_diagnostics_text": "Zum Anhängen an einen Fehlerbericht. Ohne Preise und Rechnungen.",
     "page_dialog_note": "Die Dialoge und Aktionen von ViCare Extras bleiben, wie sie sind. Unter ⋮ → Neu konfigurieren lässt sich einstellen, dass das Zahnrad wieder den Optionsdialog öffnet.",
-    "page_page_version": "Seite {version}"
+    "page_page_version": "Seite {version}",
+    "page_fixed_price": "Kein Sensor: fester Preis",
+    "page_price_from": "Preis von {sensor}",
+    "page_replacement": "sonst {price}",
+    "page_meters": "Zähler der Wärmepumpe",
+    "page_meters_text": "Was er gezählt hat, ersetzt in den Kosten die Stromwerte von Viessmann. Hinzufügen oder ändern unter Einstellungen → Geräte & Dienste → ViCare Extras.",
+    "page_meter_rod": "Heizstab: {sensor}",
+    "page_meter_rod_in": "mit Heizstab"
   }
 }

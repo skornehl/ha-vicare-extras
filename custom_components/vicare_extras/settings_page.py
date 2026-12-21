@@ -46,6 +46,7 @@ from homeassistant.components.websocket_api.decorators import (
     websocket_command,
 )
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState, ConfigSubentry
+from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv, device_registry as dr
@@ -59,6 +60,7 @@ from .const import (
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
     DOMAIN,
+    SUBENTRY_ELECTRICITY_METER,
     VICARE_DOMAIN,
 )
 from .cost_kinds import ELECTRICITY_COSTS, GAS_COSTS, CostKind
@@ -71,6 +73,7 @@ from .costs import (
     CONF_BILL_TO,
     CONF_CALORIFIC,
     CONF_PRICE,
+    CONF_PRICE_ENTITY,
     CONF_STANDING_CHARGE,
     CONF_VALID_FROM,
     CONF_Z_NUMBER,
@@ -86,12 +89,15 @@ from .gas_actions import CIRCUITS, SCHEMA_IMPORT, months_lock, read_months, stil
 from .months_table import read_table
 from .schema import vol
 from .texts import read_page_texts
+from .meter import read_meter
+from .prices import unit_factor
 from .tariffs import (
     BillPlan,
     Span,
     async_check_bill,
     best_bill,
     check_conversion,
+    check_price_entity,
     gas_tariffs,
     boolean,
     finite,
@@ -121,7 +127,7 @@ _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # browser keeps a page under its name until it loads everything again, so after
 # an update only a new name brings the new page. The file takes the version from
 # its address.
-PAGE_VERSION = "7"
+PAGE_VERSION = "8"
 PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
 PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
 PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"
@@ -408,7 +414,38 @@ def _electricity(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExt
             for i, (subentry, span) in enumerate(zip(subentries, known, strict=True))
         ],
         "devices": _devices(hass, entry, tracker, today, months=False) if tracker else [],
+        "price_sensors": _price_sensors(hass, subentries),
+        "meters": [
+            {
+                "device": names.get(meter.device) or subentry.title,
+                "meter": _sensor_name(hass, meter.meter),
+                "rod_meter": _sensor_name(hass, meter.rod_meter) if meter.rod_meter else None,
+                "rod_in_meter": meter.rod_in_meter,
+                "since": meter.since.isoformat(),
+            }
+            for subentry in entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_ELECTRICITY_METER and (meter := read_meter(subentry.data))
+        ],
     }
+
+
+def _sensor_name(hass: HomeAssistant, entity_id: str) -> str:
+    state = hass.states.get(entity_id)
+    return str(state.name) if state is not None else entity_id
+
+
+def _price_sensors(hass: HomeAssistant, subentries: list[ConfigSubentry]) -> list[dict[str, str]]:
+    """The sensors a tariff can take its price from, and those the tariffs name."""
+    found = {
+        state.entity_id
+        for state in hass.states.async_all("sensor")
+        if unit_factor(state.attributes.get(ATTR_UNIT_OF_MEASUREMENT), hass.config.currency) is not None
+    }
+    found |= {sensor for subentry in subentries if (sensor := subentry.data.get(CONF_PRICE_ENTITY))}
+    return sorted(
+        ({"id": entity_id, "name": _sensor_name(hass, entity_id)} for entity_id in found),
+        key=lambda sensor: (sensor["name"].lower(), sensor["id"]),
+    )
 
 
 def _missing(tracker: CostTracker, first: date, last: date, today: date) -> list[list[str]]:
@@ -691,7 +728,7 @@ def websocket_save_tariff(hass: HomeAssistant, connection: ActiveConnection, msg
         if kind is GAS_COSTS:
             data = _changed_tariff(entry, current, msg["changes"], gas_units(coordinator))
         else:
-            data = _changed_electricity_tariff(entry, current, msg["changes"], coordinator)
+            data = _changed_electricity_tariff(hass, entry, current, msg["changes"], coordinator)
         _store_tariff(hass, entry, current, data, kind)
         _LOGGER.info(
             "Changed on the settings page, %s tariff %s: %s", kind.name, key or "new", ", ".join(sorted(msg["changes"]))
@@ -759,9 +796,9 @@ def _changed_tariff(
 
 
 def _changed_electricity_tariff(
-    entry: ConfigEntry, current: ConfigSubentry | None, changes: Mapping[str, Any], coordinator: ViCareExtrasCoordinator
+    hass: HomeAssistant, entry: ConfigEntry, current: ConfigSubentry | None, changes: Mapping[str, Any], coordinator: ViCareExtrasCoordinator
 ) -> dict[str, Any]:
-    """An electricity tariff as it will be stored: a date and a price, as in its dialog."""
+    """An electricity tariff as it will be stored: a date, a price and maybe a price sensor, as in its dialog."""
     kind = ELECTRICITY_COSTS
     if not kind_units(coordinator, kind):
         stale = any(not device.features for device in coordinator.data.values())
@@ -772,6 +809,16 @@ def _changed_electricity_tariff(
     else:
         data = {k: v for k, v in (dict(tariffs[-1].data) if tariffs else {}).items() if k != CONF_VALID_FROM}
     for name, value in changes.items():
+        if name == CONF_PRICE_ENTITY:
+            if value in (None, ""):
+                data.pop(name, None)
+            elif not isinstance(value, str):
+                raise _Wrong(name, "invalid")
+            elif wrong := check_price_entity(hass, value):
+                raise _Wrong(name, wrong, {"currency": hass.config.currency})
+            else:
+                data[name] = value
+            continue
         if name not in ELECTRICITY_FIELDS:
             raise _Wrong(name, "unknown")
         try:

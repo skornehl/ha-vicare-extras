@@ -74,6 +74,9 @@ def read_page_texts(language: str) -> dict[str, Any]:
         try:
             electricity = data["config_subentries"]["electricity_tariff"]
             _add_step(texts, "electricity_tariff", electricity["step"]["user"])
+            # What is wrong with a price sensor; the errors of gas stay as they are.
+            gas = data["config_subentries"]["gas_tariff"]["error"]
+            texts["error"] |= {key: text for key, text in electricity["error"].items() if key not in gas}
             # Why there is nothing to store: no device reports its electricity.
             texts["error"] |= {key: text for key, text in electricity["abort"].items() if key.startswith("no_")}
         except Exception as err:  # noqa: BLE001 - the page shows what there is
