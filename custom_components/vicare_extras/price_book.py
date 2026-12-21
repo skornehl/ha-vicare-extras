@@ -12,20 +12,26 @@ has of them when a tariff with a sensor is entered.
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from itertools import pairwise
 import logging
 from math import isfinite
 from typing import Any
 
 from homeassistant.components.recorder import get_instance
+from homeassistant.components.recorder.db_schema import RecorderRuns, States
 from homeassistant.components.recorder.history import state_changes_during_period
+from homeassistant.components.recorder.models import process_timestamp
+from homeassistant.components.recorder.util import session_scope
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
+from sqlalchemy import func
+
 from .costs import Tariff
 from .electricity_file import UNREADABLE, ElectricityFile
-from .prices import DayPrice, PriceLine, PricePoint, unit_factor
+from .prices import DayPrice, PriceLine, PricePoint, Restart, unit_factor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -60,7 +66,42 @@ async def async_price_line(hass: HomeAssistant, sensor: str, start: datetime, en
     states = await get_instance(hass).async_add_executor_job(
         state_changes_during_period, hass, start - BEFORE_MIDNIGHT, end, sensor
     )
-    return PriceLine(price_points(states.get(sensor, []), hass.config.currency))
+    restarts = await get_instance(hass).async_add_executor_job(_restarts, hass, start, end)
+    return PriceLine(price_points(states.get(sensor, []), hass.config.currency), restarts)
+
+
+def _restarts(hass: HomeAssistant, start: datetime, end: datetime) -> list[Restart]:
+    """When Home Assistant started between `start` and `end`, and when it had stopped before.
+
+    From the runs the recorder writes down. A run that did not end properly
+    (a crash, a power cut) gets the start of the next one as its end: then the
+    last state the recorder wrote before counts, of whatever entity. The first
+    run of the database is no restart.
+    """
+    restarts = []
+    with session_scope(hass=hass, read_only=True) as session:
+        runs = [
+            (process_timestamp(run_start), process_timestamp(run_end), bool(crashed))
+            for run_start, run_end, crashed in session.query(
+                RecorderRuns.start, RecorderRuns.end, RecorderRuns.closed_incorrect
+            )
+            .filter(RecorderRuns.start <= end)
+            .order_by(RecorderRuns.start.asc())
+        ]
+        for (_, stopped, crashed), (started, _, _) in pairwise(runs):
+            if started is None or started <= start:
+                continue
+            if crashed or stopped is None or stopped >= started:
+                last = (
+                    session.query(func.max(States.last_updated_ts))
+                    .filter(States.last_updated_ts < started.timestamp())
+                    .scalar()
+                )
+                if last is None:
+                    continue
+                stopped = dt_util.utc_from_timestamp(last)
+            restarts.append(Restart(started, stopped))
+    return restarts
 
 
 def day_start(day: date) -> datetime:

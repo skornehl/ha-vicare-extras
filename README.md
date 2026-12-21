@@ -750,13 +750,15 @@ it under **Price sensor** in the tariff, in the dialog or on the
 first day on, so the days before keep their fixed price.
 
 - The sensor shows the current price including tax, in the currency of Home
-  Assistant per kWh or per MWh, for example `EUR/kWh` or `CHF/MWh`. A sensor
-  in cents per kWh does not work.
+  Assistant per kWh or per MWh, for example `EUR/kWh` or `CHF/MWh`, or in
+  hundredths of it: `ct/kWh`, `Rp./kWh`, `p/kWh`, `øre/kWh`.
 - The recorder has to keep the sensor: the costs are worked out from its
   history.
 - **Unit price** stays, as the replacement price. It counts while the sensor
   has no value for more than two hours, and for days the recorder has nothing
-  of.
+  of. While Home Assistant is off nobody sees the sensor: its last price goes
+  on for two hours, then the replacement price counts until the sensor shows
+  one again.
 
 Viessmann tells how much a day used, not at which time. The cost of a day is
 therefore the quantity × the average price of that day. That is an estimate:
