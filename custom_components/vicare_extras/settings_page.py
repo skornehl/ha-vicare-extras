@@ -104,6 +104,7 @@ from .tariffs import (
     gas_units,
     kind_tariffs,
     kind_units,
+    metered_devices,
     plan_bill,
     ranges,
     spans,
@@ -393,6 +394,7 @@ def _electricity(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExt
     today = tracker.today if tracker else dt_util.now().date()
     known = spans(subentries, today)
     names = {identifier: (d.name_by_user or d.name) for identifier, d in _registered(hass, entry).items()}
+    metered = metered_devices(entry)
     return {
         "units": sorted(units),
         "readable": tracker.readable if tracker else True,
@@ -400,7 +402,8 @@ def _electricity(hass: HomeAssistant, entry: ConfigEntry, coordinator: ViCareExt
         "without_gas": sorted(
             names.get(identifier) or device.model
             for identifier, device in coordinator.data.items()
-            if kind.unit(device.features) and not GAS_COSTS.unit(device.features)
+            if (kind.unit(device.features) or identifier in metered)
+            and not GAS_COSTS.unit(device.features)
         ),
         "revision": _tariffs_revision(entry, kind),
         "tariffs": [

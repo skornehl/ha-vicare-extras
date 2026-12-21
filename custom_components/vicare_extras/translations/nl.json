@@ -196,7 +196,7 @@
       "abort": {
         "already_configured": "Er is al een tarief vanaf deze datum.",
         "entry_not_loaded": "ViCare Extras is niet actief. Probeer het opnieuw zodra het actief is.",
-        "no_electricity_device": "Geen enkel ViCare-apparaat meldt hoeveel stroom het verbruikt. Oudere warmtepompen doen dat niet.",
+        "no_electricity_device": "Geen enkel ViCare-apparaat meldt hoeveel stroom het verbruikt. Oudere warmtepompen doen dat niet: voeg eerst een stroommeter voor de warmtepomp toe.",
         "no_current_data": "Er zijn geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
         "reconfigure_successful": "Het tarief is gewijzigd."
       }
@@ -252,7 +252,6 @@
         "already_configured": "Dit apparaat heeft al een meter.",
         "every_device_has_a_meter": "Elk apparaat heeft al een meter. Wijzig de bestaande.",
         "entry_not_loaded": "ViCare Extras draait niet. Probeer het later opnieuw.",
-        "no_electricity_device": "Geen ViCare-apparaat meldt hoeveel stroom het verbruikt. Oudere warmtepompen doen dat niet.",
         "no_current_data": "Er zijn nu geen actuele gegevens van de ViCare-integratie. Probeer het later opnieuw.",
         "reconfigure_successful": "De meter is gewijzigd."
       }

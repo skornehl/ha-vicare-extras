@@ -31,9 +31,10 @@ PERIODS = {
 
 
 def _trackers(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> Iterable[CostTracker]:
-    """The kinds of energy with a tariff that the device reports."""
+    """The kinds of energy with a tariff that the device reports, or that a meter counts for it."""
     for tracker in coordinator.costs.values():
-        if tracker.tariffs and tracker.kind.unit(device.features) is not None:
+        metered = tracker.meters is not None and device.identifier in tracker.meters.meters
+        if tracker.tariffs and (tracker.kind.unit(device.features) is not None or metered):
             yield tracker
 
 
@@ -119,7 +120,12 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                 }
             # Electricity of a device that only reports a total, like the auxiliary
             # power of a gas boiler, is no heating or hot water.
-            split = not kind.careful or self._tracker.diary.devices[self._identifier].splits()
+            # A meter tells them apart by what the device was doing.
+            meters = self._tracker.meters
+            meter = meters.meters.get(self._identifier) if meters is not None else None
+            split = (
+                not kind.careful or meter is not None or self._tracker.diary.devices[self._identifier].splits()
+            )
             attrs |= {
                 "heating_cost": round(value.heating, 2) if split else None,
                 "hot_water_cost": round(value.hot_water, 2) if split else None,
@@ -135,8 +141,7 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
                     if value.sensor_price_days == value.days
                     else "mixed"
                 )
-            meters = self._tracker.meters
-            if meters is not None and (meter := meters.meters.get(self._identifier)) is not None:
+            if meter is not None:
                 # Only with a meter of this device.
                 attrs |= {
                     "energy_source": (

@@ -39,9 +39,9 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig, NumberSelectorMode
 from homeassistant.util import dt as dt_util
 
-from .const import SUBENTRY_GAS_TARIFF
+from .const import SUBENTRY_ELECTRICITY_METER, SUBENTRY_GAS_TARIFF
 from .schema import vol
-from .cost_kinds import GAS_COSTS, CostKind
+from .cost_kinds import ELECTRICITY_COSTS, GAS_COSTS, CostKind
 from .costs import (
     CONF_BILL,
     CONF_BILL_FACTOR,
@@ -60,6 +60,7 @@ from .costs import (
     conversion_factor,
     read_bill,
 )
+from .meter import CONF_DEVICE
 from .prices import unit_factor
 
 if TYPE_CHECKING:
@@ -130,9 +131,23 @@ def gas_tariffs(entry: ConfigEntry) -> list[ConfigSubentry]:
     return kind_tariffs(entry, GAS_COSTS)
 
 
+def metered_devices(entry: ConfigEntry | None) -> set[str]:
+    """The devices that have an electricity meter."""
+    if entry is None:
+        return set()
+    return {
+        str(subentry.data[CONF_DEVICE])
+        for subentry in entry.subentries.values()
+        if subentry.subentry_type == SUBENTRY_ELECTRICITY_METER
+    }
+
+
 def kind_units(coordinator: ViCareExtrasCoordinator, kind: CostKind) -> set[str]:
     """Units the devices report a kind of energy in, also those that are only in the diary."""
     units = {unit for dev in coordinator.data.values() if (unit := kind.unit(dev.features))}
+    if kind is ELECTRICITY_COSTS and metered_devices(coordinator.config_entry):
+        # A meter counts for a device that reports no electricity itself.
+        units.add(KWH)
     if (tracker := coordinator.costs.get(kind.name)) is not None:
         units |= {device.unit for device in tracker.diary.devices.values()}
     return units

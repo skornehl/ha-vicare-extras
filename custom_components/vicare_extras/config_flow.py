@@ -323,10 +323,14 @@ class ElectricityMeterFlow(ConfigSubentryFlow):
             if subentry.subentry_type == SUBENTRY_ELECTRICITY_METER
             and (current is None or subentry.subentry_id != current.subentry_id)
         }
+        # Also a device that reports no electricity itself, like an older heat
+        # pump: the meter is all there is then. Those that do come first.
         devices = {
             identifier: device.model
-            for identifier, device in sorted(coordinator.data.items())
-            if ELECTRICITY_COSTS.unit(device.features) and identifier not in taken
+            for identifier, device in sorted(
+                coordinator.data.items(), key=lambda item: (not ELECTRICITY_COSTS.unit(item[1].features), item[0])
+            )
+            if device.features and identifier not in taken
         }
         if current is not None:
             # Its device may have no data right now.
@@ -334,8 +338,7 @@ class ElectricityMeterFlow(ConfigSubentryFlow):
         if not devices:
             if taken:
                 return self.async_abort(reason="every_device_has_a_meter")
-            stale = any(not dev.features for dev in coordinator.data.values())
-            return self.async_abort(reason="no_current_data" if stale else "no_electricity_device")
+            return self.async_abort(reason="no_current_data")
         errors: dict[str, str] = {}
         if user_input is not None:
             data = {key: value for key, value in user_input.items() if value not in (None, "", False)}

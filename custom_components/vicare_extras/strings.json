@@ -196,7 +196,7 @@
       "abort": {
         "already_configured": "There is already a tariff from this date.",
         "entry_not_loaded": "ViCare Extras is not running. Please try again when it is.",
-        "no_electricity_device": "No ViCare device reports how much electricity it uses. Older heat pumps do not.",
+        "no_electricity_device": "No ViCare device reports how much electricity it uses. Older heat pumps do not: add an electricity meter for the heat pump first.",
         "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
         "reconfigure_successful": "The tariff was changed."
       }
@@ -252,7 +252,6 @@
         "already_configured": "This device already has a meter.",
         "every_device_has_a_meter": "Every device already has a meter. Change the one that is there.",
         "entry_not_loaded": "ViCare Extras is not running. Please try again when it is.",
-        "no_electricity_device": "No ViCare device reports how much electricity it uses. Older heat pumps do not.",
         "no_current_data": "There is no current data from the ViCare integration. Please try again later.",
         "reconfigure_successful": "The meter was changed."
       }

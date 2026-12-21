@@ -648,8 +648,9 @@ The price can also come [from a sensor](#price-from-a-sensor-since-v110), and
 the quantities from a [meter of the heat pump](#meter-of-the-heat-pump-since-v110).
 
 It is made for heat pumps. Newer ones report their electricity (for example
-Vitocal 151-A, 250-A, 252-A, 262-A), older ones do not, and then there is
-nothing to work out. Some report heating, hot water and a total that never add
+Vitocal 151-A, 250-A, 252-A, 262-A), older ones do not: they need a
+[meter of the heat pump](#meter-of-the-heat-pump-since-v110) first, and
+without one there is nothing to work out. Some report heating, hot water and a total that never add
 up, like the Vitocal 222-S in PyViCare's test data: all their days stay
 estimated. A gas boiler reports the electricity of its pump and fan as a
 total only. With a tariff it gets electricity costs of its own, apart from the
@@ -803,6 +804,12 @@ quantities come from the five-minute statistics of the recorder. Each five
 minutes go to hot water while the heat pump reported `heating.dhw.charging`,
 and to heating for the rest: cooling and what the device uses while it rests
 are therefore in heating. The costs need an electricity tariff, as before.
+
+A heat pump that reports no electricity of its own can have a meter too: add
+the meter first, then the tariff. Its costs are what the meter counted, from
+the first day of the meter on; the days before have no costs. If it does not
+report `heating.dhw.charging` either, all of it counts as heating, and its
+days stay estimated.
 
 The cost sensors of a device with a meter get these attributes:
 
