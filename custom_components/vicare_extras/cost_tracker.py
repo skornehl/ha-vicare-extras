@@ -690,7 +690,7 @@ class CostTracker:
         meter = self.meters.meters.get(identifier) if self.meters is not None else None
         if meter is None or self.meters is None:
             return {}
-        days = self.meters.days(identifier)
+        days = self.meters.counted(identifier)
         heating, hot_water = quantities.setdefault(HEATING, {}), quantities.setdefault(HOT_WATER, {})
         total = quantities.setdefault(TOTAL, {}) if device.uses_total else quantities.get(TOTAL, {})
         rods: dict[date, Metered] = {}

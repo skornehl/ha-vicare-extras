@@ -116,11 +116,13 @@ def test_log_nobody_wrote_for_a_while() -> None:
 
 def test_log_forgets_what_is_old() -> None:
     log = ChargingLog()
-    for day in range(15):
+    for day in range(40):
         log.note(START + timedelta(days=day), day % 2 == 0)
         log.note(START + timedelta(days=day, minutes=5), day % 2 == 0)
     # The last entry before the limit stays: it says what was going on at the limit.
-    assert log.entries[0][0] <= START + timedelta(days=14, minutes=5) - timedelta(days=11) < log.entries[1][0]
+    # As long as the recorder may keep the days that are priced again.
+    assert log.entries[0][0] <= START + timedelta(days=39, minutes=5) - timedelta(days=32) < log.entries[1][0]
+    assert log.shares(START + timedelta(days=10), START + timedelta(days=10, minutes=5)) == (1.0, 0.0, 0.0)
 
 
 def test_days_of_a_meter() -> None:
