@@ -46,6 +46,12 @@ The same in all of Sebastian's repositories.
   squash-merged, then `gh release create vX.Y.Z --target <sha>`.
   `release.yml` attaches `vicare_extras.zip` and does **not** wait for the
   checks, so only release a commit whose checks are green.
+- **Beta:** the same way, as a pre-release (`--prerelease`, `--target` with the
+  full SHA). Its version is `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for
+  example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the
+  last change before the version. Home Assistant orders such versions by the
+  time and below `X.Y.Z`; without `beta` before the time, or with the date
+  alone, it cannot tell two betas apart.
 - **Values that moved into the core:** `core_overlap.py` (`CORE_TAKEOVER*`)
   leaves an Extras entity out once the core has it enabled, and a repair hands
   its entity ID on. Keep it and the README table "Values that moved into the
