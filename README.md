@@ -49,6 +49,10 @@ It is an **add-on to the core integration, not a replacement**:
 - **What did the gas cost, and the electricity of the heat pump?** Enter your
   tariffs with the date they start, and see the cost per day, month and year,
   also for the past.
+- **A dynamic electricity tariff and a meter of your own.** The price can come
+  from a sensor with the price of every hour or quarter of an hour, and the
+  quantities from a meter of the heat pump in Home Assistant instead of
+  Viessmann's values.
 - **Schedules without the app.** Set, copy or reset days of the heating, hot
   water and circulation schedules from scripts, for example a different hot
   water plan for the weekend.
@@ -640,6 +644,8 @@ first day and the price per kWh including tax. As with the
 [gas tariffs](#gas-tariffs-and-costs-since-v16), a tariff applies from its first
 day until the next one begins, and changing one works the costs since its day
 out again. There is no standing charge, no bill and no entering of old months.
+The price can also come [from a sensor](#price-from-a-sensor-since-v110), and
+the quantities from a [meter of the heat pump](#meter-of-the-heat-pump-since-v110).
 
 It is made for heat pumps. Newer ones report their electricity (for example
 Vitocal 151-A, 250-A, 252-A, 262-A), older ones do not, and then there is
@@ -1290,6 +1296,19 @@ under *More*; *⋮ → Reconfigure* gives the gear back to the options dialog.
 - **Costs are missing or look wrong:** `missing_days` and `estimated_days` of
   the sensor tell how much is known. The diagnostics show under `gas_costs` and
   `electricity_costs` which source the days come from.
+- **"The meter of the heat pump has no values" repair:** the meter or the
+  meter of the heating rod has no five-minute statistics, or none for more than
+  three hours. Check that the sensor exists, has a state class and is not
+  excluded from the recorder. Until it is back, the costs use Viessmann's
+  values as an estimate. See
+  [Meter of the heat pump](#meter-of-the-heat-pump-since-v110).
+- **"The price sensor ... does not exist" in the log:** the sensor of an
+  electricity tariff was renamed or removed. Choose the new one in the tariff;
+  until then its replacement price counts.
+- **"The stored electricity prices and meter values cannot be read" in the
+  log:** usually after going back to an older version. The file
+  `.storage/vicare_extras.<entry>.electricity_meter` is left as it is, and the
+  costs use Viessmann's values and the replacement price.
 - **"The gas diary cannot be read" in the log** (or the electricity diary): usually after going back to
   an older release. The file is left as it is and no cost is changed; update
   ViCare Extras again.
