@@ -2,7 +2,7 @@
 
 When a device has data points nobody knows (datapoint_catalog.py), one repair
 issue lists them. Its fix flow (repairs.py) shows the whole report and a link
-that opens the issue form of ViCare Extras on GitHub, filled in. Nothing is
+that opens a new issue of ViCare Extras on GitHub, filled in. Nothing is
 sent from here: the user opens the link, reads the text and submits it.
 
 The report has the names and types of the data points, the model of the device
@@ -43,7 +43,7 @@ STORE_VERSION = 1
 # with the address encoded once more, so that is what is measured. It was still
 # accepted at 6900 characters and lost at 7100.
 MAX_URL = 6500
-TEMPLATE = "new-datapoint.yml"  # .github/ISSUE_TEMPLATE
+LABEL = "new-datapoint"
 _MAX_MODEL = 60
 _MAX_MODELS = 200
 
@@ -83,23 +83,30 @@ def _models(found: Found) -> str:
     return text if len(text) <= _MAX_MODELS else f"{text[:_MAX_MODELS]}..."
 
 
+def _text(lines: list[str], version: str) -> str:
+    """The report as a Markdown code block: a name in it is never read as Markdown."""
+    head = f"ViCare Extras {version}, Home Assistant {HA_VERSION}"
+    return "\n".join(["```", head, "", *lines, "```"])
+
+
 def report_text(found: Found, version: str) -> str:
     """The whole report, to copy by hand."""
-    return "\n".join([f"ViCare Extras {version}, Home Assistant {HA_VERSION}", "", *_lines(found)])
+    return _text(_lines(found), version)
 
 
 def report_url(found: Found, version: str) -> str:
-    """The issue form on GitHub, filled in; the list is cut when the address gets too long."""
-    models = _models(found)
+    """A new issue on GitHub, filled in; the list is cut when the address gets too long.
+
+    Title and body, not the fields of an issue form: the GitHub app opens such a
+    link itself, does not know forms and leaves the text empty.
+    """
+    title = f"New data points: {_models(found)}"
 
     def url(lines: list[str]) -> str:
         fields = {
-            "template": TEMPLATE,
-            "title": f"New data points: {models}",
-            "model": models,
-            "extras_version": version,
-            "ha_version": HA_VERSION,
-            "datapoints": "\n".join(lines),
+            "title": title,
+            "labels": LABEL,
+            "body": _text(lines, version),
         }
         return f"{DOCUMENTATION_URL}/issues/new?{urlencode(fields, quote_via=quote, safe='')}"
 

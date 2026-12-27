@@ -62,8 +62,9 @@ The same in all of Sebastian's repositories.
   is written by `python scripts/known_datapoints.py <PyViCare checkout>`; CI
   compares it with the commit named in the file. When somebody reports a data
   point that gets no entity, enter it by hand under `triaged`. One that gets a
-  named entity needs no entry. The issue form
-  `.github/ISSUE_TEMPLATE/new-datapoint.yml` and `report_url()` share field IDs.
+  named entity needs no entry. `report_url()` fills in title and body, no issue
+  form: the GitHub app leaves the text empty for a form. The form
+  `.github/ISSUE_TEMPLATE/new-datapoint.yml` is for reports by hand.
 - **Settings page:** `www/vicare-extras-settings.js`; bump `PAGE_VERSION` in
   `settings_page.py` with every change to it, or an open page stays the old one.
 - **Gas diary, tariffs and costs:** bills, months and prices in tests are

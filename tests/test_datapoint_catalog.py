@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, quote, urlsplit
 import pytest
 import yaml
 
+from homeassistant.const import __version__ as HA_VERSION
+
 from custom_components.vicare_extras.const import COVERED_FEATURES, is_excluded
 from custom_components.vicare_extras.datapoint_catalog import (
     KNOWN_FILE,
@@ -20,8 +22,8 @@ from custom_components.vicare_extras.datapoint_catalog import (
     shown_datapoints,
 )
 from custom_components.vicare_extras.datapoint_report import (
+    LABEL,
     MAX_URL,
-    TEMPLATE,
     report_text,
     report_url,
     safe_model,
@@ -30,7 +32,7 @@ from custom_components.vicare_extras.datapoint_report import (
 from .common import device, feature, num
 
 TEXT = {"type": "string", "value": "connected"}
-FORM = Path(__file__).parent.parent / ".github" / "ISSUE_TEMPLATE" / TEMPLATE
+FORM = Path(__file__).parent.parent / ".github" / "ISSUE_TEMPLATE" / "new-datapoint.yml"
 
 
 @pytest.fixture(scope="module")
@@ -230,28 +232,39 @@ def test_the_model() -> None:
 # ---------------------------------------------------------------- the issue
 
 
-def test_the_address_fills_in_the_form() -> None:
+def test_the_address_fills_in_title_and_body() -> None:
     found = {
         "E3 Vitocal 250A": {"heating.a.{n}.b value": "number", "heating.a.{n}.b status": "string"},
         "RoomControl": {"rooms.{n}.c active": "boolean"},
     }
-    url = report_url(found, "1.2.3")
-    assert url.startswith("https://github.com/skornehl/ha-vicare-extras/issues/new?template=new-datapoint.yml&")
-    # It stands in a Markdown link.
-    assert not set(url) & set(" ()[]{}<>\"'\n")
+    url = report_url(found, "1.2.3-beta1+x&y")
+    assert url.startswith("https://github.com/skornehl/ha-vicare-extras/issues/new?title=New%20data%20points%3A%20E3%20")
+    # It stands in a Markdown link, and a plus sign is not a space everywhere.
+    assert not set(url) & set(" ()[]{}<>\"'+\n")
     query = _query(url)
+    # Nothing of an issue form: the GitHub app would leave the text empty.
+    assert set(query) == {"title", "labels", "body"}
     assert query["title"] == "New data points: E3 Vitocal 250A, RoomControl"
-    assert query["extras_version"] == "1.2.3"
-    assert query["datapoints"] == (
+    assert query["labels"] == LABEL
+    # The whole report, as the repair shows it.
+    assert query["body"] == report_text(found, "1.2.3-beta1+x&y")
+    assert query["body"] == (
+        f"```\nViCare Extras 1.2.3-beta1+x&y, Home Assistant {HA_VERSION}\n\n"
         "E3 Vitocal 250A:\n  heating.a.{n}.b: status [string], value [number]\n"
-        "RoomControl:\n  rooms.{n}.c: active [boolean]"
+        "RoomControl:\n  rooms.{n}.c: active [boolean]\n```"
     )
-    assert query["datapoints"] in report_text(found, "1.2.3")
 
-    form = yaml.safe_load(FORM.read_text(encoding="utf-8"))
-    ids = {field["id"] for field in form["body"] if "id" in field}
-    assert set(query) - {"template", "title"} == ids - {"notes"}
-    assert "new-datapoint" in form["labels"]
+
+def test_the_form_for_a_report_by_hand_has_the_same_label() -> None:
+    assert LABEL in yaml.safe_load(FORM.read_text(encoding="utf-8"))["labels"]
+
+
+def test_nothing_ends_the_code_block_early(catalog) -> None:
+    found = {safe_model("Vito```\n# x"): _new(catalog, feature("device.a```b.c", {"```\n@someone": num()}))}
+    for body in (report_text(found, "1.2.3"), _query(report_url(found, "1.2.3"))["body"]):
+        lines = body.splitlines()
+        assert lines[0] == lines[-1] == "```"
+        assert "`" not in "".join(lines[1:-1]) and "@" not in body
 
 
 def test_very_many_data_points_are_cut_in_the_address_only() -> None:
@@ -260,10 +273,14 @@ def test_very_many_data_points_are_cut_in_the_address_only() -> None:
     url = report_url(found, "1.2.3")
     # As GitHub passes it on to the login page.
     assert MAX_URL - 400 < len(quote(url, safe="")) <= MAX_URL
-    lines = _query(url)["datapoints"].splitlines()
-    left_out = 12 * 801 - (len(lines) - 1)
-    assert lines[-1].startswith(f"... {left_out} more lines")
+    # Two lines before the list; the note and the end of the code block after it.
+    lines = _query(url)["body"].splitlines()
     text = report_text(found, "1.2.3")
+    assert lines[:-2] == text.splitlines()[: len(lines) - 2]
+    left_out = 12 * 801 - (len(lines) - 5)
+    assert lines[-2].startswith(f"... {left_out} more lines")
+    assert lines[-1] == "```"
+    assert "more lines" not in text
     assert all(key.partition(" ")[0] in text for key in points)
 
 

@@ -1,7 +1,7 @@
 """Repair flows: hand entity IDs to the core, and report new data points.
 
 New data points (datapoint_report.py): the flow shows the report and the link
-to the filled-in issue form on GitHub. Confirming sends nothing, it only marks
+to the filled-in issue on GitHub. Confirming sends nothing, it only marks
 the data points as done.
 
 Taken-over entities: when the core ViCare integration takes over a value, Extras removes its own
@@ -153,7 +153,7 @@ class NewDatapointsRepairFlow(RepairsFlow):
             data_schema=vol.Schema({}),
             description_placeholders={
                 "url": report_url(report.open, report.version),
-                "report": f"```\n{report_text(report.open, report.version)}\n```",
+                "report": report_text(report.open, report.version),
             },
         )
 

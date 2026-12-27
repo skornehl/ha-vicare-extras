@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -94,7 +95,8 @@ async def test_the_repair_shows_the_report_and_done_ends_it(extras_hass) -> None
     manager, result = await _start_fix(hass)
     assert result["type"] is FlowResultType.FORM
     shown = result["description_placeholders"]
-    assert "issues/new?template=new-datapoint.yml" in shown["url"]
+    # The link carries the report the repair shows.
+    assert parse_qs(urlsplit(shown["url"]).query)["body"] == [shown["report"]]
     assert "E3 Vitodens 200:\n  heating.circuits.{n}.sensors.temperature.floor: value [number]" in shown["report"]
     # Neither the gateway nor the value.
     assert "7633" not in shown["report"] + shown["url"]
