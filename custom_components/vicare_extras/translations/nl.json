@@ -824,6 +824,9 @@
       "circuit_heating_hysteresis_switch_on": {
         "name": "Verwarmingshysterese inschakelen circuit {circuit}"
       },
+      "circuit_room_temperature_sensor_status": {
+        "name": "Status ruimtetemperatuursensor circuit {circuit}"
+      },
       "circuit_summer_eco_threshold": {
         "name": "Zomer-eco-drempel circuit {circuit}"
       },

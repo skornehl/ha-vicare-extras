@@ -173,6 +173,7 @@ Viessmann.
 | Zone connected / zone heat demand circuit N | `heating.circuits.N.zone.mode`, `.zone.demand` | whether a zone is connected to the circuit, whether one of its zones needs heat |
 | Heating hysteresis switch-on / switch-off circuit N (diagnostic) | `heating.circuits.N.heating.hysteresis.switch` | relative to the circuit's target temperature |
 | Secondary circulation pump circuit N, dew point detector circuit N (diagnostic) | `heating.circuits.N.circulation.secondaryPump`, `.sensors.humidity.dewpoint` | |
+| Room temperature sensor status circuit N (diagnostic) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
 | Schedule hot water circuit N (+ today) | `heating.circuits.N.dhw.schedule` | hot water schedule of one circuit |
 
 Several features of the second block are in no PyViCare test fixture, so
