@@ -49,6 +49,7 @@ from .core_overlap import (
 from .cost_kinds import COST_KINDS, ELECTRICITY_COSTS, CostKind
 from .cost_sensors import cost_keys
 from .costs import Tariff, read_tariff
+from .datapoint_report import ISSUE_NEW_DATAPOINTS, async_start_report, datapoints_store
 from .diary import async_load_diary, diary_store
 from .electricity_file import ElectricityFile, meter_store
 from .entity import device_specs
@@ -137,6 +138,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry)
         await async_show_page(hass, entry)
     except Exception:  # noqa: BLE001 - ViCare Extras works without its page
         _LOGGER.exception("Could not set up the settings page")
+    try:
+        coordinator.datapoints = await async_start_report(hass, coordinator)
+    except Exception:  # noqa: BLE001 - ViCare Extras works without this report
+        _LOGGER.exception("Could not look for new data points")
     return True
 
 
@@ -324,6 +329,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ViCareExtrasConfigEntry
     ir.async_delete_issue(hass, DOMAIN, ISSUE_OLD_VICARE)
     ir.async_delete_issue(hass, DOMAIN, ISSUE_CORE_TAKEOVER)
     ir.async_delete_issue(hass, DOMAIN, f"{ISSUE_METER_UNAVAILABLE}_{entry.entry_id}")
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_NEW_DATAPOINTS)
+    await datapoints_store(hass, entry.entry_id).async_remove()
     await arrays_store(hass, entry.entry_id).async_remove()
     for kind in COST_KINDS:
         await diary_store(hass, entry.entry_id, kind).async_remove()

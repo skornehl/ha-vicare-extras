@@ -211,6 +211,8 @@ COVERED = tuple(
     re.compile("^" + re.escape(t).replace(re.escape("{x}"), r"[^.]+") + "$")
     for t in _COVERED_TEMPLATES
 )
+# The same, as datapoint_catalog.py writes a feature: an index is a number there.
+COVERED_FEATURES = frozenset(t.replace("{x}", "{n}") for t in _COVERED_TEMPLATES)
 
 # Never exposed: write-dangerous, irrelevant, or private.
 EXCLUDED = (

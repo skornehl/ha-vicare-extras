@@ -1,0 +1,42 @@
+name: New data point
+description: A ViCare device reports data points that neither the core ViCare integration nor ViCare Extras knows.
+title: "New data points: "
+labels: ["enhancement", "new-datapoint"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The repair "new data points found" in Home Assistant opens this form filled in.
+        Please read it before you submit it. It needs names and types only: no values, serial numbers, addresses or access data.
+  - type: input
+    id: model
+    attributes:
+      label: Device
+      placeholder: E3 Vitocal 250A
+    validations:
+      required: true
+  - type: input
+    id: extras_version
+    attributes:
+      label: ViCare Extras version
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: textarea
+    id: datapoints
+    attributes:
+      label: Data points
+      description: Feature, property and type, as listed in the repair.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Optional. What do you think the data points mean, and does the ViCare app show them?

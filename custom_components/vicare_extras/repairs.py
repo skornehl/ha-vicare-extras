@@ -1,6 +1,10 @@
-"""Repair flow: hand the entity IDs of taken-over Extras entities to the core.
+"""Repair flows: hand entity IDs to the core, and report new data points.
 
-When the core ViCare integration takes over a value, Extras removes its own
+New data points (datapoint_report.py): the flow shows the report and the link
+to the filled-in issue form on GitHub. Confirming sends nothing, it only marks
+the data points as done.
+
+Taken-over entities: when the core ViCare integration takes over a value, Extras removes its own
 entity at the next start (core_overlap.py) and raises the repair issue
 `core_takeover`. Its fix gives each core entity the entity ID the Extras
 entity had, so automations, scripts and dashboards keep working, and the
@@ -22,12 +26,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from .const import DOMAIN, VICARE_DOMAIN
+from .coordinator import ViCareExtrasConfigEntry
 from .core_overlap import (
     ISSUE_CORE_TAKEOVER,
     async_create_takeover_issue,
     format_moves,
     issue_moves,
 )
+from .datapoint_report import ISSUE_NEW_DATAPOINTS, DatapointReport, report_text, report_url
 from .schema import vol
 
 if TYPE_CHECKING:
@@ -119,8 +125,43 @@ class CoreTakeoverRepairFlow(RepairsFlow):
         )
 
 
+class NewDatapointsRepairFlow(RepairsFlow):
+    """Show the report with the link to GitHub, then do not bring it up again."""
+
+    def __init__(self) -> None:
+        # The data points on the form
+        self._shown: set[str] = set()
+
+    def _report(self) -> DatapointReport | None:
+        entries: list[ViCareExtrasConfigEntry] = self.hass.config_entries.async_loaded_entries(DOMAIN)
+        return entries[0].runtime_data.datapoints if entries else None
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        return await self.async_step_confirm()
+
+    async def async_step_confirm(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
+        report = self._report()
+        if report is None or not report.open:
+            return self.async_abort(reason="nothing_to_report")
+        # More came in while the form was open: show it again with them.
+        if user_input is not None and report.open_keys() <= self._shown:
+            report.async_confirm(self._shown)
+            return self.async_create_entry(data={})
+        self._shown = report.open_keys()
+        return self.async_show_form(
+            step_id="confirm",
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "url": report_url(report.open, report.version),
+                "report": f"```\n{report_text(report.open, report.version)}\n```",
+            },
+        )
+
+
 async def async_create_fix_flow(
     hass: HomeAssistant, issue_id: str, data: dict[str, Any] | None
 ) -> RepairsFlow:
     """Create the fix flow of a repair issue of ViCare Extras."""
+    if issue_id == ISSUE_NEW_DATAPOINTS:
+        return NewDatapointsRepairFlow()
     return CoreTakeoverRepairFlow()

@@ -285,6 +285,21 @@
     "meter_unavailable": {
       "title": "Der Zähler der Wärmepumpe liefert keine Werte",
       "description": "ViCare Extras bekommt von diesen Sensoren nichts, oder sie haben keine Statistiken: {sensors}. Bis sie wieder da sind, rechnen die Stromkosten mit den Werten von Viessmann, als Schätzung. Wurde ein Sensor umbenannt oder entfernt, ändere den Stromzähler in den Einstellungen von ViCare Extras."
+    },
+    "new_datapoints": {
+      "title": "ViCare: {count} neue Datenpunkte gefunden",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Neue Datenpunkte melden",
+            "description": "Ein ViCare-Gerät meldet Datenpunkte, die weder die ViCare-Integration noch ViCare Extras kennt. Wenn du sie meldest, können sie einen richtigen Sensor bekommen.\n\n1. [Öffne das ausgefüllte Issue auf GitHub]({url}). Dafür brauchst du ein GitHub-Konto.\n2. Lies es dort durch und schicke es ab. Hat schon jemand dieselben Datenpunkte gemeldet, reicht dort ein Kommentar.\n\nDas ist der ganze Bericht, auch zum Kopieren von Hand. Er enthält Namen, Typen, das Modell und die Versionen, aber keine Werte, Seriennummern oder IDs:\n\n{report}\n\n**Fertig** sendet nichts. Es schließt diese Reparatur, und diese Datenpunkte werden nicht noch einmal gemeldet. Willst du sie nicht melden, wähle gleich **Fertig**.",
+            "submit": "Fertig"
+          }
+        },
+        "abort": {
+          "nothing_to_report": "Es gibt nichts mehr zu melden, oder ViCare Extras ist nicht geladen."
+        }
+      }
     }
   },
   "exceptions": {

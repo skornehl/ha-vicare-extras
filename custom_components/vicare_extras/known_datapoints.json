@@ -1,0 +1,2252 @@
+{
+ "pyvicare_commit": "b9b9143d78d428757c4dad71f030486fefddc7fa",
+ "triaged": {},
+ "pyvicare": {
+  "device.actorSensorTest": [
+   "active",
+   "status"
+  ],
+  "device.brand": [
+   "value"
+  ],
+  "device.commissioning.information": [
+   "date",
+   "status"
+  ],
+  "device.configuration.houseLocation": [
+   "altitude"
+  ],
+  "device.configuration.measurementWeight": [
+   "weight"
+  ],
+  "device.etn": [
+   "value"
+  ],
+  "device.heatingCircuitId": [
+   "value"
+  ],
+  "device.identification": [
+   "triggered"
+  ],
+  "device.information": [
+   "manufacturer",
+   "modelId"
+  ],
+  "device.lock.external": [
+   "active"
+  ],
+  "device.lock.malfunction": [
+   "active"
+  ],
+  "device.messages.errors.counter.d6": [
+   "value"
+  ],
+  "device.messages.errors.raw": [
+   "entries"
+  ],
+  "device.messages.info.raw": [
+   "entries"
+  ],
+  "device.messages.logbook": [
+   "entries"
+  ],
+  "device.messages.service.raw": [
+   "entries"
+  ],
+  "device.messages.status.raw": [
+   "entries"
+  ],
+  "device.name": [
+   "name"
+  ],
+  "device.parameterIdentification.version": [
+   "value"
+  ],
+  "device.power.battery": [
+   "level"
+  ],
+  "device.power.consumption.limitation": [
+   "value"
+  ],
+  "device.power.statusReport.consumption": [
+   "limit",
+   "status"
+  ],
+  "device.power.statusReport.production": [
+   "limit",
+   "status"
+  ],
+  "device.productIdentification": [
+   "product"
+  ],
+  "device.productMatrix": [
+   "product"
+  ],
+  "device.sensors.humidity": [
+   "status",
+   "value"
+  ],
+  "device.sensors.temperature": [
+   "status",
+   "value"
+  ],
+  "device.serial": [
+   "materialId",
+   "value",
+   "vin"
+  ],
+  "device.serial.internalComponents": [
+   "vinList"
+  ],
+  "device.status": [
+   "status"
+  ],
+  "device.time.daylightSaving": [
+   "active",
+   "begin",
+   "end"
+  ],
+  "device.timeseries.burner.stops": [
+   "flameLossDuringOperationAllStops",
+   "flameLossDuringOperationLastStops",
+   "flueGasTemperatureSensorAllStops",
+   "flueGasTemperatureSensorLastStops",
+   "ionizationAlignmentAllStops",
+   "ionizationAlignmentLastStops",
+   "noGasAtStartAllStops",
+   "noGasAtStartLastStops",
+   "noIgnitionAtStartAllStops",
+   "noIgnitionAtStartLastStops",
+   "noIonizationAtStartAllStops",
+   "noIonizationAtStartLastStops",
+   "normalStopAllStops",
+   "normalStopLastStops",
+   "safetyShutdownAllStops",
+   "safetyShutdownErrorShutdownAllStops",
+   "safetyShutdownErrorShutdownLastStops",
+   "safetyShutdownLastStops",
+   "safetyTimeAllStops",
+   "safetyTimeLastStops",
+   "stabilisationProcessAllStops",
+   "stabilisationProcessLastStops",
+   "temperatureMonitorAllStops",
+   "temperatureMonitorIonizationComparisonAllStops",
+   "temperatureMonitorIonizationComparisonLastStops",
+   "temperatureMonitorLastStops",
+   "timeAllStops",
+   "timeLastStops",
+   "undervoltageAllStops",
+   "undervoltageLastStops"
+  ],
+  "device.timeseries.dhw.burner.stops": [
+   "flameLossDuringOperationAllStops",
+   "flameLossDuringOperationLastStops",
+   "flueGasTemperatureSensorAllStops",
+   "flueGasTemperatureSensorLastStops",
+   "ionizationAlignmentAllStops",
+   "ionizationAlignmentLastStops",
+   "noGasAtStartAllStops",
+   "noGasAtStartLastStops",
+   "noIgnitionAtStartAllStops",
+   "noIgnitionAtStartLastStops",
+   "noIonizationAtStartAllStops",
+   "noIonizationAtStartLastStops",
+   "normalStopAllStops",
+   "normalStopLastStops",
+   "safetyShutdownAllStops",
+   "safetyShutdownErrorShutdownAllStops",
+   "safetyShutdownErrorShutdownLastStops",
+   "safetyShutdownLastStops",
+   "safetyTimeAllStops",
+   "safetyTimeLastStops",
+   "stabilisationProcessAllStops",
+   "stabilisationProcessLastStops",
+   "temperatureMonitorAllStops",
+   "temperatureMonitorIonizationComparisonAllStops",
+   "temperatureMonitorIonizationComparisonLastStops",
+   "temperatureMonitorLastStops",
+   "timeAllStops",
+   "timeLastStops",
+   "undervoltageAllStops",
+   "undervoltageLastStops"
+  ],
+  "device.timeseries.ignitionTimeSteps": [
+   "countEight",
+   "countFive",
+   "countFour",
+   "countNine",
+   "countOne",
+   "countSeven",
+   "countSix",
+   "countTen",
+   "countThree",
+   "countTwo",
+   "timestampEight",
+   "timestampFive",
+   "timestampFour",
+   "timestampNine",
+   "timestampOne",
+   "timestampSeven",
+   "timestampSix",
+   "timestampTen",
+   "timestampThree",
+   "timestampTwo"
+  ],
+  "device.timeseries.monitoringIonization": [
+   "countFive",
+   "countFour",
+   "countOne",
+   "countSeven",
+   "countSix",
+   "countThree",
+   "countTwo",
+   "timestampFive",
+   "timestampFour",
+   "timestampOne",
+   "timestampSeven",
+   "timestampSix",
+   "timestampThree",
+   "timestampTwo"
+  ],
+  "device.timeseries.water.pressure.peaks": [
+   "countFour",
+   "countOne",
+   "countThree",
+   "countTwo",
+   "timestampFour",
+   "timestampOne",
+   "timestampThree",
+   "timestampTwo"
+  ],
+  "device.timezone": [
+   "value"
+  ],
+  "device.type": [
+   "value"
+  ],
+  "device.variant": [
+   "value"
+  ],
+  "device.zigbee.active": [
+   "active"
+  ],
+  "device.zigbee.lqi": [
+   "strength"
+  ],
+  "device.zigbee.parent.id": [
+   "value"
+  ],
+  "device.zigbee.parent.rx": [
+   "value"
+  ],
+  "device.zigbee.parent.tx": [
+   "value"
+  ],
+  "device.zigbee.status": [
+   "status"
+  ],
+  "ess.battery.control.mode.active": [
+   "value"
+  ],
+  "ess.battery.usedAverage": [
+   "averageUsableSystemEnergy",
+   "usableEnergyModuleEight",
+   "usableEnergyModuleFive",
+   "usableEnergyModuleFour",
+   "usableEnergyModuleOne",
+   "usableEnergyModuleSeven",
+   "usableEnergyModuleSix",
+   "usableEnergyModuleThree",
+   "usableEnergyModuleTwo"
+  ],
+  "ess.configuration.backupBox": [
+   "value"
+  ],
+  "ess.configuration.systemType": [
+   "value"
+  ],
+  "ess.features.batterySleepMode": [
+   "active"
+  ],
+  "ess.features.cyclicLoadCompressor": [
+   "active"
+  ],
+  "ess.features.optimalSelfConsumption": [
+   "active"
+  ],
+  "ess.inverter.ac.power": [
+   "activePower",
+   "reactivePower"
+  ],
+  "ess.operationState": [
+   "value"
+  ],
+  "ess.power": [
+   "value"
+  ],
+  "ess.power.nominal.inverter": [
+   "value"
+  ],
+  "ess.sensors.temperature.ambient": [
+   "status",
+   "value"
+  ],
+  "ess.stateOfCharge": [
+   "value"
+  ],
+  "ess.systemInterface.mode.active": [
+   "value"
+  ],
+  "ess.transfer.charge.cumulated": [
+   "currentDay",
+   "currentMonth",
+   "currentWeek",
+   "currentYear",
+   "lifeCycle"
+  ],
+  "ess.transfer.discharge.cumulated": [
+   "currentDay",
+   "currentMonth",
+   "currentWeek",
+   "currentYear",
+   "lifeCycle"
+  ],
+  "ess.version.hardware": [
+   "assemblyVariant",
+   "family",
+   "revision",
+   "version"
+  ],
+  "fht.configuration.floorCoolingCondensationShutdownMargin": [
+   "value"
+  ],
+  "fht.configuration.floorCoolingCondensationThreshold": [
+   "value"
+  ],
+  "fht.configuration.floorHeatingDamageProtectionThreshold": [
+   "value"
+  ],
+  "fht.operating.modes.active": [
+   "value"
+  ],
+  "fht.operating.modes.cooling": [
+   "active"
+  ],
+  "fht.operating.modes.heating": [
+   "active"
+  ],
+  "fht.operating.modes.standby": [
+   "active"
+  ],
+  "fht.sensors.temperature.supply": [
+   "status",
+   "value"
+  ],
+  "fht.valve": [
+   "type"
+  ],
+  "fht.valve.state": [
+   "status"
+  ],
+  "fuelCell.electricalEnergyConsumption.value": [
+   "value"
+  ],
+  "fuelCell.managers.energy.prediction.power.consumption": [
+   "value"
+  ],
+  "fuelCell.managers.energy.prediction.runtime": [
+   "value"
+  ],
+  "fuelCell.managers.energy.timeTillNextStart": [
+   "value"
+  ],
+  "fuelCell.operating.phase": [
+   "value"
+  ],
+  "fuelCell.prediction.heating.deficit": [
+   "value"
+  ],
+  "fuelCell.sensors.temperature.return": [
+   "status",
+   "value"
+  ],
+  "fuelCell.sensors.temperature.supply": [
+   "status",
+   "value"
+  ],
+  "fuelCell.statistics": [
+   "operationHours",
+   "productionHours",
+   "productionStarts"
+  ],
+  "gateway.bmuconnection": [
+   "status"
+  ],
+  "gateway.devices": [
+   "devices"
+  ],
+  "gateway.wifi": [
+   "strength"
+  ],
+  "heating.boiler.airflaps.{n}.position.current": [
+   "value"
+  ],
+  "heating.boiler.ash.level.current": [
+   "value"
+  ],
+  "heating.boiler.operating.phase": [
+   "value"
+  ],
+  "heating.boiler.pumps.circuit": [
+   "status"
+  ],
+  "heating.boiler.pumps.circuit.power.current": [
+   "value"
+  ],
+  "heating.boiler.pumps.internal": [
+   "status"
+  ],
+  "heating.boiler.pumps.internal.current": [
+   "value"
+  ],
+  "heating.boiler.pumps.internal.target": [
+   "value"
+  ],
+  "heating.boiler.sensors.temperature.commonSupply": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.boiler.sensors.temperature.main": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.boiler.serial": [
+   "value"
+  ],
+  "heating.boiler.temperature": [
+   "unit",
+   "value"
+  ],
+  "heating.boiler.temperature.current": [
+   "value"
+  ],
+  "heating.buffer.hysteresis": [
+   "switchOffValue",
+   "switchOnValue"
+  ],
+  "heating.buffer.sensors.temperature.main": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.buffer.sensors.temperature.midTop": [
+   "status",
+   "value"
+  ],
+  "heating.buffer.sensors.temperature.top": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.bufferCylinder.hysteresis": [
+   "switchOffValue",
+   "switchOnValue"
+  ],
+  "heating.bufferCylinder.sensors.temperature.bottom": [
+   "status",
+   "value"
+  ],
+  "heating.bufferCylinder.sensors.temperature.main": [
+   "status",
+   "value"
+  ],
+  "heating.bufferCylinder.sensors.temperature.midBottom": [
+   "status",
+   "value"
+  ],
+  "heating.bufferCylinder.sensors.temperature.midTop": [
+   "status",
+   "value"
+  ],
+  "heating.bufferCylinder.sensors.temperature.middle": [
+   "status",
+   "value"
+  ],
+  "heating.bufferCylinder.sensors.temperature.top": [
+   "status",
+   "value"
+  ],
+  "heating.burner": [
+   "active"
+  ],
+  "heating.burners": [
+   "enabled"
+  ],
+  "heating.burners.{n}": [
+   "active"
+  ],
+  "heating.burners.{n}.automatic": [
+   "audience",
+   "errorCode",
+   "errorDetails",
+   "status"
+  ],
+  "heating.burners.{n}.demand.temperature": [
+   "value"
+  ],
+  "heating.burners.{n}.errorStatus": [
+   "audience",
+   "errorCode",
+   "errorDetails",
+   "status"
+  ],
+  "heating.burners.{n}.manualActivation": [
+   "active"
+  ],
+  "heating.burners.{n}.modulation": [
+   "unit",
+   "value"
+  ],
+  "heating.burners.{n}.preConditions": [
+   "status"
+  ],
+  "heating.burners.{n}.statistics": [
+   "hours",
+   "starts"
+  ],
+  "heating.calculated.temperature.outside": [
+   "value"
+  ],
+  "heating.circuits": [
+   "enabled",
+   "internal"
+  ],
+  "heating.circuits.{n}": [
+   "active",
+   "name",
+   "type"
+  ],
+  "heating.circuits.{n}.circulation.pump": [
+   "status"
+  ],
+  "heating.circuits.{n}.circulation.secondaryPump": [
+   "status"
+  ],
+  "heating.circuits.{n}.configuration.summerEco.absolute": [
+   "active",
+   "threshold"
+  ],
+  "heating.circuits.{n}.cooling.hysteresis.switch": [
+   "switchOffValue",
+   "switchOnValue"
+  ],
+  "heating.circuits.{n}.dhw.pumps.circulation.schedule": [
+   "active",
+   "entries"
+  ],
+  "heating.circuits.{n}.dhw.schedule": [
+   "active",
+   "entries"
+  ],
+  "heating.circuits.{n}.frostprotection": [
+   "status"
+  ],
+  "heating.circuits.{n}.heating.curve": [
+   "shift",
+   "slope"
+  ],
+  "heating.circuits.{n}.heating.hysteresis.switch": [
+   "switchOffValue",
+   "switchOnValue"
+  ],
+  "heating.circuits.{n}.heating.roomInfluenceFactor": [
+   "value"
+  ],
+  "heating.circuits.{n}.heating.schedule": [
+   "active",
+   "entries"
+  ],
+  "heating.circuits.{n}.name": [
+   "name"
+  ],
+  "heating.circuits.{n}.operating.modes.active": [
+   "value"
+  ],
+  "heating.circuits.{n}.operating.modes.cooling": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.dhw": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.dhwAndHeating": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.dhwAndHeatingCooling": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.forcedNormal": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.forcedReduced": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.heating": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.heatingCooling": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.normalStandby": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.modes.standby": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.active": [
+   "value"
+  ],
+  "heating.circuits.{n}.operating.programs.comfort": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.comfortCooling": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.comfortCoolingEnergySaving": [
+   "active",
+   "demand",
+   "reason"
+  ],
+  "heating.circuits.{n}.operating.programs.comfortEnergySaving": [
+   "active",
+   "demand",
+   "reason"
+  ],
+  "heating.circuits.{n}.operating.programs.comfortHeating": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.dhwPrecedence": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.eco": [
+   "active",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.external": [
+   "active",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.fixed": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.forcedLastFromSchedule": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.frostprotection": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.heatDissipation": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.holiday": [
+   "active",
+   "end",
+   "start"
+  ],
+  "heating.circuits.{n}.operating.programs.manual": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.mixerSaving": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.noDemand": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.normal": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.normalCooling": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.normalCoolingEnergySaving": [
+   "active",
+   "demand",
+   "reason"
+  ],
+  "heating.circuits.{n}.operating.programs.normalEnergySaving": [
+   "active",
+   "demand",
+   "reason"
+  ],
+  "heating.circuits.{n}.operating.programs.normalHeating": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.reduced": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.reducedCooling": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.reducedCoolingEnergySaving": [
+   "active",
+   "demand",
+   "reason"
+  ],
+  "heating.circuits.{n}.operating.programs.reducedEnergySaving": [
+   "active",
+   "demand",
+   "reason"
+  ],
+  "heating.circuits.{n}.operating.programs.reducedHeating": [
+   "active",
+   "demand",
+   "temperature"
+  ],
+  "heating.circuits.{n}.operating.programs.screedDrying.heatpump": [
+   "useApproved"
+  ],
+  "heating.circuits.{n}.operating.programs.standby": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.summerEco": [
+   "active"
+  ],
+  "heating.circuits.{n}.operating.programs.summerSaving": [
+   "active"
+  ],
+  "heating.circuits.{n}.sensors.temperature.room": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.circuits.{n}.sensors.temperature.supply": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.circuits.{n}.temperature": [
+   "value"
+  ],
+  "heating.circuits.{n}.temperature.levels": [
+   "max",
+   "maxUnit",
+   "min",
+   "minUnit"
+  ],
+  "heating.circuits.{n}.zone.mode": [
+   "active"
+  ],
+  "heating.compressors": [
+   "enabled"
+  ],
+  "heating.compressors.{n}": [
+   "active",
+   "phase"
+  ],
+  "heating.compressors.{n}.heat.production.cooling.week": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.heat.production.current": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.heat.production.dhw.week": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.heat.production.heating.week": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.heatTarget": [
+   "value"
+  ],
+  "heating.compressors.{n}.heater.crankcase": [
+   "active"
+  ],
+  "heating.compressors.{n}.power": [
+   "value"
+  ],
+  "heating.compressors.{n}.power.consumption.current": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.power.consumption.dhw.week": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.power.consumption.heating.week": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.power": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.pressure.inlet": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.temperature.ambient": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.temperature.inlet": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.temperature.motorChamber": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.temperature.oil": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.temperature.outlet": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.sensors.temperature.overheat": [
+   "status",
+   "value"
+  ],
+  "heating.compressors.{n}.speed.current": [
+   "value"
+  ],
+  "heating.compressors.{n}.speed.setpoint": [
+   "value"
+  ],
+  "heating.compressors.{n}.statistics": [
+   "hours",
+   "hoursLoadClassFive",
+   "hoursLoadClassFour",
+   "hoursLoadClassOne",
+   "hoursLoadClassThree",
+   "hoursLoadClassTwo",
+   "starts"
+  ],
+  "heating.compressors.{n}.statistics.load": [
+   "hoursLoadClassFive",
+   "hoursLoadClassFour",
+   "hoursLoadClassOne",
+   "hoursLoadClassThree",
+   "hoursLoadClassTwo"
+  ],
+  "heating.condensors.{n}.sensors.temperature.liquid": [
+   "status",
+   "value"
+  ],
+  "heating.condensors.{n}.sensors.temperature.subcooling": [
+   "status",
+   "value"
+  ],
+  "heating.configuration.buffer.temperature.max": [
+   "value"
+  ],
+  "heating.configuration.bufferCylinderSize": [
+   "value"
+  ],
+  "heating.configuration.centralHeatingCylinderSize": [
+   "value"
+  ],
+  "heating.configuration.dhw.temperature.dhwCylinder.max": [
+   "value"
+  ],
+  "heating.configuration.dhw.temperature.minimumComfort": [
+   "value"
+  ],
+  "heating.configuration.dhwCylinderPump": [
+   "defaultLimit",
+   "maximumLimit",
+   "minimumLimit"
+  ],
+  "heating.configuration.dhwCylinderSize": [
+   "value"
+  ],
+  "heating.configuration.dhwHeater": [
+   "useApproved"
+  ],
+  "heating.configuration.flow.temperature.max": [
+   "value"
+  ],
+  "heating.configuration.flow.temperature.min": [
+   "value"
+  ],
+  "heating.configuration.fuel.capacity": [
+   "value"
+  ],
+  "heating.configuration.fuel.need": [
+   "value"
+  ],
+  "heating.configuration.gasType": [
+   "value"
+  ],
+  "heating.configuration.heatingRod.dhw": [
+   "useApproved"
+  ],
+  "heating.configuration.heatingRod.heating": [
+   "useApproved"
+  ],
+  "heating.configuration.houseHeatingLoad": [
+   "value"
+  ],
+  "heating.configuration.houseLocation": [
+   "altitude",
+   "latitude",
+   "longitude"
+  ],
+  "heating.configuration.houseOrientation": [
+   "horizontal",
+   "vertical"
+  ],
+  "heating.configuration.internalPumpOne": [
+   "defaultLimit",
+   "maximumLimit",
+   "minimumLimit"
+  ],
+  "heating.configuration.internalPumpTwo": [
+   "defaultLimit",
+   "maximumLimit",
+   "minimumLimit"
+  ],
+  "heating.configuration.internalPumps": [
+   "defaultLimit",
+   "maximumLimit",
+   "minimumLimit"
+  ],
+  "heating.configuration.multiFamilyHouse": [
+   "active"
+  ],
+  "heating.configuration.pressure.total": [
+   "defaultPressure",
+   "errorThreshold",
+   "maximumPressure",
+   "normalPressureDelta"
+  ],
+  "heating.configuration.temperature.outside.DampingFactor": [
+   "value"
+  ],
+  "heating.controller.serial": [
+   "value"
+  ],
+  "heating.coolingCircuits.{n}.reverse": [
+   "active"
+  ],
+  "heating.coolingCircuits.{n}.type": [
+   "value"
+  ],
+  "heating.cop.cooling": [
+   "value"
+  ],
+  "heating.cop.dhw": [
+   "value"
+  ],
+  "heating.cop.green": [
+   "value"
+  ],
+  "heating.cop.heating": [
+   "value"
+  ],
+  "heating.cop.total": [
+   "value"
+  ],
+  "heating.device.chargingScheme": [
+   "value"
+  ],
+  "heating.device.fuel.current": [
+   "value"
+  ],
+  "heating.device.fuel.minimal": [
+   "value"
+  ],
+  "heating.device.mainECU": [
+   "runtime"
+  ],
+  "heating.device.software": [
+   "value"
+  ],
+  "heating.device.status": [
+   "value"
+  ],
+  "heating.device.time.offset": [
+   "value"
+  ],
+  "heating.device.variant": [
+   "value"
+  ],
+  "heating.dhw": [
+   "active",
+   "status"
+  ],
+  "heating.dhw.actuator": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.charging": [
+   "active"
+  ],
+  "heating.dhw.charging.level": [
+   "bottom",
+   "middle",
+   "top",
+   "value"
+  ],
+  "heating.dhw.comfort": [
+   "active"
+  ],
+  "heating.dhw.configuration.pumps.circulation.parallelDhwHeating": [
+   "active"
+  ],
+  "heating.dhw.configuration.pumps.circulation.parallelHygiene": [
+   "active"
+  ],
+  "heating.dhw.configuration.temperature.minimumComfort": [
+   "value"
+  ],
+  "heating.dhw.dhwCylinder.frostprotection": [
+   "status"
+  ],
+  "heating.dhw.hygiene": [
+   "active",
+   "enabled"
+  ],
+  "heating.dhw.hygiene.trigger": [
+   "startHour",
+   "startMinute",
+   "weekdays"
+  ],
+  "heating.dhw.oneTimeCharge": [
+   "active"
+  ],
+  "heating.dhw.operating.modes.active": [
+   "value"
+  ],
+  "heating.dhw.operating.modes.balanced": [
+   "active"
+  ],
+  "heating.dhw.operating.modes.comfort": [
+   "active"
+  ],
+  "heating.dhw.operating.modes.eco": [
+   "active"
+  ],
+  "heating.dhw.operating.modes.efficient": [
+   "active"
+  ],
+  "heating.dhw.operating.modes.efficientWithMinComfort": [
+   "active"
+  ],
+  "heating.dhw.operating.modes.off": [
+   "active"
+  ],
+  "heating.dhw.pumps.circulation": [
+   "status"
+  ],
+  "heating.dhw.pumps.circulation.schedule": [
+   "active",
+   "entries"
+  ],
+  "heating.dhw.pumps.primary": [
+   "status"
+  ],
+  "heating.dhw.pumps.secondary": [
+   "status"
+  ],
+  "heating.dhw.scaldProtection": [
+   "active"
+  ],
+  "heating.dhw.schedule": [
+   "active",
+   "entries"
+  ],
+  "heating.dhw.sensors.dhwCylinder.rustSurveillance.anode": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.dhwCylinder": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.dhwCylinder.bottom": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.dhwCylinder.middle": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.dhwCylinder.top": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.hotWaterStorage": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.hotWaterStorage.bottom": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.hotWaterStorage.middle": [
+   "status",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.hotWaterStorage.top": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.dhw.sensors.temperature.outlet": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.dhw.temperature": [
+   "value"
+  ],
+  "heating.dhw.temperature.hygiene": [
+   "value"
+  ],
+  "heating.dhw.temperature.hysteresis": [
+   "switchOffValue",
+   "switchOnValue",
+   "value"
+  ],
+  "heating.dhw.temperature.levels": [
+   "default",
+   "max",
+   "min"
+  ],
+  "heating.dhw.temperature.main": [
+   "value"
+  ],
+  "heating.dhw.temperature.temp2": [
+   "value"
+  ],
+  "heating.economizers.{n}.sensors.temperature.liquid": [
+   "status",
+   "value"
+  ],
+  "heating.evaporators.{n}.heater.base": [
+   "active"
+  ],
+  "heating.evaporators.{n}.sensors.temperature.liquid": [
+   "status",
+   "value"
+  ],
+  "heating.evaporators.{n}.sensors.temperature.overheat": [
+   "status",
+   "value"
+  ],
+  "heating.external.lock": [
+   "active"
+  ],
+  "heating.flue.sensors.o2.lambda": [
+   "status",
+   "value"
+  ],
+  "heating.flue.sensors.temperature.main": [
+   "status",
+   "value"
+  ],
+  "heating.fuelCell.electricalEnergyConsumption.value": [
+   "value"
+  ],
+  "heating.fuelCell.managers.energy.prediction.power.consumption": [
+   "value"
+  ],
+  "heating.fuelCell.managers.energy.prediction.runtime": [
+   "value"
+  ],
+  "heating.fuelCell.managers.energy.timeTillNextStart": [
+   "value"
+  ],
+  "heating.fuelCell.operating.phase": [
+   "value"
+  ],
+  "heating.fuelCell.prediction.heating.deficit": [
+   "value"
+  ],
+  "heating.fuelCell.sensors.temperature.return": [
+   "status",
+   "value"
+  ],
+  "heating.fuelCell.sensors.temperature.supply": [
+   "status",
+   "value"
+  ],
+  "heating.fuelCell.statistics": [
+   "operationHours",
+   "productionHours",
+   "productionStarts"
+  ],
+  "heating.gas.consumption.dhw": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.gas.consumption.heating": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.gas.consumption.summary.dhw": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.gas.consumption.summary.heating": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.gas.consumption.total": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.heat.production.current": [
+   "status",
+   "value"
+  ],
+  "heating.heat.production.summary.cooling": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.heat.production.summary.dhw": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.heat.production.summary.heating": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.heater.condensatePan": [
+   "active"
+  ],
+  "heating.heater.fanRing": [
+   "active"
+  ],
+  "heating.heatingRod": [
+   "active"
+  ],
+  "heating.heatingRod.heatTarget": [
+   "value"
+  ],
+  "heating.heatingRod.power.consumption.summary.dhw": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.heatingRod.power.consumption.summary.heating": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.heatingRod.runtime": [
+   "levelOne",
+   "levelTwo"
+  ],
+  "heating.heatingRod.statistics": [
+   "hours",
+   "starts"
+  ],
+  "heating.heatingRod.status": [
+   "level1",
+   "level2",
+   "level3",
+   "overall"
+  ],
+  "heating.increasedReturn.temperature": [
+   "value"
+  ],
+  "heating.inverters.{n}.sensors.power.current": [
+   "status",
+   "value"
+  ],
+  "heating.inverters.{n}.sensors.power.output": [
+   "status",
+   "value"
+  ],
+  "heating.inverters.{n}.sensors.temperature.powerModule": [
+   "status",
+   "value"
+  ],
+  "heating.noise.reduction.levels.maxReduced": [
+   "active"
+  ],
+  "heating.noise.reduction.levels.notReduced": [
+   "active"
+  ],
+  "heating.noise.reduction.levels.slightlyReduced": [
+   "active"
+  ],
+  "heating.noise.reduction.operating.programs.active": [
+   "value"
+  ],
+  "heating.noise.reduction.operating.programs.maxReduced": [
+   "active"
+  ],
+  "heating.noise.reduction.operating.programs.notReduced": [
+   "active"
+  ],
+  "heating.noise.reduction.operating.programs.slightlyReduced": [
+   "active"
+  ],
+  "heating.operating.programs.holiday": [
+   "active",
+   "end",
+   "start"
+  ],
+  "heating.operating.programs.holidayAtHome": [
+   "active",
+   "end",
+   "start"
+  ],
+  "heating.outdoor.defrosting": [
+   "active"
+  ],
+  "heating.power.consumption": [
+   "active",
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.power.consumption.cooling": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.power.consumption.current": [
+   "status",
+   "value"
+  ],
+  "heating.power.consumption.dhw": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.power.consumption.heating": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.power.consumption.summary.cooling": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.power.consumption.summary.dhw": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.power.consumption.summary.heating": [
+   "currentDay",
+   "currentMonth",
+   "currentYear",
+   "lastMonth",
+   "lastSevenDays",
+   "lastYear"
+  ],
+  "heating.power.consumption.total": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.power.production.cumulative": [
+   "value"
+  ],
+  "heating.power.production.demandCoverage.current": [
+   "value"
+  ],
+  "heating.power.production.productionCoverage.current": [
+   "value"
+  ],
+  "heating.power.purchase.cumulative": [
+   "value"
+  ],
+  "heating.power.purchase.current": [
+   "value"
+  ],
+  "heating.power.sold.cumulative": [
+   "value"
+  ],
+  "heating.power.sold.current": [
+   "value"
+  ],
+  "heating.primaryCircuit.fans.{n}.current": [
+   "status",
+   "value"
+  ],
+  "heating.primaryCircuit.sensors.rotation": [
+   "status",
+   "value"
+  ],
+  "heating.primaryCircuit.sensors.temperature.return": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.primaryCircuit.sensors.temperature.supply": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.primaryCircuit.valves.fourThreeWay": [
+   "active"
+  ],
+  "heating.scop.dhw": [
+   "value"
+  ],
+  "heating.scop.heating": [
+   "value"
+  ],
+  "heating.scop.total": [
+   "value"
+  ],
+  "heating.secondaryCircuit.operation.state": [
+   "currentValue",
+   "targetValue"
+  ],
+  "heating.secondaryCircuit.sensors.temperature.return": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.secondaryCircuit.sensors.temperature.supply": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.secondaryCircuit.temperature.return.minimum": [
+   "value"
+  ],
+  "heating.secondaryCircuit.valves.fourThreeWay": [
+   "current",
+   "target"
+  ],
+  "heating.secondaryHeatGenerator": [
+   "active",
+   "connectionType"
+  ],
+  "heating.sensors.pressure.hotGas": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.pressure.suctionGas": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.pressure.supply": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.temperature.allengra": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.temperature.hotGas": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.temperature.hydraulicSeparator": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.temperature.liquidGas": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.temperature.outside": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.sensors.temperature.return": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.sensors.temperature.suctionGas": [
+   "status",
+   "value"
+  ],
+  "heating.sensors.valve.{n}.expansion.target": [
+   "value"
+  ],
+  "heating.sensors.volumetricFlow.allengra": [
+   "status",
+   "value"
+  ],
+  "heating.solar": [
+   "active"
+  ],
+  "heating.solar.power.production": [
+   "day",
+   "dayValueReadAt",
+   "month",
+   "monthValueReadAt",
+   "unit",
+   "week",
+   "weekValueReadAt",
+   "year",
+   "yearValueReadAt"
+  ],
+  "heating.solar.pumps.circuit": [
+   "status"
+  ],
+  "heating.solar.rechargeSuppression": [
+   "status"
+  ],
+  "heating.solar.sensors.temperature.collector": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.solar.sensors.temperature.dhw": [
+   "status",
+   "unit",
+   "value"
+  ],
+  "heating.solar.status": [
+   "value"
+  ],
+  "heating.spf.dhw": [
+   "value"
+  ],
+  "heating.spf.heating": [
+   "value"
+  ],
+  "heating.spf.total": [
+   "value"
+  ],
+  "heating.suctionModule.statistics": [
+   "hours"
+  ],
+  "heating.valves.fourThreeWay.position": [
+   "value"
+  ],
+  "pcc.ac.active.current": [
+   "phaseOne",
+   "phaseThree",
+   "phaseTwo",
+   "total"
+  ],
+  "pcc.ac.active.power": [
+   "phaseOne",
+   "phaseThree",
+   "phaseTwo"
+  ],
+  "pcc.ac.reactive.power": [
+   "phaseOne",
+   "phaseThree",
+   "phaseTwo"
+  ],
+  "pcc.state.gridCode": [
+   "value"
+  ],
+  "pcc.transfer.consumption.total": [
+   "value"
+  ],
+  "pcc.transfer.feedIn.total": [
+   "value"
+  ],
+  "pcc.transfer.power.exchange": [
+   "value"
+  ],
+  "photovoltaic.installedPeakPower": [
+   "value"
+  ],
+  "photovoltaic.production.cumulated": [
+   "currentDay",
+   "currentMonth",
+   "currentWeek",
+   "currentYear",
+   "lifeCycle"
+  ],
+  "photovoltaic.production.current": [
+   "value"
+  ],
+  "photovoltaic.status": [
+   "status"
+  ],
+  "photovoltaic.string": [
+   "enabled"
+  ],
+  "photovoltaic.string.current": [
+   "stringOne",
+   "stringThree",
+   "stringTwo"
+  ],
+  "photovoltaic.string.voltage": [
+   "stringOne",
+   "stringThree",
+   "stringTwo"
+  ],
+  "photovoltaic.string.{n}": [
+   "name"
+  ],
+  "photovoltaic.string.{n}.electricity": [
+   "value"
+  ],
+  "photovoltaic.string.{n}.power": [
+   "value"
+  ],
+  "photovoltaic.string.{n}.voltage": [
+   "value"
+  ],
+  "rooms": [
+   "enabled"
+  ],
+  "rooms.features": [
+   "activated",
+   "supported"
+  ],
+  "rooms.features.remotePresenceProbability": [
+   "active"
+  ],
+  "rooms.features.supplyChannel0FTDC": [
+   "active"
+  ],
+  "rooms.features.supplyChannel0FTDCUseValveInformation": [
+   "active"
+  ],
+  "rooms.features.supplyChannel0PumpControl": [
+   "active"
+  ],
+  "rooms.features.supplyChannel1FTDC": [
+   "active"
+  ],
+  "rooms.features.supplyChannel1FTDCUseValveInformation": [
+   "active"
+  ],
+  "rooms.features.supplyChannel1PumpControl": [
+   "active"
+  ],
+  "rooms.features.supplyChannel2FTDC": [
+   "active"
+  ],
+  "rooms.features.supplyChannel2FTDCUseValveInformation": [
+   "active"
+  ],
+  "rooms.features.supplyChannel2PumpControl": [
+   "active"
+  ],
+  "rooms.features.supplyChannel3FTDC": [
+   "active"
+  ],
+  "rooms.features.supplyChannel3FTDCUseValveInformation": [
+   "active"
+  ],
+  "rooms.features.supplyChannel3PumpControl": [
+   "active"
+  ],
+  "rooms.others": [
+   "enabled"
+  ],
+  "rooms.others.{n}.condensationRisk": [
+   "value"
+  ],
+  "rooms.others.{n}.sensors.humidity": [
+   "status"
+  ],
+  "rooms.others.{n}.sensors.temperature": [
+   "status"
+  ],
+  "rooms.others.{n}.temperature.levels.comfort.perceived": [
+   "temperature"
+  ],
+  "rooms.others.{n}.temperature.levels.heating": [
+   "temperature"
+  ],
+  "rooms.others.{n}.temperature.levels.normal.perceived": [
+   "temperature"
+  ],
+  "rooms.status": [
+   "active",
+   "variant"
+  ],
+  "rooms.{n}": [
+   "actors",
+   "name",
+   "type"
+  ],
+  "rooms.{n}.algorithm": [
+   "configuration"
+  ],
+  "rooms.{n}.childLock": [
+   "active",
+   "status"
+  ],
+  "rooms.{n}.co2": [
+   "concentration"
+  ],
+  "rooms.{n}.condensationRisk": [
+   "value"
+  ],
+  "rooms.{n}.configuration.heatOnTime": [
+   "active"
+  ],
+  "rooms.{n}.configuration.hydraulicBalancing": [
+   "value"
+  ],
+  "rooms.{n}.configuration.openWindow": [
+   "active"
+  ],
+  "rooms.{n}.configuration.trvAlgorithmActive": [
+   "value"
+  ],
+  "rooms.{n}.configuration.window.openState": [
+   "active"
+  ],
+  "rooms.{n}.operating.programs.normalHeating": [
+   "active",
+   "temperature"
+  ],
+  "rooms.{n}.operating.programs.reducedHeating": [
+   "active",
+   "temperature"
+  ],
+  "rooms.{n}.operating.state": [
+   "demand",
+   "level",
+   "modifier",
+   "reason"
+  ],
+  "rooms.{n}.quickmodes.manual": [
+   "active",
+   "defaultDuration"
+  ],
+  "rooms.{n}.schedule": [
+   "active",
+   "entries"
+  ],
+  "rooms.{n}.sensors.co2": [
+   "status"
+  ],
+  "rooms.{n}.sensors.humidity": [
+   "status",
+   "value"
+  ],
+  "rooms.{n}.sensors.openWindow": [
+   "value"
+  ],
+  "rooms.{n}.sensors.temperature": [
+   "status",
+   "value"
+  ],
+  "rooms.{n}.sensors.window.openState": [
+   "value"
+  ],
+  "rooms.{n}.temperature.levels.comfort.heating": [
+   "temperature"
+  ],
+  "rooms.{n}.temperature.levels.comfort.perceived": [
+   "temperature"
+  ],
+  "rooms.{n}.temperature.levels.heating": [
+   "temperature"
+  ],
+  "rooms.{n}.temperature.levels.normal.heating": [
+   "temperature"
+  ],
+  "rooms.{n}.temperature.levels.normal.perceived": [
+   "temperature"
+  ],
+  "rooms.{n}.temperature.levels.reduced.heating": [
+   "temperature"
+  ],
+  "system.temperature.outside": [
+   "status",
+   "value"
+  ],
+  "tcu.ethernet.{n}.config": [
+   "mode"
+  ],
+  "tcu.features.eebus": [
+   "active"
+  ],
+  "tcu.features.hems": [
+   "active"
+  ],
+  "tcu.features.solarLog": [
+   "active"
+  ],
+  "tcu.features.wirelessRemoteController": [
+   "active"
+  ],
+  "tcu.wifi": [
+   "strength"
+  ],
+  "trv.childLock": [
+   "status"
+  ],
+  "trv.mountingMode": [
+   "active"
+  ],
+  "trv.temperature": [
+   "value"
+  ],
+  "trv.valve.position": [
+   "position"
+  ],
+  "ventilation": [
+   "active"
+  ],
+  "ventilation.air.balance.offset": [
+   "input",
+   "output"
+  ],
+  "ventilation.airQuality.co": [
+   "status"
+  ],
+  "ventilation.airQuality.co2": [
+   "status"
+  ],
+  "ventilation.airQuality.organicComponents": [
+   "status"
+  ],
+  "ventilation.airQuality.pm10": [
+   "status"
+  ],
+  "ventilation.airQuality.pm2d5": [
+   "status"
+  ],
+  "ventilation.airQuality.temperature": [
+   "status"
+  ],
+  "ventilation.bypass": [
+   "active"
+  ],
+  "ventilation.bypass.configuration.temperature.perceived": [
+   "value"
+  ],
+  "ventilation.bypass.configuration.temperature.supply.dynamicRegulation": [
+   "value"
+  ],
+  "ventilation.bypass.configuration.temperature.supply.smoothRegulation": [
+   "value"
+  ],
+  "ventilation.bypass.operating.modes.active": [
+   "level",
+   "state",
+   "value"
+  ],
+  "ventilation.bypass.operating.modes.automatic": [
+   "active"
+  ],
+  "ventilation.bypass.operating.modes.open": [
+   "active"
+  ],
+  "ventilation.bypass.position": [
+   "value"
+  ],
+  "ventilation.control.filterChange": [
+   "active"
+  ],
+  "ventilation.external.lock": [
+   "active"
+  ],
+  "ventilation.fan.assignmentSwitch": [
+   "active"
+  ],
+  "ventilation.fan.exhaust": [
+   "current",
+   "status",
+   "target"
+  ],
+  "ventilation.fan.exhaust.runtime": [
+   "value"
+  ],
+  "ventilation.fan.supply": [
+   "current",
+   "status",
+   "target"
+  ],
+  "ventilation.fan.supply.runtime": [
+   "value"
+  ],
+  "ventilation.features.co": [
+   "active"
+  ],
+  "ventilation.features.co2": [
+   "active"
+  ],
+  "ventilation.features.dust": [
+   "active"
+  ],
+  "ventilation.features.finedust": [
+   "active"
+  ],
+  "ventilation.features.organicComponent": [
+   "active"
+  ],
+  "ventilation.filter.information": [
+   "filterOneEan",
+   "filterRuntimeResetValue",
+   "filterTwoEan"
+  ],
+  "ventilation.filter.pollution.blocked": [
+   "status",
+   "value"
+  ],
+  "ventilation.filter.runtime": [
+   "operatingHours",
+   "overdueHours",
+   "remainingHours"
+  ],
+  "ventilation.heatExchanger.frostprotection": [
+   "status"
+  ],
+  "ventilation.heating.recovery": [
+   "value"
+  ],
+  "ventilation.levels.levelFour": [
+   "volumeFlow"
+  ],
+  "ventilation.levels.levelOne": [
+   "volumeFlow"
+  ],
+  "ventilation.levels.levelThree": [
+   "volumeFlow"
+  ],
+  "ventilation.levels.levelTwo": [
+   "volumeFlow"
+  ],
+  "ventilation.lockExternal": [
+   "airPressureMonitor",
+   "fireProtectionFlap"
+  ],
+  "ventilation.operating.modes.active": [
+   "value"
+  ],
+  "ventilation.operating.modes.filterChange": [
+   "active"
+  ],
+  "ventilation.operating.modes.permanent": [
+   "active"
+  ],
+  "ventilation.operating.modes.sensorDriven": [
+   "active"
+  ],
+  "ventilation.operating.modes.sensorOverride": [
+   "active"
+  ],
+  "ventilation.operating.modes.standard": [
+   "active"
+  ],
+  "ventilation.operating.modes.standby": [
+   "active"
+  ],
+  "ventilation.operating.modes.ventilation": [
+   "active"
+  ],
+  "ventilation.operating.programs.active": [
+   "value"
+  ],
+  "ventilation.operating.programs.basic": [
+   "active"
+  ],
+  "ventilation.operating.programs.comfort": [
+   "active"
+  ],
+  "ventilation.operating.programs.eco": [
+   "active"
+  ],
+  "ventilation.operating.programs.holiday": [
+   "active",
+   "end",
+   "start"
+  ],
+  "ventilation.operating.programs.intensive": [
+   "active"
+  ],
+  "ventilation.operating.programs.levelFour": [
+   "active"
+  ],
+  "ventilation.operating.programs.levelOne": [
+   "active"
+  ],
+  "ventilation.operating.programs.levelThree": [
+   "active"
+  ],
+  "ventilation.operating.programs.levelTwo": [
+   "active"
+  ],
+  "ventilation.operating.programs.reduced": [
+   "active"
+  ],
+  "ventilation.operating.programs.standard": [
+   "active",
+   "temperature",
+   "unit"
+  ],
+  "ventilation.operating.programs.standby": [
+   "active",
+   "volumeFlow"
+  ],
+  "ventilation.operating.state": [
+   "demand",
+   "level",
+   "reason"
+  ],
+  "ventilation.quickmodes.comfort": [
+   "active"
+  ],
+  "ventilation.quickmodes.eco": [
+   "active"
+  ],
+  "ventilation.quickmodes.forcedLevelFour": [
+   "active",
+   "defaultRuntime",
+   "isCommandExecutable"
+  ],
+  "ventilation.quickmodes.holiday": [
+   "active",
+   "end",
+   "start"
+  ],
+  "ventilation.quickmodes.silent": [
+   "active",
+   "defaultRuntime",
+   "isCommandExecutable"
+  ],
+  "ventilation.quickmodes.standby": [
+   "active"
+  ],
+  "ventilation.quickmodes.temporaryShutdown": [
+   "active",
+   "defaultRuntime"
+  ],
+  "ventilation.schedule": [
+   "active",
+   "entries"
+  ],
+  "ventilation.sensors.actuator.selftest": [
+   "enabled",
+   "status"
+  ],
+  "ventilation.sensors.airBorneDust.pm1": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.airBorneDust.pm10": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.airBorneDust.pm2d5": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.airBorneDust.pm4": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.airQuality": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.humidity.exhaust": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.humidity.extract": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.humidity.outdoor": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.humidity.supply": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.temperature.exhaust": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.temperature.extract": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.temperature.outside": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.temperature.supply": [
+   "status",
+   "value"
+  ],
+  "ventilation.sensors.volatileOrganicCompounds": [
+   "status",
+   "value"
+  ],
+  "ventilation.switchActivation": [
+   "active"
+  ],
+  "ventilation.volumeFlow.current.input": [
+   "value"
+  ],
+  "ventilation.volumeFlow.current.output": [
+   "value"
+  ],
+  "water.consumption.flow.current": [
+   "value"
+  ],
+  "water.consumption.flow.max": [
+   "value"
+  ],
+  "water.consumption.summary": [
+   "currentDay",
+   "lastSevenDays",
+   "total"
+  ],
+  "water.leakDetection.configuration.flowAlert": [
+   "maxDuration",
+   "maxFlow"
+  ],
+  "water.leakDetection.sensors.leakage.{n}": [
+   "status",
+   "value"
+  ],
+  "water.leakDetection.sensors.leakage.{n}.battery": [
+   "level"
+  ],
+  "water.leakDetection.sensors.leakage.{n}.id": [
+   "value"
+  ],
+  "water.leakDetection.sensors.leakage.{n}.name": [
+   "name"
+  ],
+  "water.leakDetection.sensors.leakage.{n}.rssi": [
+   "value"
+  ],
+  "water.leakDetection.sensors.leakage.{n}.version.hardware": [
+   "build",
+   "family",
+   "revision",
+   "version"
+  ],
+  "water.leakDetection.sensors.leakage.{n}.version.software": [
+   "build",
+   "family",
+   "revision",
+   "version"
+  ],
+  "water.softener.configuration.lowSaltAlert": [
+   "lowLevelAlertDays"
+  ],
+  "water.softener.salt.level.days": [
+   "remaining"
+  ],
+  "water.valves.shutoff.holiday": [
+   "active"
+  ],
+  "water.valves.shutoff.motor": [
+   "state"
+  ],
+  "water.valves.shutoff.position": [
+   "value"
+  ]
+ }
+}

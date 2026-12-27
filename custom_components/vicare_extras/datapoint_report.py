@@ -1,0 +1,263 @@
+"""Tell the user about new data points and prepare the GitHub issue for them.
+
+When a device has data points nobody knows (datapoint_catalog.py), one repair
+issue lists them. Its fix flow (repairs.py) shows the whole report and a link
+that opens the issue form of ViCare Extras on GitHub, filled in. Nothing is
+sent from here: the user opens the link, reads the text and submits it.
+
+The report has the names and types of the data points, the model of the device
+and the versions of Home Assistant and ViCare Extras. No values, serial
+numbers or IDs.
+
+Each data point is brought up once. Confirming the repair or ignoring it is
+remembered for its data points, also when they vanish and come back; only
+others raise a repair again. What was found is kept too, so an open repair
+does not depend on the device being online.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import logging
+import re
+from typing import Any
+from urllib.parse import quote, urlencode
+
+from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
+
+from .const import DOMAIN
+from .coordinator import ViCareExtrasCoordinator
+from .core_overlap import DOCUMENTATION_URL
+from .datapoint_catalog import Catalog, load_catalog, new_datapoints, shown_datapoints
+
+_LOGGER = logging.getLogger(__name__)
+
+ISSUE_NEW_DATAPOINTS = "new_datapoints"
+STORE_VERSION = 1
+
+# GitHub refuses long addresses. Who is not signed in is sent to the login page
+# with the address encoded once more, so that is what is measured. It was still
+# accepted at 6900 characters and lost at 7100.
+MAX_URL = 6500
+TEMPLATE = "new-datapoint.yml"  # .github/ISSUE_TEMPLATE
+_MAX_MODEL = 60
+_MAX_MODELS = 200
+
+# model -> data point -> type
+Found = dict[str, dict[str, str]]
+
+
+def datapoints_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    return Store(hass, STORE_VERSION, f"{DOMAIN}.{entry_id}.datapoints")
+
+
+def safe_model(model: str) -> str:
+    """The model as Viessmann names it, without anything that may be a serial number or an address."""
+    words = str(model).replace("_", " ").split()
+    # E3_Vitodens_300_0419: up to four digits in a word, seven in a row of words.
+    text = " ".join("#" if "@" in word or sum(map(str.isdigit, word)) > 4 else word for word in words)
+    text = re.sub(r"[^A-Za-z0-9 .,+/()#-]", "", text)
+    text = re.sub(r"\d(?:[ .,+/()-]*\d){7,}", "#", text)
+    return text[:_MAX_MODEL].strip() or "unknown"
+
+
+def _lines(found: Found) -> list[str]:
+    """One line per feature under the model it was found on."""
+    lines: list[str] = []
+    for model, points in sorted(found.items()):
+        features: dict[str, list[str]] = {}
+        for key, kind in sorted(points.items()):
+            feature, _, prop = key.partition(" ")
+            features.setdefault(feature, []).append(f"{prop} [{kind}]")
+        lines.append(f"{model}:")
+        lines += [f"  {feature}: {', '.join(props)}" for feature, props in features.items()]
+    return lines
+
+
+def _models(found: Found) -> str:
+    text = ", ".join(sorted(found))
+    return text if len(text) <= _MAX_MODELS else f"{text[:_MAX_MODELS]}..."
+
+
+def report_text(found: Found, version: str) -> str:
+    """The whole report, to copy by hand."""
+    return "\n".join([f"ViCare Extras {version}, Home Assistant {HA_VERSION}", "", *_lines(found)])
+
+
+def report_url(found: Found, version: str) -> str:
+    """The issue form on GitHub, filled in; the list is cut when the address gets too long."""
+    models = _models(found)
+
+    def url(lines: list[str]) -> str:
+        fields = {
+            "template": TEMPLATE,
+            "title": f"New data points: {models}",
+            "model": models,
+            "extras_version": version,
+            "ha_version": HA_VERSION,
+            "datapoints": "\n".join(lines),
+        }
+        return f"{DOCUMENTATION_URL}/issues/new?{urlencode(fields, quote_via=quote, safe='')}"
+
+    lines = _lines(found)
+    kept = len(lines)
+    while kept and len(quote(url(_cut(lines, kept)), safe="")) > MAX_URL:
+        kept -= 1
+    return url(_cut(lines, kept))
+
+
+def _cut(lines: list[str], kept: int) -> list[str]:
+    if kept == len(lines):
+        return lines
+    return [*lines[:kept], f"... {len(lines) - kept} more lines, please copy them from the repair in Home Assistant"]
+
+
+def _keys(found: Found) -> set[str]:
+    return {key for points in found.values() for key in points}
+
+
+class DatapointReport:
+    """Keeps the repair issue in step with what the devices report."""
+
+    def __init__(
+        self, hass: HomeAssistant, coordinator: ViCareExtrasCoordinator, catalog: Catalog, version: str
+    ) -> None:
+        self._hass = hass
+        self._coordinator = coordinator
+        self._catalog = catalog
+        self._store = datapoints_store(hass, coordinator.config_entry.entry_id)
+        self._shape: int | None = None
+        self.version = version
+        # What the repair issue lists
+        self.open: Found = {}
+        # Confirmed or ignored: never brought up again
+        self.done: set[str] = set()
+
+    async def async_load(self) -> None:
+        stored = await self._store.async_load()
+        try:
+            if stored:
+                self.open = {model: dict(points) for model, points in stored["open"].items()}
+                self.done = set(stored["done"])
+        except (AttributeError, KeyError, TypeError, ValueError):
+            _LOGGER.warning("The stored list of reported data points cannot be read, starting a new one")
+            self.open, self.done = {}, set()
+
+    def _dump(self) -> dict[str, Any]:
+        return {"open": self.open, "done": sorted(self.done)}
+
+    def _issue(self) -> ir.IssueEntry | None:
+        return ir.async_get(self._hass).async_get_issue(DOMAIN, ISSUE_NEW_DATAPOINTS)
+
+    @callback
+    def async_update(self) -> None:
+        """Look for new data points when the devices, features or properties changed."""
+        if self._shape is not None and self._shape == self._coordinator.shape:
+            return
+        self._shape = self._coordinator.shape
+        try:
+            self._update()
+        except Exception:  # noqa: BLE001 - the values matter more than this report
+            _LOGGER.debug("Could not look for new data points", exc_info=True)
+
+    def _update(self) -> None:
+        found: Found = {}
+        shown: set[str] = set()
+        for device in (self._coordinator.data or {}).values():
+            if points := new_datapoints(device, self._catalog):
+                found.setdefault(safe_model(device.model), {}).update(points)
+            if self.open:
+                shown |= shown_datapoints(device)
+        before = self._dump()
+        listed = _keys(self.open)
+        issue = self._issue()
+        ignored = issue is not None and issue.dismissed_version is not None
+        # An update of ViCare Extras or of the core may know them by now.
+        self._keep(lambda key: key not in shown and not self._catalog.knows(key))
+        if ignored:
+            self.done |= listed - _keys(self.open)
+        fresh = _keys(found) - self.done - _keys(self.open)
+        if fresh and ignored:
+            # Ignored: that was for the data points listed so far. The new ones
+            # need an issue that is not ignored, with only them.
+            self.done |= _keys(self.open)
+            self.open = {}
+            ir.async_delete_issue(self._hass, DOMAIN, ISSUE_NEW_DATAPOINTS)
+        for model, points in found.items():
+            for key, kind in points.items():
+                if key not in self.done:
+                    self.open.setdefault(model, {})[key] = kind
+        if self._dump() != before:
+            self._save()
+        self._show()
+
+    def _save(self) -> None:
+        # Not started right here: see async_confirm.
+        self._hass.async_create_task(
+            self._store.async_save(self._dump()), f"{DOMAIN} data points", eager_start=False
+        )
+
+    def _keep(self, wanted: Callable[[str], bool]) -> None:
+        kept = {
+            model: {key: kind for key, kind in points.items() if wanted(key)}
+            for model, points in self.open.items()
+        }
+        self.open = {model: points for model, points in kept.items() if points}
+
+    def _show(self) -> None:
+        if not self.open:
+            ir.async_delete_issue(self._hass, DOMAIN, ISSUE_NEW_DATAPOINTS)
+            return
+        ir.async_create_issue(
+            self._hass,
+            DOMAIN,
+            ISSUE_NEW_DATAPOINTS,
+            is_fixable=True,
+            # Comes back at every start while it is open; Home Assistant
+            # remembers by itself that it is ignored.
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_NEW_DATAPOINTS,
+            translation_placeholders={"count": str(len(_keys(self.open)))},
+        )
+
+    @callback
+    def async_confirm(self, keys: set[str]) -> None:
+        """The user is done with these data points.
+
+        Without waiting for the disk: Home Assistant deletes the issue right
+        after the flow, and none may be raised for others in between.
+        """
+        self.done |= keys
+        self._keep(lambda key: key not in keys)
+        self._save()
+
+    def open_keys(self) -> set[str]:
+        return _keys(self.open)
+
+    @callback
+    def async_stop(self) -> None:
+        """Take the issue away while the entry is not loaded.
+
+        Not an ignored one: deleting it would forget that it is ignored.
+        """
+        issue = self._issue()
+        if issue is not None and issue.dismissed_version is None:
+            ir.async_delete_issue(self._hass, DOMAIN, ISSUE_NEW_DATAPOINTS)
+
+
+async def async_start_report(hass: HomeAssistant, coordinator: ViCareExtrasCoordinator) -> DatapointReport:
+    """Load what is known and look at the devices now and after every change."""
+    integration = await async_get_integration(hass, DOMAIN)
+    catalog = await hass.async_add_executor_job(load_catalog)
+    report = DatapointReport(hass, coordinator, catalog, str(integration.version))
+    await report.async_load()
+    entry = coordinator.config_entry
+    entry.async_on_unload(report.async_stop)
+    entry.async_on_unload(coordinator.async_add_listener(report.async_update))
+    report.async_update()
+    return report
