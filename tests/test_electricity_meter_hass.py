@@ -648,6 +648,35 @@ async def test_hot_water_of_an_older_heat_pump(setup) -> None:  # noqa: F811
     assert (month["heating_cost"], month["hot_water_cost"]) == (0.1, 0.05)
 
 
+@pytest.mark.parametrize("older", [False, True])
+@pytest.mark.parametrize("after", [False, True])
+async def test_fetch_that_failed(setup, older, after) -> None:  # noqa: F811
+    """No data for five minutes: bridged if the same was going on after them. The total is the same either way."""
+    hass = setup.hass
+    if older:
+        _older(setup)
+    setup.more = [feature("heating.dhw.charging", {"active": {"type": "boolean", "value": False}})]
+    await count(hass, METER, steady(local(TODAY, 12), local(TODAY, 12, 25)))
+    await setup.start(TARIFF, meter(TODAY))
+    await setup.poll(local(TODAY, 12, 5))
+    await setup.poll(local(TODAY, 12, 10))
+    setup.boiler.core.last_update_success = False
+    setup.boiler.devices[0].api.service._cache = {"data": []}
+    await setup.poll(local(TODAY, 12, 12), report=False)
+    setup.boiler.core.last_update_success = True
+    setup.more[0]["properties"]["active"]["value"] = after
+    for minute in (15, 20, 25, 30):
+        await setup.poll(local(TODAY, 12, minute))
+    assert [state for _, state in _meter(setup).logs[IDENT].entries][-3:] == [False, None, after]
+    counted, today = _meter(setup).days(IDENT)[TODAY], _today(setup)
+    assert (counted.reasons, today.estimated_days) == (({"no_state"}, 1) if after else (set(), 0))
+    assert counted.meter.unknown.kwh == pytest.approx(0.1 if after else 0.0, abs=2e-3)
+    assert (today.kwh, today.heating + today.hot_water) == (pytest.approx(0.6), pytest.approx(0.6 * 0.25))
+    # The unknown part is split like Viessmann's 14 and 3 kWh, and heating without them.
+    unknown = 0.0 if older else 0.1 * 3 / 17
+    assert today.hot_water == pytest.approx((0.3 + unknown) * 0.25 if after else 0.0)
+
+
 async def test_older_heat_pump_whose_meter_was_removed(setup) -> None:  # noqa: F811
     """Its cost sensors go with the meter. What its days cost stays in the statistics: nothing could work it out again."""
     hass = setup.hass
