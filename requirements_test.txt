@@ -1,2 +1,4 @@
 pytest-homeassistant-custom-component
 PyViCare
+# The test harness patches habluetooth.util.recover_adapter, which 10 no longer has.
+habluetooth<10
