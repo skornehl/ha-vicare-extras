@@ -1190,7 +1190,7 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
     for fname in sorted(feats):
         m = re.fullmatch(
             r"heating\.circuits\.(\d+)\.(zone\.mode|zone\.demand|heating\.hysteresis\.switch|"
-            r"circulation\.secondaryPump|sensors\.humidity\.dewpoint|dhw\.schedule)",
+            r"circulation\.secondaryPump|sensors\.humidity\.dewpoint|sensors\.temperature\.room|dhw\.schedule)",
             fname,
         )
         if not m:
@@ -1216,6 +1216,20 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
         elif kind == "sensors.humidity.dewpoint" and ok(fname, "status"):
             specs.append(text(f"circuit_{c}_dew_point_detector", f"Dew point detector circuit {c}", fname,
                               diagnostic=True))
+        elif kind == "sensors.temperature.room" and ok(fname, "status"):
+            # The core shows the temperature itself, but not whether the sensor
+            # is connected. No attributes: the temperature would add a row to
+            # the recorder with every change.
+            specs.append(
+                Spec(
+                    key=f"circuit_{c}_room_temperature_sensor_status",
+                    platform="sensor",
+                    name=f"Room temperature sensor status circuit {c}",
+                    feature=fname,
+                    value_fn=lambda f: _as_text(prop(f, "status")),
+                    diagnostic=True,
+                )
+            )
         elif kind == "dhw.schedule" and ok(fname, "entries"):
             specs.append(binary(f"circuit_{c}_dhw_schedule", f"Schedule hot water circuit {c}", fname,
                                 attrs_fn=_schedule_attrs))

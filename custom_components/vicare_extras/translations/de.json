@@ -758,6 +758,9 @@
       "circuit_heating_hysteresis_switch_on": {
         "name": "Heiz-Hysterese Einschalten Heizkreis {circuit}"
       },
+      "circuit_room_temperature_sensor_status": {
+        "name": "Status Raumtemperaturfühler Heizkreis {circuit}"
+      },
       "circuit_summer_eco_threshold": {
         "name": "Sommer-Eco-Schwelle Heizkreis {circuit}"
       },

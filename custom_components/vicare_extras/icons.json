@@ -228,6 +228,9 @@
       "circuit_heating_hysteresis_switch_on": {
         "default": "mdi:thermometer-chevron-up"
       },
+      "circuit_room_temperature_sensor_status": {
+        "default": "mdi:home-thermometer-outline"
+      },
       "circuit_summer_eco_threshold": {
         "default": "mdi:weather-sunny"
       },
