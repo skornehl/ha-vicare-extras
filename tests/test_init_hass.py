@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EntityCategory
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.vicare_extras import expected_unique_ids
@@ -455,3 +456,43 @@ async def test_gas_import_alone_writes_no_electricity(recorder_mock, extras_hass
     assert await _all_statistic_ids(hass) == set()  # not seen moving on yet
     await _pass_midnight(hass, entry, dev, now)
     assert await _all_statistic_ids(hass) == {f"vicare_extras:{IDENT}_gas_total"}
+
+
+async def test_room_sensor_status_follows_the_cache(extras_hass) -> None:
+    """Issue 90: the status comes with the data the core fetched, whatever its value is."""
+    hass = extras_hass
+    name = "heating.circuits.0.sensors.temperature.room"
+
+    def room(status: str, **more: dict) -> dict:
+        return feature(name, {"status": {"type": "string", "value": status}, **more})
+
+    entry, dev, core, registry = await _setup(
+        hass, {}, features=[*_features(), room("connected", value=num(20.5, "celsius"))]
+    )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entity_id = _uid(registry, "sensor", "circuit_0_room_temperature_sensor_status")
+    assert entity_id
+    registered = registry.async_get(entity_id)
+    assert registered.entity_category is EntityCategory.DIAGNOSTIC
+    assert registered.disabled_by is None
+    state = hass.states.get(entity_id)
+    assert state.state == "connected"
+    assert state.attributes["feature"] == name
+    assert "value" not in state.attributes
+
+    cache = dev.api.service._cache
+    for features, expected in (
+        ([*_features(), room("notConnected")], "notConnected"),
+        ([*_features(), room("somethingNew")], "somethingNew"),
+        ([*_features(), feature(name)], "unknown"),
+        (_features(), "unavailable"),
+        ([*_features(), room("connected")], "connected"),
+    ):
+        cache["data"] = features
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(entity_id).state == expected
+    # Read from the cache only: the core was never asked to fetch.
+    assert core.refresh_requests == 0
+    assert await hass.config_entries.async_unload(entry.entry_id)

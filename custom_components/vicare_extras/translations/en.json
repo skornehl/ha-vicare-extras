@@ -824,6 +824,9 @@
       "circuit_heating_hysteresis_switch_on": {
         "name": "Heating hysteresis switch-on circuit {circuit}"
       },
+      "circuit_room_temperature_sensor_status": {
+        "name": "Room temperature sensor status circuit {circuit}"
+      },
       "circuit_summer_eco_threshold": {
         "name": "Summer eco threshold circuit {circuit}"
       },
