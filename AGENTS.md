@@ -57,6 +57,13 @@ The same in all of Sebastian's repositories.
   its entity ID on. Keep it and the README table "Values that moved into the
   core integration" in step. Never refer to open core pull requests as
   `home-assistant/core#N` in a description: GitHub adds a reference there.
+- **New data points:** `known_datapoints.json` holds the data points that are
+  not reported to the user as new (`datapoint_catalog.py`). Its part `pyvicare`
+  is written by `python scripts/known_datapoints.py <PyViCare checkout>`; CI
+  compares it with the commit named in the file. When somebody reports a data
+  point that gets no entity, enter it by hand under `triaged`. One that gets a
+  named entity needs no entry. The issue form
+  `.github/ISSUE_TEMPLATE/new-datapoint.yml` and `report_url()` share field IDs.
 - **Settings page:** `www/vicare-extras-settings.js`; bump `PAGE_VERSION` in
   `settings_page.py` with every change to it, or an open page stays the old one.
 - **Gas diary, tariffs and costs:** bills, months and prices in tests are

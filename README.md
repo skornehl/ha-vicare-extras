@@ -1225,6 +1225,27 @@ already has a history. Disabled Extras entities and generic diagnostics are
 not listed. A move is skipped, and stays in the repair, while the core entity
 is missing or another entity uses the old entity ID.
 
+## Reporting new data points (since v1.10)
+
+When a device reports a data point that neither the core integration nor
+ViCare Extras knows, the repair **new data points found** appears under
+Settings -> System -> Repairs. It shows a report and a link that opens a
+filled-in issue on GitHub; you read it there and submit it yourself. ViCare
+Extras sends nothing and makes no API call for it.
+
+- **In the report:** the names and types of the data points (for example
+  `heating.circuits.{n}.sensors.temperature.floor: value [number]`), the model
+  of the device and the versions of ViCare Extras and Home Assistant. No
+  values, serial numbers, installation or gateway IDs; a part of a name that
+  looks like an ID is replaced by `{id}`.
+- **Once per data point:** after **Done** or *Ignore* it is not brought up
+  again, also when it vanishes and comes back. Only others raise the repair
+  again.
+- **Known** are the data points a named entity of ViCare Extras reads, and
+  those that PyViCare, the library of the core integration, reads or has in its
+  public test data. Not all of them have an entity of their own; you find most
+  of the others among the disabled diagnostics.
+
 ## Devices, data and availability
 
 - **Pushed updates:** ViCare Extras listens to the core coordinators and

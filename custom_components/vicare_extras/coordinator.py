@@ -44,6 +44,7 @@ from .power_check import GAS, ArrayCheck
 
 if TYPE_CHECKING:
     from .cost_tracker import CostTracker
+    from .datapoint_report import DatapointReport
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -291,6 +292,8 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         # The cost trackers by kind of energy ("gas"): with a tariff or a diary,
         # see cost_tracker.py
         self.costs: dict[str, CostTracker] = {}
+        # New data points to report, see datapoint_report.py; None if that failed
+        self.datapoints: DatapointReport | None = None
 
     async def _async_setup(self) -> None:
         """Restore the array check, so a restart does not forget a frozen array."""

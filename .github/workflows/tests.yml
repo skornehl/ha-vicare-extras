@@ -19,6 +19,16 @@ jobs:
       - name: Run tests
         # Coverage per module in the log; the run fails below 95 % in total.
         run: pytest -q tests --cov --cov-report=term-missing --cov-fail-under=95
+      - name: Read the PyViCare commit of the known data points
+        id: pyvicare
+        run: echo "commit=$(python scripts/known_datapoints.py --commit)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          repository: openviess/PyViCare
+          ref: ${{ steps.pyvicare.outputs.commit }}
+          path: PyViCare
+      - name: Compare the known data points
+        run: python scripts/known_datapoints.py PyViCare --check
 
   pytest-oldest:
     name: pytest (oldest Home Assistant)

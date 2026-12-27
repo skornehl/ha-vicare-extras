@@ -285,6 +285,21 @@
     "meter_unavailable": {
       "title": "De meter van de warmtepomp levert geen waarden",
       "description": "ViCare Extras krijgt niets van deze sensoren, of ze hebben geen statistieken: {sensors}. Tot ze terug zijn, rekenen de stroomkosten met de waarden van Viessmann, als schatting. Is een sensor hernoemd of verwijderd, wijzig dan de elektriciteitsmeter in de instellingen van ViCare Extras."
+    },
+    "new_datapoints": {
+      "title": "ViCare: {count} nieuwe datapunten gevonden",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Nieuwe datapunten melden",
+            "description": "Een ViCare-apparaat meldt datapunten die de ViCare-integratie en ViCare Extras nog niet kennen. Als je ze meldt, kunnen ze een echte sensor krijgen.\n\n1. [Open het ingevulde issue op GitHub]({url}). Je hebt een GitHub-account nodig.\n2. Lees het daar door en verstuur het. Heeft iemand dezelfde datapunten al gemeld, dan is een reactie daar genoeg.\n\nDit is het hele rapport, ook om met de hand te kopiëren. Het bevat namen, typen, het model en de versies, maar geen waarden, serienummers of ID's:\n\n{report}\n\n**Klaar** verstuurt niets. Het sluit deze reparatie en deze datapunten komen niet opnieuw terug. Wil je ze niet melden, kies dan meteen **Klaar**.",
+            "submit": "Klaar"
+          }
+        },
+        "abort": {
+          "nothing_to_report": "Er is niets meer te melden, of ViCare Extras is niet geladen."
+        }
+      }
     }
   },
   "exceptions": {
