@@ -1237,8 +1237,10 @@ is missing or another entity uses the old entity ID.
 When a device reports a data point that neither the core integration nor
 ViCare Extras knows, the repair **new data points found** appears under
 Settings -> System -> Repairs. It shows a report and a link that opens a
-filled-in issue on GitHub; you read it there and submit it yourself. ViCare
-Extras sends nothing and makes no API call for it.
+filled-in issue on GitHub, in the browser or in the GitHub app; you read it
+there and submit it yourself. ViCare Extras sends nothing and makes no API call
+for it. If the text is missing there, copy the report from the repair. A very
+long report is cut in the link, and its last line says so.
 
 - **In the report:** the names and types of the data points (for example
   `heating.circuits.{n}.sensors.temperature.floor: value [number]`), the model
