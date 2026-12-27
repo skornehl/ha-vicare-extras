@@ -107,6 +107,18 @@ def test_a_new_feature_and_a_new_property(catalog) -> None:
     }
 
 
+def test_a_triaged_data_point_is_known_but_not_its_neighbours(catalog) -> None:
+    """Entered by hand next to the properties PyViCare has of the same feature."""
+    empty = {"type": "any", "value": None}
+    assert _new(
+        catalog,
+        feature(
+            "heating.configuration.pressure.total",
+            {"defaultPressure": num(1.5), "gaugeScaleLimit": empty, "fooBar": num()},
+        ),
+    ) == {"heating.configuration.pressure.total fooBar": "number"}
+
+
 def test_a_name_in_the_place_of_a_number_is_new(catalog) -> None:
     assert _new(
         catalog,

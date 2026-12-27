@@ -217,6 +217,23 @@ async def test_an_update_that_knows_it_closes_the_repair(extras_hass, monkeypatc
     assert _open(entry) == set()
 
 
+async def test_a_triaged_data_point_closes_the_repair(extras_hass) -> None:
+    """Reported by an older version, in the list since."""
+    hass = extras_hass
+    pressure = feature("heating.configuration.pressure.total", {"gaugeScaleLimit": {"type": "any", "value": None}})
+    entry, dev, _, _ = await _setup(hass, {}, features=[*_features(), pressure])
+    stored = {"E3 Vitodens 200": {"heating.configuration.pressure.total gaugeScaleLimit": "unknown"}}
+    await datapoints_store(hass, entry.entry_id).async_save({"open": stored, "done": []})
+    await _load(hass, entry)
+    assert _issue(hass) is None
+    assert _open(entry) == set()
+    # Another property of the same feature is still reported.
+    pressure["properties"]["fooBar"] = num()
+    await _report(hass, entry, dev, pressure)
+    assert _issue(hass) is not None
+    assert _open(entry) == {"heating.configuration.pressure.total fooBar"}
+
+
 async def test_unload_and_removal(extras_hass) -> None:
     hass = extras_hass
     entry, _, _, _ = await _setup(hass, {}, features=[*_features(), _floor()])
