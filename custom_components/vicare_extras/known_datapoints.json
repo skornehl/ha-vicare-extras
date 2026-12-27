@@ -1,6 +1,10 @@
 {
  "pyvicare_commit": "b9b9143d78d428757c4dad71f030486fefddc7fa",
- "triaged": {},
+ "triaged": {
+  "heating.configuration.pressure.total": [
+   "gaugeScaleLimit"
+  ]
+ },
  "pyvicare": {
   "device.actorSensorTest": [
    "active",
