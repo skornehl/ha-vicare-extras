@@ -18,7 +18,8 @@ What makes a day an estimate, see the reasons below:
 - the meter went backwards: such a window counts as 0.
 - nobody knows what the heat pump was doing (no data of the ViCare
   integration): that part is `unknown` and split later by Viessmann's own
-  values of the day.
+  values of the day. A short gap between two equal states is no such part,
+  see BRIDGED_GAP.
 """
 
 from __future__ import annotations
@@ -77,6 +78,11 @@ REASONS = (GAP, BACKWARDS, NO_STATE, NOT_OVER, NO_PRICE)
 LOG_DAYS = timedelta(days=32)
 # Without a look at the device for this long, nobody knows what it did since.
 LOG_STALE = timedelta(minutes=10)
+# A gap up to this long counts as what was going on before it, if the same was
+# going on after it: a few failed fetches do not make the day an estimate. As
+# long as a state is believed without a look at the device, and less than the
+# time a day is read again after midnight (SETTLED_AFTER in price_book.py).
+BRIDGED_GAP = LOG_STALE
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,6 +169,21 @@ class ChargingLog:
     def _last(self) -> bool | None:
         return self.entries[-1][1] if self.entries else None
 
+    def _state(self, index: int) -> bool | None:
+        """What was going on from an entry to the next; a gap that is bridged has the state around it.
+
+        The entries keep the gap as it was, so the rule also holds for a log
+        that is stored already.
+        """
+        if index < 0:
+            return None
+        begin, state = self.entries[index]
+        if state is None and 0 < index < len(self.entries) - 1:
+            before, (end, after) = self.entries[index - 1][1], self.entries[index + 1]
+            if before == after and end - begin <= BRIDGED_GAP:
+                return after
+        return state
+
     def shares(self, start: datetime, end: datetime) -> tuple[float, float, float]:
         """How much of the time from `start` to `end` was hot water, heating and not known.
 
@@ -177,7 +198,7 @@ class ChargingLog:
         while at < end:
             following = entries[index + 1][0] if index + 1 < len(entries) else end
             until = min(max(following, at), end)
-            state = entries[index][1] if index >= 0 else None
+            state = self._state(index)
             if state is not None and until > known_until:
                 known = max(min(known_until, until), at)
                 seconds[state] += (known - at).total_seconds()

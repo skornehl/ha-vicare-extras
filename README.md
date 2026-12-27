@@ -173,7 +173,7 @@ Viessmann.
 | Zone connected / zone heat demand circuit N | `heating.circuits.N.zone.mode`, `.zone.demand` | whether a zone is connected to the circuit, whether one of its zones needs heat |
 | Heating hysteresis switch-on / switch-off circuit N (diagnostic) | `heating.circuits.N.heating.hysteresis.switch` | relative to the circuit's target temperature |
 | Secondary circulation pump circuit N, dew point detector circuit N (diagnostic) | `heating.circuits.N.circulation.secondaryPump`, `.sensors.humidity.dewpoint` | |
-| Room temperature sensor status circuit N (diagnostic, since v1.10) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
+| Room temperature sensor status circuit N (diagnostic, since v1.9.1) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
 | Schedule hot water circuit N (+ today) | `heating.circuits.N.dhw.schedule` | hot water schedule of one circuit |
 
 Several features of the second block are in no PyViCare test fixture, so
@@ -832,7 +832,10 @@ A day counts in `estimated_days` when
   had more afterwards is spread evenly over the gap; a power sensor loses it,
 - the meter went backwards,
 - nobody knows what the heat pump was doing, because there was no data of the
-  ViCare integration: that part is split like Viessmann's values of the day,
+  ViCare integration (`no_state` in the diagnostics): that part is split like
+  Viessmann's values of the day, and counts as heating without them. The total
+  cost stays exact, only the split is estimated. Gaps of up to ten minutes with
+  the same state before and after them are bridged and do not count,
 - the meter has nothing of the day, or less than nine tenths of it: ten hours
   are not the day, so it keeps Viessmann's values. The same for the running
   day while the meter is silent. An energy meter that comes back makes up for
@@ -858,8 +861,8 @@ each day came to is stored in the same file as the prices of a sensor,
 
 Limits:
 
-- Only for devices that report their electricity to Viessmann. A heat pump
-  without those values gets no costs, with or without a meter.
+- A heat pump that does not report its electricity to Viessmann gets costs only
+  with a meter, and only from the first day of the meter on.
 - A [price from a sensor](#price-from-a-sensor-since-v110) is worked out again
   only as far back as the recorder keeps the states of the sensor (10 days by
   default). When a tariff gets another sensor later, older metered days are

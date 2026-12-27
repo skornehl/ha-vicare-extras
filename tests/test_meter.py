@@ -9,6 +9,7 @@ import pytest
 
 from custom_components.vicare_extras.meter import (
     BACKWARDS,
+    BRIDGED_GAP,
     GAP,
     NO_STATE,
     WINDOW,
@@ -112,6 +113,104 @@ def test_log_nobody_wrote_for_a_while() -> None:
     # Nothing known before and after: no entry for the time in between.
     log.note(at(200), None)
     assert log.entries[-1] == (at(65), None)
+
+
+@pytest.mark.parametrize(("state", "shares"), [(False, (0.0, 1.0, 0.0)), (True, (1.0, 0.0, 0.0))])
+def test_short_gap_between_equal_states(state: bool, shares: tuple[float, float, float]) -> None:
+    """A fetch failed: what was going on before and after it was going on in between."""
+    log = ChargingLog()
+    log.note(at(0), state)
+    log.note(at(6), None, at(5))
+    # Not known as long as the gap is open.
+    assert log.shares(at(5), at(10)) == (0.0, 0.0, 1.0)
+    log.note(at(7), state)
+    # The log keeps the gap, it is bridged when it is read.
+    assert log.entries == [(at(0), state), (at(5), None), (at(7), state)]
+    assert log.shares(at(5), at(10)) == shares
+    assert log.shares(at(5.5), at(6.5)) == shares
+
+
+@pytest.mark.parametrize("before", [False, True])
+def test_short_gap_between_different_states(before: bool) -> None:
+    """Nobody knows when it changed: no guess."""
+    log = ChargingLog()
+    log.note(at(0), before)
+    log.note(at(5), None)
+    log.note(at(7), not before)
+    assert log.shares(at(5), at(7)) == (0.0, 0.0, 1.0)
+    assert log.shares(at(5), at(10))[2] == pytest.approx(0.4)
+
+
+def test_how_long_a_bridged_gap_may_be() -> None:
+    assert BRIDGED_GAP == timedelta(minutes=10)  # as the README says
+    for length, unknown in ((BRIDGED_GAP, 0.0), (BRIDGED_GAP + timedelta(seconds=1), 1.0)):
+        log = ChargingLog([(at(0), False), (at(5), None), (at(5) + length, False)], at(20))
+        assert log.shares(at(5), at(10)) == (0.0, 1.0 - unknown, unknown)
+
+
+def test_each_gap_on_its_own() -> None:
+    log = ChargingLog(
+        [
+            (at(0), False), (at(5), None), (at(6), False),  # bridged
+            (at(10), None), (at(11), True),  # it changed
+            (at(15), None), (at(16), True),  # bridged
+            (at(20), None), (at(40), True),  # too long
+        ],
+        at(45),
+    )
+    assert log.shares(at(5), at(10)) == (0.0, 1.0, 0.0)
+    assert log.shares(at(10), at(15)) == pytest.approx((0.8, 0.0, 0.2))
+    assert log.shares(at(15), at(20)) == (1.0, 0.0, 0.0)
+    assert log.shares(at(20), at(40)) == (0.0, 0.0, 1.0)
+    assert log.shares(at(0), at(40)) == pytest.approx((9 / 40, 10 / 40, 21 / 40))
+
+
+def test_gap_at_an_end_of_the_log() -> None:
+    """Without a state on both sides there is nothing to compare."""
+    log = ChargingLog([(at(0), None), (at(2), False), (at(10), None)], at(11))
+    assert log.shares(at(0), at(5)) == pytest.approx((0.0, 0.6, 0.4))
+    assert log.shares(at(10), at(15)) == (0.0, 0.0, 1.0)
+    # The last entry is not what was going on before the first one.
+    log = ChargingLog([(at(0), None), (at(2), False)], at(5))
+    assert log.shares(at(0), at(5)) == pytest.approx((0.0, 0.6, 0.4))
+
+
+def test_restart_in_a_gap() -> None:
+    """The log is stored with the gap still open; what comes after the restart decides."""
+    for back, shares in ((8, (0.0, 1.0, 0.0)), (30, (0.0, 0.0, 1.0))):
+        before = ChargingLog()
+        before.note(at(0), False)
+        before.note(at(5), None)
+        log = ChargingLog(before.entries, before.seen)
+        log.note(at(back), False)
+        assert log.shares(at(5), at(back)) == shares
+
+
+def test_day_with_many_short_gaps() -> None:
+    """A look every minute, many of them without data, also around midnight: no estimate, at the same cost."""
+    log = ChargingLog()
+    for minute in range(991):
+        # Midnight is 960 minutes after START.
+        log.note(at(minute), None if minute % 48 == 20 or minute in (959, 960) else False)
+    assert sum(state is None for _, state in log.entries) == 22
+    windows = {at(minutes): 0.1 for minutes in range(0, 990, 5)}
+
+    def price(when: datetime) -> float:
+        return 0.2 if when < at(300) else 0.4
+
+    def days(log: ChargingLog) -> dict[date, MeterDay]:
+        return meter_days(windows, {}, log, lambda start: start.date(), price)
+
+    bridged, unknown = days(log), days(ChargingLog())
+    assert [day.reasons for day in bridged.values()] == [set(), set()]
+    assert [day.reasons for day in unknown.values()] == [{NO_STATE}, {NO_STATE}]
+    for day, counted in bridged.items():
+        assert (counted.unknown.kwh, counted.hot_water.kwh) == (0.0, 0.0)
+        # With and without Viessmann's values to split the unknown part by.
+        for share in (None, 0.75):
+            assert sum(counted.split(share)) == pytest.approx(sum(unknown[day].split(share)))
+            costs, before = counted.split_cost(share), unknown[day].split_cost(share)
+            assert costs is not None and before is not None and sum(costs) == pytest.approx(sum(before))
 
 
 def test_log_forgets_what_is_old() -> None:
