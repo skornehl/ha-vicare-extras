@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from custom_components.vicare_extras.const import is_covered
 from custom_components.vicare_extras.descriptions import build_specs
 
@@ -59,6 +61,7 @@ def boiler_features() -> list[dict]:
                 {"switchOnValue": num(2, "kelvin"), "switchOffValue": num(2, "kelvin")}),
         feature("heating.circuits.0.circulation.secondaryPump", _status("off")),
         feature("heating.circuits.0.sensors.humidity.dewpoint", _status("ok")),
+        feature("heating.circuits.0.sensors.temperature.room", {**_status("connected"), "value": num(20.5, "celsius")}),
         feature("heating.circuits.0.dhw.schedule", schedule),
     ]
 
@@ -84,7 +87,7 @@ async def test_every_boiler_data_point_gets_a_curated_entity_and_no_generic_one(
         "dhw_cylinder_max_temperature", "anode_current", "dhw_cylinder_frost_protection",
         "circuit_0_zone_connected", "circuit_0_zone_demand", "circuit_0_heating_hysteresis_switch_on",
         "circuit_0_heating_hysteresis_switch_off", "circuit_0_secondary_pump", "circuit_0_dew_point_detector",
-        "circuit_0_dhw_schedule", "circuit_0_dhw_schedule_today",
+        "circuit_0_room_temperature_sensor_status", "circuit_0_dhw_schedule", "circuit_0_dhw_schedule_today",
     }
     assert expected <= set(specs), expected - set(specs)
     assert not [s.key for s in specs.values() if s.key.startswith("x_")]
@@ -150,3 +153,42 @@ async def test_core_coverage_follows_ha_2026_11() -> None:
     # Read by the core only device-wide, see const.py.
     assert not is_covered("heating.circuits.0.temperature")
     assert not is_covered("heating.boiler.pumps.circuit")
+
+
+ROOM = "heating.circuits.{}.sensors.temperature.room"
+
+
+async def test_room_sensor_status_per_circuit() -> None:
+    specs = _specs([
+        feature(ROOM.format(0), {**_status("connected"), "value": num(20.5, "celsius")}),
+        feature(ROOM.format(1), _status("notConnected")),
+        # What a circuit without a room sensor looks like.
+        {**feature(ROOM.format(2)), "isEnabled": False},
+        # Temperature only: nothing to show, the core has it.
+        feature(ROOM.format(3), {"value": num(19.5, "celsius")}),
+    ])
+    assert set(specs) == {f"circuit_{n}_room_temperature_sensor_status" for n in (0, 1)}
+    spec = specs["circuit_0_room_temperature_sensor_status"]
+    assert spec.platform == "sensor" and spec.diagnostic and spec.enabled_default
+    assert spec.translation_key == "circuit_room_temperature_sensor_status"
+    assert spec.placeholders == {"circuit": "0"}
+    # The temperature must not become an attribute.
+    assert spec.attrs_fn is None
+
+
+@pytest.mark.parametrize(
+    ("properties", "expected"),
+    [
+        (_status("connected"), "connected"),
+        (_status("notConnected"), "notConnected"),
+        (_status("somethingNew"), "somethingNew"),
+        ({"status": {"type": "string", "value": None}}, None),
+        ({"status": {"type": "string"}}, None),
+        ({}, None),
+    ],
+)
+async def test_room_sensor_status_values(properties: dict, expected: str | None) -> None:
+    """Every value is passed on as it comes; a missing one is unknown."""
+    name = ROOM.format(0)
+    spec = _specs([feature(name, _status("connected"))])["circuit_0_room_temperature_sensor_status"]
+    assert spec.value_fn(feature(name, properties)) == expected
