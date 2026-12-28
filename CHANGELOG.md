@@ -11,6 +11,8 @@ from which Home Assistant version on is listed under
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-28
+
 ### Added
 
 - Issue forms for bug reports and feature requests, a
@@ -470,7 +472,8 @@ such as heat production, malfunction and messages, burner stop reasons, legionel
 protection, holiday programs and schedules. It reads the data of the core, without
 a login or API calls of its own.
 
-[Unreleased]: https://github.com/skornehl/ha-vicare-extras/compare/v1.11.0...main
+[Unreleased]: https://github.com/skornehl/ha-vicare-extras/compare/v1.12.0...main
+[1.12.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/skornehl/ha-vicare-extras/compare/v1.9.0...v1.9.1
