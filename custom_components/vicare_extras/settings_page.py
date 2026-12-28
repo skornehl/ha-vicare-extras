@@ -24,15 +24,13 @@ here, the gear opens the dialog.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from datetime import date, timedelta
 import hashlib
 import json
 import logging
+from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
-
-
 
 from homeassistant.components.frontend import async_remove_panel
 from homeassistant.components.http import StaticPathConfig
@@ -55,10 +53,10 @@ from homeassistant.util.hass_dict import HassKey
 
 from .const import (
     CONF_ALLOW_RAW_COMMANDS,
-    CONF_SETTINGS_PAGE,
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
+    CONF_SETTINGS_PAGE,
     DOMAIN,
     SUBENTRY_ELECTRICITY_METER,
     VICARE_DOMAIN,
@@ -86,21 +84,20 @@ from .costs import (
     read_bill,
 )
 from .gas_actions import CIRCUITS, SCHEMA_IMPORT, months_lock, read_months, still_loaded
-from .months_table import read_table
-from .schema import vol
-from .texts import read_page_texts
 from .meter import read_meter
+from .months_table import read_table
 from .prices import unit_factor
+from .schema import vol
 from .tariffs import (
     BillPlan,
     Span,
     async_check_bill,
     best_bill,
+    boolean,
     check_conversion,
     check_price_entity,
-    gas_tariffs,
-    boolean,
     finite,
+    gas_tariffs,
     gas_units,
     kind_tariffs,
     kind_units,
@@ -111,6 +108,7 @@ from .tariffs import (
     tariff_title,
     tariff_unique_id,
 )
+from .texts import read_page_texts
 
 if TYPE_CHECKING:
     from .coordinator import ViCareExtrasCoordinator

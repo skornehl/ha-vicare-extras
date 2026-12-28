@@ -24,8 +24,7 @@ from custom_components.vicare_extras.const import CONF_IMPORT_ELECTRICITY, SUBEN
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 
 from .common import feature, num
-from .gas_setup import IDENT, House, add_core_sensor, changes, entity_id, local, rows, settle
-from .gas_setup import tariff as gas_tariff
+from .gas_setup import IDENT, House, add_core_sensor, changes, entity_id, local, rows, settle, tariff as gas_tariff
 from .test_gas_tracker_hass import TODAY, Setup, _gas, _quiet_database, writes  # noqa: F401 - fixtures
 
 PREFIX = "heating.power.consumption."

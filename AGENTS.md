@@ -40,8 +40,11 @@ The same in all of Sebastian's repositories.
 ## This repository
 
 - **Checks:** `pip install -r requirements_test.txt`, then `pytest` and
-  `mypy`. CI also runs pytest against the oldest supported Home Assistant
-  (`.github/workflows/tests.yml`) and hassfest.
+  `mypy`; `pip install -r requirements_lint.txt`, then `ruff check .` and
+  `zizmor .` (no `ruff format`). CI also runs pytest against the oldest supported
+  Home Assistant (`.github/workflows/tests.yml`), hassfest and HACS.
+- **Pinned versions:** Dependabot proposes updates once a week, except for
+  PyViCare: it has the version Home Assistant installs and is changed by hand.
 - **Docs:** `README.md` is the short version (what it is, installation, links):
   no data point tables, no explanations of costs, no configuration examples. The
   details are in `docs/`, one page per topic, listed in `docs/README.md`. A

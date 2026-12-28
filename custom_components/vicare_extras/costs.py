@@ -739,7 +739,7 @@ def summarize(costs: Mapping[date, DayCost], today: date) -> Periods:
             (out.year, str(day.year)),
         ):
             periods.setdefault(label, Period()).add(cost)
-    for label, period in out.day.items():
+    for period in out.day.values():
         period.missing_days = period.incomplete_days
     for label, period in [*out.month.items(), *out.year.items()]:
         period.missing_days = _length(label, until) - period.days + period.incomplete_days

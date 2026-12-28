@@ -9,7 +9,7 @@ still the ones of 4 Dec while hot water had moved on. The ViCare app had
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 from custom_components.vicare_extras.power_check import (
@@ -446,7 +446,7 @@ DEC_10 = {
     ),
     "total": ("2026-12-10T14:27:11.987Z", {**DEC_4["total"][1], "year": [577.2, 0]}),
 }
-T0 = datetime(2026, 12, 3, 14, tzinfo=timezone.utc)
+T0 = datetime(2026, 12, 3, 14, tzinfo=UTC)
 
 
 def _at(when: datetime):

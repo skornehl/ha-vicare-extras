@@ -737,9 +737,10 @@ def _core_circuit_unique_id(key: str, circuit: str) -> str:
     """The unique ID the installed core gives an entity of a heating circuit."""
     import inspect
 
-    from homeassistant.components.vicare.entity import ViCareEntity
     from PyViCare.PyViCareHeatingDevice import HeatingCircuit
     from PyViCare.PyViCareUtils import PyViCareNotSupportedFeatureError
+
+    from homeassistant.components.vicare.entity import ViCareEntity
 
     class Service:
         def getProperty(self, accessor, name):

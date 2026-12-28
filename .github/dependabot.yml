@@ -1,0 +1,31 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Not on the day of a release: a bad one is usually found within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      test-requirements:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+    ignore:
+      # Stays at the oldest supported Home Assistant, see requirements_test_oldest.txt.
+      - dependency-name: pytest-homeassistant-custom-component
+      # Follows Home Assistant's ViCare integration; a test compares it.
+      - dependency-name: PyViCare

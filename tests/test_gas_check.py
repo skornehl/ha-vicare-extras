@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
 
@@ -167,7 +167,7 @@ def test_fuel_cell_gas_is_only_in_the_total() -> None:
 
 def test_month_that_stopped_is_found_by_the_year() -> None:
     """The year goes on; after more than two days' gas the month is not trusted."""
-    start = datetime(2026, 3, 10, 11, tzinfo=timezone.utc)
+    start = datetime(2026, 3, 10, 11, tzinfo=UTC)
     month, year = (GAS_PREFIX + "heating", "month"), (GAS_PREFIX + "heating", "year")
     check = ArrayCheck()
     with _at(start):

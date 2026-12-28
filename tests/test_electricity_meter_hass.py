@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from typing import Any
-
 from unittest.mock import patch
 
 import pytest
@@ -23,8 +22,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from custom_components.vicare_extras.const import DOMAIN, SUBENTRY_ELECTRICITY_METER
-from custom_components.vicare_extras.const import SUBENTRY_ELECTRICITY_TARIFF
+from custom_components.vicare_extras.const import DOMAIN, SUBENTRY_ELECTRICITY_METER, SUBENTRY_ELECTRICITY_TARIFF
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 from custom_components.vicare_extras.settings_page import _electricity
 

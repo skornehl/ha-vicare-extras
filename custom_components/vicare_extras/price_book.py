@@ -17,6 +17,8 @@ import logging
 from math import isfinite
 from typing import Any
 
+from sqlalchemy import func
+
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.db_schema import RecorderRuns, States
 from homeassistant.components.recorder.history import state_changes_during_period
@@ -26,8 +28,6 @@ from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-
-from sqlalchemy import func
 
 from .costs import Tariff
 from .electricity_file import UNREADABLE, ElectricityFile

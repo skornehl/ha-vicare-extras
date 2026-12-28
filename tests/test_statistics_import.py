@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timezone, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 import zoneinfo
 
 from homeassistant.util import dt as dt_util
@@ -12,8 +12,8 @@ from custom_components.vicare_extras.statistics_import import (
     base_sum,
     closed_days,
     cumulative,
-    fill_gaps,
     fetch_date,
+    fill_gaps,
     hour_start,
     row_day,
     statistic_id,

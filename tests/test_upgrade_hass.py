@@ -16,7 +16,6 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.models import StatisticData, StatisticMeanType, StatisticMetaData
 from homeassistant.components.recorder.statistics import async_add_external_statistics, get_metadata
 from homeassistant.helpers import entity_registry as er
-from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.const import CONF_IMPORT_GAS, DOMAIN
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics

@@ -40,7 +40,6 @@ from homeassistant.helpers.selector import NumberSelector, NumberSelectorConfig,
 from homeassistant.util import dt as dt_util
 
 from .const import SUBENTRY_ELECTRICITY_METER, SUBENTRY_GAS_TARIFF
-from .schema import vol
 from .cost_kinds import ELECTRICITY_COSTS, GAS_COSTS, CostKind
 from .costs import (
     CONF_BILL,
@@ -62,6 +61,7 @@ from .costs import (
 )
 from .meter import CONF_DEVICE
 from .prices import unit_factor
+from .schema import vol
 
 if TYPE_CHECKING:
     from .coordinator import ViCareExtrasCoordinator

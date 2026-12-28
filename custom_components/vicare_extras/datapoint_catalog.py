@@ -25,7 +25,7 @@ looks like an ID is replaced, see _part().
 from __future__ import annotations
 
 import ast
-from collections.abc import Iterable, ItemsView
+from collections.abc import ItemsView, Iterable
 import contextlib
 from dataclasses import dataclass
 import importlib.util

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 import logging
 import time
 from types import SimpleNamespace
@@ -49,7 +49,7 @@ async def test_is_stale_naive_and_aware() -> None:
     assert not is_stale(None, limit)
     assert not is_stale(datetime.now() - timedelta(minutes=1), limit)
     assert is_stale(datetime.now() - timedelta(minutes=6), limit)
-    assert is_stale(datetime.now(timezone.utc) - timedelta(minutes=6), limit)
+    assert is_stale(datetime.now(UTC) - timedelta(minutes=6), limit)
 
 
 async def test_fresh_snapshot_is_used() -> None:

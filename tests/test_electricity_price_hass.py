@@ -17,16 +17,16 @@ from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.db_schema import RecorderRuns
 from homeassistant.components.recorder.util import session_scope
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.util import dt as dt_util
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras.const import SUBENTRY_ELECTRICITY_TARIFF
-from custom_components.vicare_extras.electricity_file import ElectricityFile
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
+from custom_components.vicare_extras.electricity_file import ElectricityFile
 from custom_components.vicare_extras.price_book import day_start
 
-from .gas_setup import IDENT, changes, local, settle
+from .gas_setup import changes, local, settle
 from .test_electricity_costs_hass import (  # noqa: F401 - fixtures
     DIARY,
     HEATING,
