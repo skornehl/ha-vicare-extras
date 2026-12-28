@@ -24,3 +24,4 @@ notes.
 | Room temperature sensor status | 1.9.1 |
 | Price from a sensor, meter of the heat pump, reporting new data points | 1.10 |
 | COP photovoltaic, SEER cooling, cooling hysteresis | 1.11 |
+| Current values in the report about new data points | 1.12 |
