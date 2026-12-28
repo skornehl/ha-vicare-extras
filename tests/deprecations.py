@@ -16,6 +16,8 @@ DOMAIN = "vicare_extras"
 # helpers/deprecation.py ("The deprecated ... was used from ..."), and reports of
 # single integrations and registries in words of their own.
 _REPORTS = ("Detected ", "deprecated", "will stop working", "Ignoring request", "create a bug report")
+# helpers/entity.py, when a state takes long: that is the machine the tests run on.
+_SLOW = "Updating state for "
 
 
 class _Collector(logging.Handler):
@@ -25,7 +27,7 @@ class _Collector(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         text = record.getMessage()
-        if DOMAIN in text and any(word in text for word in _REPORTS):
+        if DOMAIN in text and not text.startswith(_SLOW) and any(word in text for word in _REPORTS):
             self.found.append(text)
 
 

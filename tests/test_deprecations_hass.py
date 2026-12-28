@@ -34,6 +34,11 @@ async def test_a_report_about_vicare_extras_is_found(extras_hass) -> None:
         ("The deprecated constant OLD was used from another. It will be removed in HA Core 2027.12.", False),
         ("Detected that custom integration 'another' calls something old", False),
         ("Setup of vicare_extras is taking over 10 seconds.", False),
+        (
+            "Updating state for sensor.a (<class 'custom_components.vicare_extras.sensor.A'>) took 0.450 seconds. "
+            "Please create a bug report at https://example.com",
+            False,
+        ),
     ],
 )
 def test_only_reports_about_vicare_extras(text: str, found: bool) -> None:
