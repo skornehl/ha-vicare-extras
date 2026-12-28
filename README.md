@@ -172,6 +172,9 @@ Viessmann.
 | Anode current (diagnostic), hot water cylinder frost protection | `heating.dhw.sensors.dhwCylinder.rustSurveillance.anode`, `heating.dhw.dhwCylinder.frostprotection` | current of the anode control sensor in mA |
 | Zone connected / zone heat demand circuit N | `heating.circuits.N.zone.mode`, `.zone.demand` | whether a zone is connected to the circuit, whether one of its zones needs heat |
 | Heating hysteresis switch-on / switch-off circuit N (diagnostic) | `heating.circuits.N.heating.hysteresis.switch` | relative to the circuit's target temperature |
+| Cooling hysteresis activation / deactivation threshold circuit N (diagnostic, since v1.11) | `heating.circuits.N.cooling.hysteresis` | with the unit the device reports |
+| COP photovoltaic (since v1.11) | `heating.cop.photovoltaic` | the heat pump's own figure, by its name for operation with photovoltaic power. It replaces `heating.cop.green`; how it is calculated is not known. It was 0 in all public data seen so far |
+| SEER cooling (since v1.11) | `heating.seer.cooling` | seasonal energy efficiency ratio of cooling, reported by the heat pump |
 | Secondary circulation pump circuit N, dew point detector circuit N (diagnostic) | `heating.circuits.N.circulation.secondaryPump`, `.sensors.humidity.dewpoint` | |
 | Room temperature sensor status circuit N (diagnostic, since v1.9.1) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
 | Schedule hot water circuit N (+ today) | `heating.circuits.N.dhw.schedule` | hot water schedule of one circuit |

@@ -1123,6 +1123,15 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
         if ok(fname, "value"):
             specs.append(sensor(key, name, fname, attrs_fn=_status_attrs, state_class="measurement", **extra))
 
+    # --- efficiency of a heat pump, as its controller reports it. The core shows
+    # the other values of heating.cop. "photovoltaic" replaces heating.cop.green.
+    for fname, key, name in (
+        ("heating.cop.photovoltaic", "cop_photovoltaic", "COP photovoltaic"),
+        ("heating.seer.cooling", "seer_cooling", "SEER cooling"),
+    ):
+        if ok(fname, "value"):
+            specs.append(sensor(key, name, fname, state_class="measurement"))
+
     # --- temperatures of the system
     for fname, key, name in (
         ("heating.boiler.sensors.temperature.commonReturn", "common_return_temperature",
@@ -1190,6 +1199,7 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
     for fname in sorted(feats):
         m = re.fullmatch(
             r"heating\.circuits\.(\d+)\.(zone\.mode|zone\.demand|heating\.hysteresis\.switch|"
+            r"cooling\.hysteresis|"
             r"circulation\.secondaryPump|sensors\.humidity\.dewpoint|sensors\.temperature\.room|dhw\.schedule)",
             fname,
         )
@@ -1209,6 +1219,14 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                         sensor(f"circuit_{c}_heating_hysteresis_switch_{label}",
                                f"Heating hysteresis switch-{label} circuit {c}", fname, p, unit="K",
                                diagnostic=True)
+                    )
+        elif kind == "cooling.hysteresis":
+            for p, label in (("activationThreshold", "activation"), ("deactivationThreshold", "deactivation")):
+                if ok(fname, p):
+                    # The unit comes from the device: no public dump has these values.
+                    specs.append(
+                        sensor(f"circuit_{c}_cooling_hysteresis_{label}",
+                               f"Cooling hysteresis {label} threshold circuit {c}", fname, p, diagnostic=True)
                     )
         elif kind == "circulation.secondaryPump" and ok(fname, "status"):
             specs.append(binary(f"circuit_{c}_secondary_pump", f"Secondary circulation pump circuit {c}", fname,

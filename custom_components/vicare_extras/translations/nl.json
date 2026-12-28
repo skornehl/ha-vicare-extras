@@ -833,6 +833,12 @@
       "circuit_dhw_schedule_today": {
         "name": "Schema warm water circuit {circuit} vandaag"
       },
+      "circuit_cooling_hysteresis_activation": {
+        "name": "Koelhysterese inschakeldrempel circuit {circuit}"
+      },
+      "circuit_cooling_hysteresis_deactivation": {
+        "name": "Koelhysterese uitschakeldrempel circuit {circuit}"
+      },
       "circuit_heating_hysteresis_switch_off": {
         "name": "Verwarmingshysterese uitschakelen circuit {circuit}"
       },
@@ -1225,6 +1231,12 @@
       },
       "electricity_cost_current_year": {
         "name": "Stroomkosten dit jaar"
+      },
+      "cop_photovoltaic": {
+        "name": "COP fotovoltaïek"
+      },
+      "seer_cooling": {
+        "name": "SEER koeling"
       },
       "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"
