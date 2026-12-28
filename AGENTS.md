@@ -87,6 +87,10 @@ The same in all of Sebastian's repositories.
   named entity needs no entry. `report_url()` fills in title and body, no issue
   form: the GitHub app leaves the text empty for a form. The form
   `.github/ISSUE_TEMPLATE/new-datapoint.yml` is for reports by hand.
+- **Values in that report** become public, so `datapoint_values.py` masks all
+  that is not known to be harmless. Text is shown only when it is made of its
+  `_STATE_WORDS`; add a word there when a state is worth showing, but no word
+  that can be a name or says whether somebody is at home. Values are never stored.
 - **Settings page:** `www/vicare-extras-settings.js`; bump `PAGE_VERSION` in
   `settings_page.py` with every change to it, or an open page stays the old one.
 - **Gas diary, tariffs and costs:** bills, months and prices in tests are
