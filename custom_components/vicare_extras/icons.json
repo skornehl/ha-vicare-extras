@@ -552,6 +552,12 @@
       "gas_cost_current_year": {
         "default": "mdi:cash"
       },
+      "gas_cost_current_season": {
+        "default": "mdi:cash"
+      },
+      "gas_cost_previous_season": {
+        "default": "mdi:cash-clock"
+      },
       "electricity_cost_previous_day": {
         "default": "mdi:cash-clock"
       },
@@ -566,6 +572,12 @@
       },
       "electricity_cost_current_year": {
         "default": "mdi:cash"
+      },
+      "electricity_cost_current_season": {
+        "default": "mdi:cash"
+      },
+      "electricity_cost_previous_season": {
+        "default": "mdi:cash-clock"
       },
       "cop_photovoltaic": {
         "default": "mdi:heat-pump-outline"

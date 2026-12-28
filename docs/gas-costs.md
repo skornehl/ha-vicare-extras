@@ -27,6 +27,17 @@ sensors of closed periods have a dated `history`. `estimated_days` says how
 many days were estimated, `missing_days` how many have no gas value or no
 tariff.
 
+**Heating season.** To compare whole winters instead of calendar years, choose
+the month your heating season starts with under **Start of the heating season**
+in the options or on the [settings page](settings-page.md), for example July.
+*Gas cost this heating season* and *Gas cost previous heating season*
+have the same attributes for the twelve months from the first day of that month
+on, with a `period` such as `2026/27`. Another month works them out again for the
+past too, as far back as the days are known. Days before the first tariff, or
+before the first known day, are in `missing_days`: unlike the calendar year, a
+season is not completed from Viessmann's yearly values. Without a month there
+are no such sensors.
+
 **Statistics** with one value per day, today included:
 
 | Statistic | Content |

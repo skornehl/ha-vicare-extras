@@ -414,6 +414,16 @@ async function tests() {
   is("only the changed option", page.sent("save_options").map((m) => m.changes), [{ import_gas_statistics: true }]);
   page.close();
 
+  // The month a heating season starts with, and none again
+  page = await Page.open();
+  await page.go("more");
+  const season = "options:new:season_start";
+  is("no season so far", [page.at(season).value, page.at(season).options.length, page.at(season).options[6].textContent], ["", 12, "July"]);
+  await page.date(season, "7");
+  await page.press("options:new:save");
+  is("the month is a number", page.sent("save_options").at(-1).changes, { season_start: 7 });
+  page.close();
+
   // The calorific value in More is the one of the options, with its own help
   page = await Page.open();
   await page.go("more");

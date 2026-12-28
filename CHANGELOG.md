@@ -11,6 +11,13 @@ from which Home Assistant version on is listed under
 
 ## [Unreleased]
 
+### Added
+
+- **Costs per heating season:** choose the month your heating season starts with,
+  and each device with a tariff gets the sensors *cost this heating season* and
+  *cost previous heating season* for gas and electricity, with the same
+  attributes as the other cost sensors. ([#119])
+
 ## [1.12.0] - 2026-12-28
 
 ### Added
@@ -570,3 +577,4 @@ a login or API calls of its own.
 [#112]: https://github.com/skornehl/ha-vicare-extras/pull/112
 [#113]: https://github.com/skornehl/ha-vicare-extras/pull/113
 [#115]: https://github.com/skornehl/ha-vicare-extras/pull/115
+[#119]: https://github.com/skornehl/ha-vicare-extras/pull/119

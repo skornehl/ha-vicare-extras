@@ -28,6 +28,17 @@ It is made for heat pumps:
 this month / this year*, with `energy_kwh`, `heating_cost`, `hot_water_cost`,
 `estimated_days`, `missing_days` and a dated `history`.
 
+**Heating season.** To compare whole winters instead of calendar years, choose
+the month your heating season starts with under **Start of the heating season**
+in the options or on the [settings page](settings-page.md), for example July.
+*Electricity cost this heating season* and *Electricity cost previous heating season*
+have the same attributes for the twelve months from the first day of that month
+on, with a `period` such as `2026/27`. Another month works them out again for the
+past too, as far back as the days are known. Days before the first tariff, or
+before the first known day, are in `missing_days`: unlike the calendar year, a
+season is not completed from Viessmann's yearly values. Without a month there
+are no such sensors.
+
 **Statistics** with one value per day, today included:
 `vicare_extras:<device>_electricity_cost_heating`, `_dhw` and `_total`. Use
 them in a *Statistics graph* card, with *Change* and the period. Deleting the

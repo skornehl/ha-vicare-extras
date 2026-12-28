@@ -37,13 +37,15 @@
           "calorific_value": "Calorische waarde (kWh/m³)",
           "allow_raw_commands": "Willekeurige API-opdrachten toestaan (execute_command)",
           "import_electricity_statistics": "Dagelijks stroomverbruik in langetermijnstatistieken opnemen",
-          "import_gas_statistics": "Dagelijks gasverbruik in langetermijnstatistieken opnemen"
+          "import_gas_statistics": "Dagelijks gasverbruik in langetermijnstatistieken opnemen",
+          "season_start": "Begin van het stookseizoen"
         },
         "data_description": {
           "calorific_value": "Volgens je gasrekening. Laat leeg om de gasenergiesensoren te verwijderen.",
           "allow_raw_commands": "Staat beheerders toe om met de actie vicare_extras.execute_command elke opdracht van elke functie te verzenden. Opdrachten worden nog steeds gecontroleerd tegen de grenzen van de API, terugzetten naar fabrieksinstellingen blijft geblokkeerd. Laat uit tenzij je het nodig hebt.",
           "import_electricity_statistics": "Warmtepompen: schrijft elke afgesloten dag uit de stroomlijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard. Dagen waarop Home Assistant uit stond worden aangevuld, zolang Viessmann ze nog heeft (7 dagen). Alleen lijsten die om middernacht zichtbaar zijn doorgeschoven worden geschreven, dus de eerste import kan tot de volgende dag duren.",
-          "import_gas_statistics": "Gasketels: schrijft elke afgesloten dag uit de gaslijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard, in m³ of kWh, zoals het apparaat het meldt. Verder hetzelfde als bij stroom."
+          "import_gas_statistics": "Gasketels: schrijft elke afgesloten dag uit de gaslijsten van Viessmann (verwarming, SWW, totaal) als statistiek voor het energiedashboard, in m³ of kWh, zoals het apparaat het meldt. Verder hetzelfde als bij stroom.",
+          "season_start": "Voor kostensensoren van het lopende en het vorige stookseizoen: twaalf maanden vanaf de eerste dag van deze maand, bijvoorbeeld juli. Ze hebben een tarief nodig. Laat leeg voor geen sensoren hiervan."
         }
       }
     }
@@ -691,6 +693,21 @@
         "sat": "Zaterdag",
         "sun": "Zondag"
       }
+    },
+    "season_start": {
+      "options": {
+        "2": "februari",
+        "3": "maart",
+        "4": "april",
+        "5": "mei",
+        "6": "juni",
+        "7": "juli",
+        "8": "augustus",
+        "9": "september",
+        "10": "oktober",
+        "11": "november",
+        "12": "december"
+      }
     }
   },
   "entity": {
@@ -1217,6 +1234,12 @@
       "gas_cost_current_year": {
         "name": "Gaskosten dit jaar"
       },
+      "gas_cost_current_season": {
+        "name": "Gaskosten dit stookseizoen"
+      },
+      "gas_cost_previous_season": {
+        "name": "Gaskosten vorig stookseizoen"
+      },
       "electricity_cost_previous_day": {
         "name": "Stroomkosten vorige dag"
       },
@@ -1231,6 +1254,12 @@
       },
       "electricity_cost_current_year": {
         "name": "Stroomkosten dit jaar"
+      },
+      "electricity_cost_current_season": {
+        "name": "Stroomkosten dit stookseizoen"
+      },
+      "electricity_cost_previous_season": {
+        "name": "Stroomkosten vorig stookseizoen"
       },
       "cop_photovoltaic": {
         "name": "COP fotovoltaïek"
@@ -1539,6 +1568,8 @@
     "page_source_running": "tot nu toe",
     "page_statistics": "Langetermijnstatistieken",
     "page_gas_energy": "Gasenergie in kWh",
+    "page_costs": "Kosten",
+    "page_no_season": "Geen stookseizoen",
     "page_advanced": "Geavanceerd",
     "page_diagnostics": "Diagnose",
     "page_diagnostics_text": "Om bij een probleemmelding te voegen. Zonder prijzen en rekeningen.",

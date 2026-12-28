@@ -145,6 +145,15 @@ async def test_options(page, caplog) -> None:
     assert again["code"] == "changed"
     wrong = await view.send("save_options", revision=saved["revision"], changes={"calorific_value": 30})
     assert wrong == {"saved": False, "errors": [{"setting": "calorific_value", "error": "invalid", "placeholders": {}}]}
+    for month in (1, 13, "7", True, 7.0):
+        wrong = await view.send("save_options", revision=saved["revision"], changes={"season_start": month})
+        assert wrong["errors"] == [{"setting": "season_start", "error": "invalid", "placeholders": {}}], month
+    saved = await view.send("save_options", revision=saved["revision"], changes={"season_start": 7})
+    assert (saved["options"]["season_start"], view.setup.entry.options["season_start"]) == (7, 7)
+    await settle(view.setup.hass)
+    saved = await view.send("save_options", revision=saved["revision"], changes={"season_start": None})
+    assert "season_start" not in saved["options"] and "season_start" not in view.setup.entry.options
+    await settle(view.setup.hass)
     emptied = await view.send("save_options", revision=saved["revision"], changes={"calorific_value": None})
     assert "calorific_value" not in view.setup.entry.options and emptied["saved"]
 

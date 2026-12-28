@@ -21,6 +21,10 @@ CONF_IMPORT_ELECTRICITY = "import_electricity_statistics"
 # The same for the gas arrays. An option of its own: gas boilers also report
 # electricity, so whoever imports that already must not get gas unasked.
 CONF_IMPORT_GAS = "import_gas_statistics"
+# Month a heating season begins with, 2 to 12; without it no cost sensors of a
+# season. Not January: that is the calendar year, which has its own sensors.
+CONF_SEASON_START = "season_start"
+SEASON_STARTS = range(2, 13)
 # Config subentries with the prices from a date on (costs.py).
 SUBENTRY_GAS_TARIFF = "gas_tariff"
 # Entry data: whether the gear opens the settings page (default) or the dialog.

@@ -37,13 +37,15 @@
           "calorific_value": "Brennwert (kWh/m³)",
           "allow_raw_commands": "Beliebige API-Befehle erlauben (execute_command)",
           "import_electricity_statistics": "Tageswerte Strom in die Langzeitstatistik übernehmen",
-          "import_gas_statistics": "Tageswerte Gas in die Langzeitstatistik übernehmen"
+          "import_gas_statistics": "Tageswerte Gas in die Langzeitstatistik übernehmen",
+          "season_start": "Beginn der Heizsaison"
         },
         "data_description": {
           "calorific_value": "Laut Gasrechnung. Leer lassen, um die Gasenergie-Sensoren zu entfernen.",
           "allow_raw_commands": "Erlaubt Administratoren, mit der Aktion vicare_extras.execute_command jeden Befehl jedes Features zu senden. Die Befehle werden weiter gegen die Grenzen der API geprüft, das Zurücksetzen auf Werkseinstellungen bleibt gesperrt. Nur einschalten, wenn nötig.",
           "import_electricity_statistics": "Wärmepumpen: schreibt jeden abgeschlossenen Tag aus Viessmanns Stromlisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard. Tage, an denen Home Assistant aus war, werden nachgetragen, solange Viessmann sie noch hat (7 Tage). Geschrieben werden nur Listen, die um Mitternacht sichtbar weitergerückt sind; der erste Import kann deshalb bis zum nächsten Tag dauern.",
-          "import_gas_statistics": "Gasheizungen: schreibt jeden abgeschlossenen Tag aus Viessmanns Gaslisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard, in m³ oder kWh, so wie das Gerät es meldet. Sonst wie beim Strom."
+          "import_gas_statistics": "Gasheizungen: schreibt jeden abgeschlossenen Tag aus Viessmanns Gaslisten (Heizung, Warmwasser, gesamt) als Statistik für das Energie-Dashboard, in m³ oder kWh, so wie das Gerät es meldet. Sonst wie beim Strom.",
+          "season_start": "Für Kostensensoren der laufenden und der vorigen Heizsaison: zwölf Monate ab dem ersten Tag dieses Monats, zum Beispiel Juli. Sie brauchen einen Tarif. Leer lassen, wenn es keine solchen Sensoren geben soll."
         }
       }
     }
@@ -691,6 +693,21 @@
         "sat": "Samstag",
         "sun": "Sonntag"
       }
+    },
+    "season_start": {
+      "options": {
+        "2": "Februar",
+        "3": "März",
+        "4": "April",
+        "5": "Mai",
+        "6": "Juni",
+        "7": "Juli",
+        "8": "August",
+        "9": "September",
+        "10": "Oktober",
+        "11": "November",
+        "12": "Dezember"
+      }
     }
   },
   "entity": {
@@ -1217,6 +1234,12 @@
       "gas_cost_current_year": {
         "name": "Gaskosten laufendes Jahr"
       },
+      "gas_cost_current_season": {
+        "name": "Gaskosten laufende Heizsaison"
+      },
+      "gas_cost_previous_season": {
+        "name": "Gaskosten vorige Heizsaison"
+      },
       "electricity_cost_previous_day": {
         "name": "Stromkosten Vortag"
       },
@@ -1231,6 +1254,12 @@
       },
       "electricity_cost_current_year": {
         "name": "Stromkosten laufendes Jahr"
+      },
+      "electricity_cost_current_season": {
+        "name": "Stromkosten laufende Heizsaison"
+      },
+      "electricity_cost_previous_season": {
+        "name": "Stromkosten vorige Heizsaison"
       },
       "cop_photovoltaic": {
         "name": "Leistungszahl Photovoltaik"
@@ -1539,6 +1568,8 @@
     "page_source_running": "bisher",
     "page_statistics": "Langzeitstatistik",
     "page_gas_energy": "Gasenergie in kWh",
+    "page_costs": "Kosten",
+    "page_no_season": "Keine Heizsaison",
     "page_advanced": "Für Fortgeschrittene",
     "page_diagnostics": "Diagnosedaten",
     "page_diagnostics_text": "Zum Anhängen an einen Fehlerbericht. Ohne Preise und Rechnungen.",
