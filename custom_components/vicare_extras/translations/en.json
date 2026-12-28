@@ -37,13 +37,15 @@
           "calorific_value": "Calorific value (kWh/m³)",
           "allow_raw_commands": "Allow raw API commands (execute_command)",
           "import_electricity_statistics": "Import daily electricity into long-term statistics",
-          "import_gas_statistics": "Import daily gas consumption into long-term statistics"
+          "import_gas_statistics": "Import daily gas consumption into long-term statistics",
+          "season_start": "Start of the heating season"
         },
         "data_description": {
           "calorific_value": "From your gas bill (Brennwert). Leave empty to remove the gas energy sensors.",
           "allow_raw_commands": "Lets administrators send any command of any feature with the action vicare_extras.execute_command. Commands are still checked against the API's limits, and factory reset stays blocked. Leave off unless you need it.",
           "import_electricity_statistics": "Heat pumps: writes each closed day from Viessmann's electricity arrays (heating, hot water, total) as a statistic for the Energy dashboard. Days missed while Home Assistant was offline are filled in, as long as Viessmann still has them (7 days). Only arrays seen moving on at midnight are written, so the first import can take until the next day.",
-          "import_gas_statistics": "Gas boilers: writes each closed day from Viessmann's gas arrays (heating, hot water, total) as a statistic for the Energy dashboard, in m³ or kWh as the device reports it. Otherwise it works like the electricity import."
+          "import_gas_statistics": "Gas boilers: writes each closed day from Viessmann's gas arrays (heating, hot water, total) as a statistic for the Energy dashboard, in m³ or kWh as the device reports it. Otherwise it works like the electricity import.",
+          "season_start": "For cost sensors of the running and the previous heating season, twelve months from the first day of this month on, for example July. They need a tariff. Leave empty for no such sensors."
         }
       }
     }
@@ -691,6 +693,21 @@
         "sat": "Saturday",
         "sun": "Sunday"
       }
+    },
+    "season_start": {
+      "options": {
+        "2": "February",
+        "3": "March",
+        "4": "April",
+        "5": "May",
+        "6": "June",
+        "7": "July",
+        "8": "August",
+        "9": "September",
+        "10": "October",
+        "11": "November",
+        "12": "December"
+      }
     }
   },
   "entity": {
@@ -1217,6 +1234,12 @@
       "gas_cost_current_year": {
         "name": "Gas cost this year"
       },
+      "gas_cost_current_season": {
+        "name": "Gas cost this heating season"
+      },
+      "gas_cost_previous_season": {
+        "name": "Gas cost previous heating season"
+      },
       "electricity_cost_previous_day": {
         "name": "Electricity cost previous day"
       },
@@ -1231,6 +1254,12 @@
       },
       "electricity_cost_current_year": {
         "name": "Electricity cost this year"
+      },
+      "electricity_cost_current_season": {
+        "name": "Electricity cost this heating season"
+      },
+      "electricity_cost_previous_season": {
+        "name": "Electricity cost previous heating season"
       },
       "cop_photovoltaic": {
         "name": "COP photovoltaic"
@@ -1539,6 +1568,8 @@
     "page_source_running": "so far",
     "page_statistics": "Long-term statistics",
     "page_gas_energy": "Gas energy in kWh",
+    "page_costs": "Costs",
+    "page_no_season": "No heating season",
     "page_advanced": "Advanced",
     "page_diagnostics": "Diagnostics",
     "page_diagnostics_text": "To attach to a report of a problem. Without prices and bills.",

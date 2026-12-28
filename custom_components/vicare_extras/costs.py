@@ -82,7 +82,7 @@ _RECORDED = frozenset({OWN, CORE_LIST, CORE_SUMMARY})
 REAL_DEVIATION = 0.05
 
 # Periods in the `history` of a sensor, the newest ones.
-HISTORY = {"day": 31, "month": 24, "year": 10}
+HISTORY = {"day": 31, "month": 24, "year": 10, "season": 10}
 
 
 # ---------------------------------------------------------------- tariffs
@@ -668,7 +668,7 @@ def daily_costs(
 
 @dataclass(slots=True)
 class Period:
-    """Quantity and cost of one day, month or year."""
+    """Quantity and cost of one day, month, year or heating season."""
 
     quantity: float = 0.0
     kwh: float = 0.0
@@ -716,19 +716,23 @@ class Periods:
     day: dict[str, Period] = field(default_factory=dict)
     month: dict[str, Period] = field(default_factory=dict)
     year: dict[str, Period] = field(default_factory=dict)
+    # Only with a month the heating season starts with
+    season: dict[str, Period] = field(default_factory=dict)
 
 
-def _length(label: str, until: date) -> int:
-    """Days in a month or year, in the running one up to `until`."""
-    if len(label) == 4:
-        first, last = date(int(label), 1, 1), date(int(label), 12, 31)
-    else:
-        first, last = month_days(label)
+def season_label(day: date, start: int) -> str:
+    """Heating season of a day, twelve months from the month `start` on: 2026/27."""
+    year = day.year if day.month >= start else day.year - 1
+    return f"{year}/{(year + 1) % 100:02d}"
+
+
+def _length(first: date, last: date, until: date) -> int:
+    """Days of a period, in the running one up to `until`."""
     return (min(last, until) - first).days + 1
 
 
-def summarize(costs: Mapping[date, DayCost], today: date) -> Periods:
-    """Costs per day, month and year."""
+def summarize(costs: Mapping[date, DayCost], today: date, season_start: int | None = None) -> Periods:
+    """Costs per day, month and year, and per heating season with the month it starts with."""
     out = Periods()
     # The day may have just begun; it is not missing then.
     until = today if today in costs else today - timedelta(days=1)
@@ -739,10 +743,18 @@ def summarize(costs: Mapping[date, DayCost], today: date) -> Periods:
             (out.year, str(day.year)),
         ):
             periods.setdefault(label, Period()).add(cost)
+        if season_start is not None:
+            out.season.setdefault(season_label(day, season_start), Period()).add(cost)
     for period in out.day.values():
         period.missing_days = period.incomplete_days
-    for label, period in [*out.month.items(), *out.year.items()]:
-        period.missing_days = _length(label, until) - period.days + period.incomplete_days
+    ranges = [(period, *month_days(label)) for label, period in out.month.items()]
+    ranges += [(period, date(int(label), 1, 1), date(int(label), 12, 31)) for label, period in out.year.items()]
+    if season_start is not None:
+        for label, period in out.season.items():
+            first = date(int(label[:4]), season_start, 1)
+            ranges.append((period, first, first.replace(year=first.year + 1) - timedelta(days=1)))
+    for period, first, last in ranges:
+        period.missing_days = _length(first, last, until) - period.days + period.incomplete_days
     return out
 
 

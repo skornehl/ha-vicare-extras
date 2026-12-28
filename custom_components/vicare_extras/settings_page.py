@@ -56,8 +56,10 @@ from .const import (
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
+    CONF_SEASON_START,
     CONF_SETTINGS_PAGE,
     DOMAIN,
+    SEASON_STARTS,
     SUBENTRY_ELECTRICITY_METER,
     VICARE_DOMAIN,
 )
@@ -126,7 +128,7 @@ _BEFORE: HassKey[dict[str, Any]] = HassKey(f"{DOMAIN}_page_before")
 # browser keeps a page under its name until it loads everything again, so after
 # an update only a new name brings the new page. The file takes the version from
 # its address.
-PAGE_VERSION = "8"
+PAGE_VERSION = "9"
 PAGE_ELEMENT = f"vicare-extras-settings-{PAGE_VERSION}"
 PAGE_URL = f"/{DOMAIN}_static/vicare-extras-settings.js"
 PAGE_FILE = Path(__file__).parent / "www" / "vicare-extras-settings.js"
@@ -140,11 +142,20 @@ _GEAR: HassKey[str | None] = HassKey(f"{DOMAIN}_page_gear")
 CONF_CONVERSION = "conversion"
 BY_BILL, BY_CALORIFIC = "bill", "calorific"
 
+
+def season_start(value: Any) -> int:
+    """A month a heating season can start with; True is no month."""
+    if type(value) is not int or value not in SEASON_STARTS:
+        raise vol.Invalid("no such month")
+    return value
+
+
 OPTION_FIELDS: Mapping[str, Callable[[Any], Any]] = {
     CONF_CALORIFIC_VALUE: finite(5, 15),
     CONF_ALLOW_RAW_COMMANDS: boolean,
     CONF_IMPORT_ELECTRICITY: boolean,
     CONF_IMPORT_GAS: boolean,
+    CONF_SEASON_START: season_start,
 }
 # Fields of a tariff; None takes an optional one out. Checked like in the dialog.
 TARIFF_FIELDS: Mapping[str, Callable[[Any], Any]] = {
@@ -279,6 +290,8 @@ def _shown_options(entry: ConfigEntry) -> dict[str, Any]:
     return {
         CONF_CALORIFIC_VALUE: options.get(CONF_CALORIFIC_VALUE),
         **{key: bool(options.get(key, False)) for key in (CONF_ALLOW_RAW_COMMANDS, CONF_IMPORT_ELECTRICITY, CONF_IMPORT_GAS)},
+        # Only when chosen: without it everything is as before there was one.
+        **({CONF_SEASON_START: options[CONF_SEASON_START]} if CONF_SEASON_START in options else {}),
     }
 
 
@@ -669,8 +682,8 @@ def websocket_save_options(hass: HomeAssistant, connection: ActiveConnection, ms
         for key, value in msg["changes"].items():
             if key not in OPTION_FIELDS:
                 raise _Wrong(key, "unknown")
-            if value is None and key == CONF_CALORIFIC_VALUE:
-                # No value: no gas energy sensors.
+            if value is None and key in (CONF_CALORIFIC_VALUE, CONF_SEASON_START):
+                # No value: no gas energy sensors, or no costs per season.
                 options.pop(key, None)
                 continue
             try:

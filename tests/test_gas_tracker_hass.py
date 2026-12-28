@@ -28,7 +28,8 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras import cost_tracker
-from custom_components.vicare_extras.const import CONF_IMPORT_GAS
+from custom_components.vicare_extras.const import CONF_IMPORT_GAS, CONF_SEASON_START
+from custom_components.vicare_extras.cost_sensors import period_label
 from custom_components.vicare_extras.cost_tracker import CostTracker
 from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 
@@ -238,6 +239,40 @@ async def test_costs_of_the_past_and_of_today(setup, writes) -> None:
     ids = {i["statistic_id"]: i for i in await hass.async_add_executor_job(list_statistic_ids, hass)}
     assert ids[TOTAL]["name"] == "E3 Vitodens 200 gas cost total incl. standing charge (daily, Viessmann)"
     assert ids[TOTAL]["statistics_unit_of_measurement"] == "EUR"
+
+
+async def test_costs_of_the_heating_season(setup) -> None:
+    """With the month it starts with there are two more sensors; without it they go."""
+    hass = setup.hass
+    seasons = ("gas_cost_current_season", "gas_cost_previous_season")
+    await setup.start(tariff("2025-01-01"))
+    assert [entity_id(hass, key) for key in seasons] == [None, None]
+
+    hass.config_entries.async_update_entry(setup.entry, options={**setup.entry.options, CONF_SEASON_START: 11})
+    await settle(hass)
+    current, previous = (setup.state(key) for key in seasons)
+    months = setup.entry.runtime_data.costs["gas"].periods[IDENT].month
+    assert current.attributes["period"] == "2025/26"
+    # November and what there is of December
+    assert float(current.state) == pytest.approx(months["2025-11"].cost + months["2025-12"].cost, abs=0.01)
+    assert "history" not in current.attributes and "state_class" not in current.attributes
+    assert {"energy_kwh", "heating_cost", "hot_water_cost", "estimated_days", "missing_days"} <= current.attributes.keys()
+    assert previous.attributes["period"] == "2024/25"
+    # The tariff begins in January: November and December 2024 have none.
+    assert previous.attributes["missing_days"] == 61
+    assert list(previous.attributes["history"]) == ["2024/25"]
+    assert previous.attributes["friendly_name"].endswith("Gas cost previous heating season")
+
+    # In November the running season becomes the previous one.
+    tracker = setup.entry.runtime_data.costs["gas"]
+    assert period_label("season", True, date(2026, 10, 31), 11) == "2025/26"
+    assert period_label("season", False, date(2026, 11, 1), 11) == "2025/26"
+    assert tracker.season_start == 11
+
+    hass.config_entries.async_update_entry(setup.entry, options={})
+    await settle(hass)
+    assert [entity_id(hass, key) for key in seasons] == [None, None]
+    assert setup.state("gas_cost_current_year") is not None
 
 
 async def test_statistics_of_others_are_only_read(setup, writes) -> None:

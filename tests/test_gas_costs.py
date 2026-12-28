@@ -26,6 +26,7 @@ from custom_components.vicare_extras.costs import (
     daily_use,
     fill_years,
     read_tariff,
+    season_label,
     summarize,
     tariff_on,
     used_range,
@@ -116,6 +117,48 @@ def test_year_like_on_the_bill() -> None:
     first = [c for d, c in costs.items() if d < day(11, 16)]
     assert round(sum(c.energy for c in first), 2) == 1193.40
     assert round(sum(c.standing for c in first), 2) == 127.60
+
+
+@pytest.mark.parametrize(
+    ("on", "start", "label"),
+    [
+        (day(6, 30), 7, "2024/25"),
+        (day(7, 1), 7, "2025/26"),
+        (day(12, 31), 7, "2025/26"),
+        (day(1, 1, 2026), 7, "2025/26"),
+        (day(2, 28), 3, "2024/25"),
+        (day(12, 1), 12, "2025/26"),
+        (day(7, 1, 1999), 7, "1999/00"),
+    ],
+)
+def test_heating_season_of_a_day(on: date, start: int, label: str) -> None:
+    assert season_label(on, start) == label
+
+
+def test_heating_season_goes_over_the_turn_of_the_year() -> None:
+    """Known are all days of 2025 and the first nine of 2026; it is 10 January."""
+    quantities = _year_2025() | {day(1, n, 2026): Quantity(5.0) for n in range(1, 10)}
+    costs = daily_costs(quantities, {}, None, M3, [A, B])
+    periods = summarize(costs, TODAY, 7)
+    assert list(periods.season) == ["2024/25", "2025/26"]
+    before, running = periods.season.values()
+    # January to June are known, July to December 2024 are not.
+    assert (before.days, before.missing_days) == (181, 184)
+    assert (running.days, running.missing_days) == (184 + 9, 0)
+    assert before.cost + running.cost == pytest.approx(sum(c.total for c in costs.values()))
+    assert running.cost == pytest.approx(sum(c.total for d, c in costs.items() if d >= day(7, 1)))
+
+
+def test_heating_season_has_the_leap_day() -> None:
+    costs = daily_costs({day(7, 1, 2023): Quantity(1.0)}, {}, None, M3, [read_tariff({**TARIFF_A, "valid_from": "2023-01-01"})])
+    assert summarize(costs, TODAY, 7).season["2023/24"].missing_days == 365
+    assert summarize(costs, TODAY, 3).season["2023/24"].missing_days == 365  # to 29 February
+    assert summarize(costs, TODAY, 2).season["2023/24"].missing_days == 364
+
+
+def test_no_heating_season_unless_asked_for() -> None:
+    periods = summarize(daily_costs(_year_2025(), {}, None, M3, [A, B]), TODAY)
+    assert periods.season == {} and periods.year["2025"].missing_days == 0
 
 
 def test_a_corrected_price_changes_costs_but_no_quantity() -> None:

@@ -13,6 +13,7 @@ from custom_components.vicare_extras.const import (
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
+    CONF_SEASON_START,
     DOMAIN,
 )
 
@@ -103,6 +104,21 @@ async def test_options_flow_changes_calorific_value(extras_hass) -> None:
         CONF_IMPORT_ELECTRICITY: False,
         CONF_IMPORT_GAS: False,
     }
+
+
+async def test_options_flow_sets_and_clears_the_heating_season(extras_hass) -> None:
+    hass = extras_hass
+    hass.config.components.add("vicare")
+    entry = MockConfigEntry(domain=DOMAIN, options={}, minor_version=2)
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _suggested(result["data_schema"], CONF_SEASON_START)[0] is None
+    await hass.config_entries.options.async_configure(result["flow_id"], {CONF_SEASON_START: "7"})
+    assert entry.options[CONF_SEASON_START] == 7
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _suggested(result["data_schema"], CONF_SEASON_START) == ("7", vol.UNDEFINED)
+    await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert CONF_SEASON_START not in entry.options
 
 
 async def test_options_flow_enables_electricity_import(extras_hass) -> None:

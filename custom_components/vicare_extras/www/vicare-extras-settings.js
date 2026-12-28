@@ -9,7 +9,7 @@
  * Every name and number that comes from Home Assistant is set as text, never as HTML.
  */
 (() => {
-  const PAGE_VERSION = "8";
+  const PAGE_VERSION = "9";
   const DOMAIN = "vicare_extras";
   const INTEGRATION = `/config/integrations/integration/${DOMAIN}`;
   const TABS = ["overview", "gas", "electricity", "months", "more"];
@@ -27,7 +27,7 @@
   const GAPS = 5;
   // How long the page waits for the costs after something was stored.
   const READY_TRIES = 40;
-  const OPTIONS = ["import_gas_statistics", "import_electricity_statistics", "calorific_value", "allow_raw_commands"];
+  const OPTIONS = ["import_gas_statistics", "import_electricity_statistics", "calorific_value", "season_start", "allow_raw_commands"];
 
   /** Build an element. Children that are no elements are text. */
   function h(tag, props, ...children) {
@@ -933,6 +933,21 @@
       return select;
     }
 
+    /** The month a heating season starts with. Not January: that is the calendar year. */
+    _seasonSelect(draft, name) {
+      const select = h("select", {
+        "data-focus": `${draft.key}:${name}`,
+        onchange: (event) => {
+          draft.set(name, event.target.value ? Number(event.target.value) : null);
+          this._render();
+        },
+      },
+        h("option", { value: "" }, this._t("no_season")),
+        Array.from({ length: 11 }, (_, index) => h("option", { value: index + 2 }, this._month(`2000-${index + 2}`))));
+      select.value = draft.get(name) ?? "";
+      return select;
+    }
+
     /** The meters of the heat pumps, to read: they are changed in the dialog of ViCare Extras. */
     _metersCard() {
       const meters = this._data.electricity.meters || [];
@@ -1335,9 +1350,11 @@
         this._card(this._t("statistics"), null, h("div", { class: "form", "data-form": draft.key },
           this._field(draft, "import_gas_statistics", this._label(draft, "import_gas_statistics"), this._switch("import_gas_statistics", draft.get("import_gas_statistics"), () => draft.set("import_gas_statistics", !draft.get("import_gas_statistics")), this._label(draft, "import_gas_statistics"))),
           this._field(draft, "import_electricity_statistics", this._label(draft, "import_electricity_statistics"), this._switch("import_electricity_statistics", draft.get("import_electricity_statistics"), () => draft.set("import_electricity_statistics", !draft.get("import_electricity_statistics")), this._label(draft, "import_electricity_statistics"))))),
-        this._card(this._t("gas_energy"), null, h("div", { class: "form" },
+        this._card(this._t("gas_energy"), null, h("div", { class: "form", "data-form": draft.key },
           this._field(draft, "calorific_value", this._label(draft, "calorific_value"), this._numberInput(draft, "calorific_value", { unit: "kWh/m³" })))),
-        this._card(this._t("advanced"), null, h("div", { class: "form" },
+        this._card(this._t("costs"), null, h("div", { class: "form", "data-form": draft.key },
+          this._field(draft, "season_start", this._label(draft, "season_start"), this._seasonSelect(draft, "season_start")))),
+        this._card(this._t("advanced"), null, h("div", { class: "form", "data-form": draft.key },
           this._field(draft, "allow_raw_commands", this._label(draft, "allow_raw_commands"), this._switch("allow_raw_commands", draft.get("allow_raw_commands"), () => draft.set("allow_raw_commands", !draft.get("allow_raw_commands")), this._label(draft, "allow_raw_commands")))),
           this._row(null, this._t("diagnostics"), this._t("diagnostics_text"), h("button", { class: "btn", "data-focus": "diagnostics", onclick: () => this._diagnostics() }, this._t("download")))),
         h("p", { class: "note" }, this._t("dialog_note")),

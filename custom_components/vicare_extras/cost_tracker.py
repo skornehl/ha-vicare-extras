@@ -62,7 +62,7 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.util import dt as dt_util
 
 from .commands import validation_error
-from .const import DOMAIN, ISSUE_METER_UNAVAILABLE, VICARE_DOMAIN
+from .const import CONF_SEASON_START, DOMAIN, ISSUE_METER_UNAVAILABLE, VICARE_DOMAIN
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry
 from .cost_kinds import CostKind
 from .costs import (
@@ -245,6 +245,8 @@ class CostTracker:
         # Device -> metered day -> the heating rod and the costs per five minutes
         self._metered: dict[str, dict[date, Metered]] = {}
         self._entry_id = entry.entry_id
+        # Month the heating season starts with; None: no costs per season
+        self.season_start: int | None = entry.options.get(CONF_SEASON_START)
         # After a reload another tracker has the diary: this one must not save.
         self._stopped = False
         # Whether our daily statistic is written too, and its parts: name as in
@@ -824,7 +826,7 @@ class CostTracker:
             prices=self.prices.days if self.prices is not None else None,
             metered=self._metered.get(identifier) if self.meters is not None else None,
         )
-        periods = summarize(costs, self.today)
+        periods = summarize(costs, self.today, self.season_start)
         counted = {name: days for name, days in quantities.items() if name != TOTAL or device.uses_total}
         needed = (counted.keys() & own) | ({TOTAL} if device.uses_total else device.reported)
         years = {name: device.circuit(name).years for name in needed}

@@ -15,7 +15,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 
 from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
 from .cost_kinds import ELECTRICITY_COSTS
-from .costs import HISTORY, M3, Period, month_label
+from .costs import HISTORY, M3, Period, month_label, season_label
 from .entity import ViCareExtrasBaseEntity
 from .tariffs import metered_devices
 
@@ -30,6 +30,11 @@ PERIODS = {
     "current_month": ("month", True),
     "current_year": ("year", True),
 }
+# Only with a month the heating season starts with
+SEASONS = {
+    "current_season": ("season", True),
+    "previous_season": ("season", False),
+}
 
 
 def _trackers(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> Iterable[CostTracker]:
@@ -41,19 +46,31 @@ def _trackers(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> Ite
             yield tracker
 
 
+def _periods(tracker: CostTracker) -> dict[str, tuple[str, bool]]:
+    return PERIODS if tracker.season_start is None else PERIODS | SEASONS
+
+
 def cost_keys(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> set[str]:
     """Unique-id keys of the cost sensors this device gets."""
-    return {f"{tracker.kind.name}_cost_{suffix}" for tracker in _trackers(coordinator, device) for suffix in PERIODS}
+    return {
+        f"{tracker.kind.name}_cost_{suffix}"
+        for tracker in _trackers(coordinator, device)
+        for suffix in _periods(tracker)
+    }
 
 
 def cost_sensors(coordinator: ViCareExtrasCoordinator, device: ExtrasDevice) -> Iterable[CostSensor]:
     for tracker in _trackers(coordinator, device):
-        for suffix, (period, running) in PERIODS.items():
+        for suffix, (period, running) in _periods(tracker).items():
             yield CostSensor(coordinator, device, tracker, suffix, period, running)
 
 
-def period_label(period: str, running: bool, today: date) -> str:
+def period_label(period: str, running: bool, today: date, season_start: int | None = None) -> str:
     """Name of the running or the previous period, as in the history sensors."""
+    if period == "season" and season_start is not None:
+        # The first of a month, so the year before has that day too.
+        first = today.replace(day=1)
+        return season_label(first if running else first.replace(year=first.year - 1), season_start)
     if period == "day":
         return (today if running else today - timedelta(days=1)).isoformat()
     if period == "month":
@@ -97,7 +114,7 @@ class CostSensor(ViCareExtrasBaseEntity, SensorEntity):
         return values
 
     def _current_label(self) -> str:
-        return period_label(self._period, self._running, self._tracker.today)
+        return period_label(self._period, self._running, self._tracker.today, self._tracker.season_start)
 
     @property
     def native_value(self) -> float | None:

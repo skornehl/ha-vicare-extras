@@ -41,8 +41,10 @@ from .const import (
     CONF_CALORIFIC_VALUE,
     CONF_IMPORT_ELECTRICITY,
     CONF_IMPORT_GAS,
+    CONF_SEASON_START,
     CONF_SETTINGS_PAGE,
     DOMAIN,
+    SEASON_STARTS,
     SUBENTRY_ELECTRICITY_METER,
     SUBENTRY_ELECTRICITY_TARIFF,
     SUBENTRY_GAS_TARIFF,
@@ -83,6 +85,13 @@ CALORIFIC_SELECTOR = NumberSelector(
         min=5, max=15, step=0.001, mode=NumberSelectorMode.BOX, unit_of_measurement="kWh/m³"
     )
 )
+SEASON_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=[str(month) for month in SEASON_STARTS],
+        translation_key=CONF_SEASON_START,
+        mode=SelectSelectorMode.DROPDOWN,
+    )
+)
 
 
 def _calorific_schema(current: float | None) -> dict[vol.Marker, Any]:
@@ -96,10 +105,13 @@ def _calorific_schema(current: float | None) -> dict[vol.Marker, Any]:
 
 
 def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
-    """Drop an emptied calorific value: no value means no gas energy sensors."""
+    """Drop what was emptied: without a value there are no sensors of it."""
     options = dict(user_input)
-    if options.get(CONF_CALORIFIC_VALUE) in (None, ""):
-        options.pop(CONF_CALORIFIC_VALUE, None)
+    for key in (CONF_CALORIFIC_VALUE, CONF_SEASON_START):
+        if options.get(key) in (None, ""):
+            options.pop(key, None)
+    if CONF_SEASON_START in options:
+        options[CONF_SEASON_START] = int(options[CONF_SEASON_START])
     return options
 
 
@@ -161,7 +173,7 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class ViCareExtrasOptionsFlow(OptionsFlow):
-    """Change the calorific value, raw commands and the statistics imports."""
+    """Change the calorific value, raw commands, the statistics imports and the heating season."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -169,6 +181,7 @@ class ViCareExtrasOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=_clean(user_input))
         options = self.config_entry.options
+        season = options.get(CONF_SEASON_START)
         schema = {
             **_calorific_schema(options.get(CONF_CALORIFIC_VALUE)),
             vol.Optional(
@@ -183,6 +196,10 @@ class ViCareExtrasOptionsFlow(OptionsFlow):
                 CONF_IMPORT_GAS,
                 default=bool(options.get(CONF_IMPORT_GAS, False)),
             ): BooleanSelector(),
+            vol.Optional(
+                CONF_SEASON_START,
+                description={"suggested_value": str(season) if season is not None else None},
+            ): SEASON_SELECTOR,
         }
         return self.async_show_form(step_id="init", data_schema=vol.Schema(schema))
 
