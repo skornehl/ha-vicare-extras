@@ -17,6 +17,7 @@ does not depend on the device being online.
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable
 import logging
 import re
@@ -110,11 +111,15 @@ def report_url(found: Found, version: str) -> str:
         }
         return f"{DOCUMENTATION_URL}/issues/new?{urlencode(fields, quote_via=quote, safe='')}"
 
+    def length(kept: int) -> int:
+        return len(quote(url(_cut(lines, kept)), safe=""))
+
     lines = _lines(found)
-    kept = len(lines)
-    while kept and len(quote(url(_cut(lines, kept)), safe="")) > MAX_URL:
-        kept -= 1
-    return url(_cut(lines, kept))
+    if length(len(lines)) <= MAX_URL:
+        return url(lines)
+    # Every line makes a cut list longer, so the most that fit are found by halving.
+    fitting = bisect_right(range(len(lines)), MAX_URL, key=length)
+    return url(_cut(lines, max(fitting - 1, 0)))
 
 
 def _cut(lines: list[str], kept: int) -> list[str]:

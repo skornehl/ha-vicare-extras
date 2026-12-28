@@ -7,8 +7,6 @@ from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.models import (
     StatisticData,
@@ -28,6 +26,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.vicare_extras.const import DOMAIN, SUBENTRY_GAS_TARIFF, VICARE_DOMAIN
 
 from .common import FakeCoreCoordinator, feature, num
+from .harness import MockConfigEntry
 
 IDENT = "7633_dev_1"
 QUERY_START = datetime(2020, 1, 1, tzinfo=dt_util.UTC)

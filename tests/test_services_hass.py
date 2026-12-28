@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
@@ -12,6 +11,7 @@ from homeassistant.setup import async_setup_component
 from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAIN
 
 from .common import FakeCoordinator, core_device, device, feature, num
+from .harness import MockConfigEntry
 
 FEATURE = "heating.dhw.temperature.hygiene"
 WRITE_SERVICES = [

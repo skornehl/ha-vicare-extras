@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 import voluptuous as vol
 
 from homeassistant.data_entry_flow import FlowResultType
@@ -16,6 +15,8 @@ from custom_components.vicare_extras.const import (
     CONF_CALORIFIC_VALUE,
     DOMAIN,
 )
+
+from .harness import MockConfigEntry
 
 SETUP = "custom_components.vicare_extras.async_setup_entry"
 UNLOAD = "custom_components.vicare_extras.async_unload_entry"

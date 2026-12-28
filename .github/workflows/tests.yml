@@ -15,10 +15,13 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install test requirements
-        run: pip install -r requirements_test.txt
+        run: |
+          pip install -r requirements_test.txt
+          python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
       - name: Run tests
         # Coverage per module in the log; the run fails below 95 % in total.
-        run: pytest -q tests --cov --cov-report=term-missing --cov-fail-under=95
+        # -n auto: one process per core.
+        run: pytest -q tests -n auto --cov --cov-report=term-missing --cov-fail-under=95
       - name: Read the PyViCare commit of the known data points
         id: pyvicare
         run: echo "commit=$(python scripts/known_datapoints.py --commit)" >> "$GITHUB_OUTPUT"
@@ -39,8 +42,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install test requirements
-        # The release for Home Assistant 2026.1.0, the minimum in hacs.json.
-        run: pip install pytest-homeassistant-custom-component==0.13.305 PyViCare
+        run: pip install -r requirements_test_oldest.txt
       - name: Check that it is the minimum in hacs.json
         run: |
           version=$(python -c "from homeassistant.const import __version__; print(__version__)")
@@ -50,7 +52,7 @@ jobs:
             exit 1
           fi
       - name: Run tests
-        run: pytest -q tests
+        run: pytest -q tests -n auto
 
   mypy:
     name: mypy (strict)
@@ -61,7 +63,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install requirements
-        run: pip install -r requirements_test.txt mypy
+        run: pip install -r requirements_test.txt
       - name: Run mypy
         # Settings in pyproject.toml
         run: mypy

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from importlib.metadata import version
 import json
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from awesomeversion import AwesomeVersion
 import pytest
 import yaml
 
+from homeassistant.components import vicare
 from homeassistant.const import __version__ as HA_VERSION
 
+from custom_components.vicare_extras import datapoint_report
 from custom_components.vicare_extras.const import COVERED_FEATURES, is_excluded
 from custom_components.vicare_extras.datapoint_catalog import (
     KNOWN_FILE,
@@ -74,11 +78,19 @@ def test_everything_in_the_list_is_known(catalog) -> None:
 
 def test_the_features_of_the_installed_core_are_known(catalog) -> None:
     """The code of PyViCare is still readable, and names what const.COVERED has."""
-    assert len(catalog.library) > 200
+    # The PyViCare of Home Assistant 2026.1 has fewer features and lacks the newest ones.
+    old = AwesomeVersion(version("PyViCare")) < "2.67.0"
+    assert len(catalog.library) > (150 if old else 200)
     assert "heating.circuits.{n}.sensors.temperature.room" in catalog.library
     missing = COVERED_FEATURES - catalog.library
     # A few are put together from parts in PyViCare.
-    assert len(missing) < len(COVERED_FEATURES) / 10, missing
+    assert len(missing) < len(COVERED_FEATURES) / (5 if old else 10), missing
+
+
+def test_pyvicare_is_the_one_of_home_assistant() -> None:
+    """The pinned PyViCare is what Home Assistant installs for its ViCare integration."""
+    manifest = Path(vicare.__file__).with_name("manifest.json")
+    assert json.loads(manifest.read_text(encoding="utf-8"))["requirements"] == [f"PyViCare=={version('PyViCare')}"]
 
 
 # ---------------------------------------------------------------- what is new
@@ -294,6 +306,29 @@ def test_very_many_data_points_are_cut_in_the_address_only() -> None:
     assert lines[-1] == "```"
     assert "more lines" not in text
     assert all(key.partition(" ")[0] in text for key in points)
+
+
+def test_as_many_lines_as_fit_are_kept(monkeypatch) -> None:
+    """Whatever the limit is, one more line would be too long."""
+    found = {"Model A": {f"heating.invented.{'x' * i} value": "number" for i in range(25)}}
+    lines = report_text(found, "1.2.3").splitlines()[3:-1]
+    whole = report_url(found, "1.2.3")
+    kept: list[int] = []
+    last = None
+    for limit in range(MAX_URL):
+        monkeypatch.setattr(datapoint_report, "MAX_URL", limit)
+        url = report_url(found, "1.2.3")
+        if url == last:
+            continue
+        # A longer list is taken as soon as it fits. Without any line it is as short as it gets.
+        assert last is None or len(quote(url, safe="")) == limit
+        last = url
+        body = _query(url)["body"].splitlines()[3:-1]
+        kept.append(len(lines) if url == whole else len(body) - 1)
+        assert body[: kept[-1]] == lines[: kept[-1]]
+    assert last == whole
+    # The whole list has no note about lines left out, so it fits before the longest cut ones.
+    assert kept == [*range(kept[-2] + 1), len(lines)]
 
 
 def test_private_features_stay_out(catalog) -> None:

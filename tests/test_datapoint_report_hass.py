@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
+from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN, repairs_flow_manager
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
@@ -66,7 +66,7 @@ def _open(entry) -> set[str]:
 
 async def _start_fix(hass):
     assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
-    manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
+    manager = repairs_flow_manager(hass)
     issue = {"issue_id": ISSUE_NEW_DATAPOINTS}
     return manager, await manager.async_init(DOMAIN, context=dict(issue), data=dict(issue))
 
@@ -238,8 +238,7 @@ async def test_unload_and_removal(extras_hass) -> None:
     hass = extras_hass
     entry, _, _, _ = await _setup(hass, {}, features=[*_features(), _floor()])
     await _load(hass, entry)
-    _, result = await _start_fix(hass)
-    manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
+    manager, result = await _start_fix(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert _issue(hass) is None
     result = await manager.async_configure(result["flow_id"], {})
