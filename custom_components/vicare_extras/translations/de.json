@@ -833,6 +833,12 @@
       "circuit_dhw_schedule_today": {
         "name": "Zeitplan Warmwasser Heizkreis {circuit} heute"
       },
+      "circuit_cooling_hysteresis_activation": {
+        "name": "Kühl-Hysterese Einschaltschwelle Heizkreis {circuit}"
+      },
+      "circuit_cooling_hysteresis_deactivation": {
+        "name": "Kühl-Hysterese Ausschaltschwelle Heizkreis {circuit}"
+      },
       "circuit_heating_hysteresis_switch_off": {
         "name": "Heiz-Hysterese Ausschalten Heizkreis {circuit}"
       },
@@ -1225,6 +1231,12 @@
       },
       "electricity_cost_current_year": {
         "name": "Stromkosten laufendes Jahr"
+      },
+      "cop_photovoltaic": {
+        "name": "Leistungszahl Photovoltaik"
+      },
+      "seer_cooling": {
+        "name": "SEER Kühlung"
       },
       "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"

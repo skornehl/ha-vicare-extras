@@ -833,6 +833,12 @@
       "circuit_dhw_schedule_today": {
         "name": "Schedule hot water circuit {circuit} today"
       },
+      "circuit_cooling_hysteresis_activation": {
+        "name": "Cooling hysteresis activation threshold circuit {circuit}"
+      },
+      "circuit_cooling_hysteresis_deactivation": {
+        "name": "Cooling hysteresis deactivation threshold circuit {circuit}"
+      },
       "circuit_heating_hysteresis_switch_off": {
         "name": "Heating hysteresis switch-off circuit {circuit}"
       },
@@ -1225,6 +1231,12 @@
       },
       "electricity_cost_current_year": {
         "name": "Electricity cost this year"
+      },
+      "cop_photovoltaic": {
+        "name": "COP photovoltaic"
+      },
+      "seer_cooling": {
+        "name": "SEER cooling"
       },
       "cop_heating_last_month": {
         "name": "COP heating last month"

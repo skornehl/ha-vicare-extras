@@ -222,6 +222,12 @@
       "circuit_dhw_schedule_today": {
         "default": "mdi:calendar-today"
       },
+      "circuit_cooling_hysteresis_activation": {
+        "default": "mdi:thermometer-chevron-up"
+      },
+      "circuit_cooling_hysteresis_deactivation": {
+        "default": "mdi:thermometer-chevron-down"
+      },
       "circuit_heating_hysteresis_switch_off": {
         "default": "mdi:thermometer-chevron-down"
       },
@@ -560,6 +566,12 @@
       },
       "electricity_cost_current_year": {
         "default": "mdi:cash"
+      },
+      "cop_photovoltaic": {
+        "default": "mdi:heat-pump-outline"
+      },
+      "seer_cooling": {
+        "default": "mdi:heat-pump-outline"
       },
       "cop_heating_last_month": {
         "default": "mdi:heat-pump-outline"

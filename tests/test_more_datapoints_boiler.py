@@ -59,6 +59,10 @@ def boiler_features() -> list[dict]:
         feature("heating.circuits.0.zone.demand", ACTIVE),
         feature("heating.circuits.0.heating.hysteresis.switch",
                 {"switchOnValue": num(2, "kelvin"), "switchOffValue": num(2, "kelvin")}),
+        feature("heating.circuits.0.cooling.hysteresis",
+                {"activationThreshold": num(3, "kelvin"), "deactivationThreshold": num(1, "kelvin")}),
+        feature("heating.cop.photovoltaic", {"value": num(3.1, "")}),
+        feature("heating.seer.cooling", {"value": num(4.2, "")}),
         feature("heating.circuits.0.circulation.secondaryPump", _status("off")),
         feature("heating.circuits.0.sensors.humidity.dewpoint", _status("ok")),
         feature("heating.circuits.0.sensors.temperature.room", {**_status("connected"), "value": num(20.5, "celsius")}),
@@ -86,6 +90,8 @@ async def test_every_boiler_data_point_gets_a_curated_entity_and_no_generic_one(
         "internal_pump_two_default_limit", "flow_temperature_min", "flow_temperature_max",
         "dhw_cylinder_max_temperature", "anode_current", "dhw_cylinder_frost_protection",
         "circuit_0_zone_connected", "circuit_0_zone_demand", "circuit_0_heating_hysteresis_switch_on",
+        "circuit_0_cooling_hysteresis_activation", "circuit_0_cooling_hysteresis_deactivation",
+        "cop_photovoltaic", "seer_cooling",
         "circuit_0_heating_hysteresis_switch_off", "circuit_0_secondary_pump", "circuit_0_dew_point_detector",
         "circuit_0_room_temperature_sensor_status", "circuit_0_dhw_schedule", "circuit_0_dhw_schedule_today",
     }
@@ -117,6 +123,14 @@ async def test_values_units_and_attributes() -> None:
     assert specs["dhw_pump_secondary"].value_fn(_feat("heating.dhw.pumps.secondary")) is False
     assert specs["circuit_0_zone_connected"].device_class == "connectivity"
     assert specs["circuit_0_heating_hysteresis_switch_on"].unit == "K"
+    cooling = specs["circuit_0_cooling_hysteresis_activation"]
+    assert cooling.unit == "K" and cooling.diagnostic
+    assert cooling.value_fn(_feat(cooling.feature)) == 3
+    cooling = specs["circuit_0_cooling_hysteresis_deactivation"]
+    assert cooling.value_fn(_feat(cooling.feature)) == 1
+    for key, value in (("cop_photovoltaic", 3.1), ("seer_cooling", 4.2)):
+        assert not specs[key].unit and specs[key].state_class == "measurement"
+        assert specs[key].value_fn(_feat(specs[key].feature)) == value
     assert specs["messages_logbook"].value_fn(_feat("device.messages.logbook")) == 1
     assert specs["d6_errors"].state_class == "total_increasing"
 
