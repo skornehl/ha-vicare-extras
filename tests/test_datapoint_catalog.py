@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
+from awesomeversion import AwesomeVersion
 import pytest
 import yaml
 
@@ -77,12 +78,13 @@ def test_everything_in_the_list_is_known(catalog) -> None:
 
 def test_the_features_of_the_installed_core_are_known(catalog) -> None:
     """The code of PyViCare is still readable, and names what const.COVERED has."""
-    assert len(catalog.library) > 150
+    # The PyViCare of Home Assistant 2026.1 has fewer features and lacks the newest ones.
+    old = AwesomeVersion(version("PyViCare")) < "2.67.0"
+    assert len(catalog.library) > (150 if old else 200)
     assert "heating.circuits.{n}.sensors.temperature.room" in catalog.library
     missing = COVERED_FEATURES - catalog.library
-    # A few are put together from parts in PyViCare, and the PyViCare of the
-    # oldest Home Assistant does not have the newest ones.
-    assert len(missing) < len(COVERED_FEATURES) / 5, missing
+    # A few are put together from parts in PyViCare.
+    assert len(missing) < len(COVERED_FEATURES) / (5 if old else 10), missing
 
 
 def test_pyvicare_is_the_one_of_home_assistant() -> None:

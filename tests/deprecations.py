@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import logging
 
-from custom_components.vicare_extras.const import DOMAIN
+# Not from const.py: that would import the integration before watch() listens.
+DOMAIN = "vicare_extras"
 
-# helpers/frame.py ("Detected that custom integration ... ", also blocking calls),
-# helpers/deprecation.py ("The deprecated ... was used from ...").
-_REPORTS = ("Detected ", "deprecated")
+# helpers/frame.py ("Detected that custom integration ...", also blocking calls),
+# helpers/deprecation.py ("The deprecated ... was used from ..."), and reports of
+# single integrations and registries in words of their own.
+_REPORTS = ("Detected ", "deprecated", "will stop working", "Ignoring request", "create a bug report")
 
 
 class _Collector(logging.Handler):

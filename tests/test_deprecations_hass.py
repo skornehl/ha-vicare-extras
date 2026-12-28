@@ -9,9 +9,8 @@ import pytest
 from homeassistant.helpers import frame
 from homeassistant.loader import async_get_integration
 
-from custom_components.vicare_extras.const import DOMAIN
-
 from . import deprecations
+from .deprecations import DOMAIN
 
 
 async def test_a_report_about_vicare_extras_is_found(extras_hass) -> None:
@@ -26,6 +25,12 @@ async def test_a_report_about_vicare_extras_is_found(extras_hass) -> None:
     [
         ("The deprecated constant OLD was used from vicare_extras. It will be removed in HA Core 2027.12.", True),
         ("Detected blocking call to open by custom integration 'vicare_extras'", True),
+        (
+            "Entity number.a (<class 'custom_components.vicare_extras.hygiene.HygieneTemperature'>) is using native "
+            "unit of measurement 'degC'. This will stop working in Home Assistant 2027.5",
+            True,
+        ),
+        ("Ignoring request to link entity from integration vicare_extras to device abc: composite device", True),
         ("The deprecated constant OLD was used from another. It will be removed in HA Core 2027.12.", False),
         ("Detected that custom integration 'another' calls something old", False),
         ("Setup of vicare_extras is taking over 10 seconds.", False),

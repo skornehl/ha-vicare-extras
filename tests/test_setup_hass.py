@@ -131,6 +131,19 @@ async def test_reconfigure_reloads_once(extras_hass) -> None:
     assert entry.state is ConfigEntryState.LOADED
 
 
+async def test_reconfigure_loads_an_entry_whose_setup_failed(extras_hass) -> None:
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {})
+    with patch("custom_components.vicare_extras.async_core_keys", side_effect=RuntimeError):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    flow = hass.config_entries.flow
+    form = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+    await flow.async_configure(form["flow_id"], {"settings_page": False})
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+
+
 async def test_core_update_is_pushed(extras_hass) -> None:
     hass = extras_hass
     entry, dev, core, registry = await _setup(hass, {})

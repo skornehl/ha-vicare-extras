@@ -131,10 +131,13 @@ class ViCareExtrasConfigFlow(ConfigFlow, domain=DOMAIN):
         """
         entry = self._get_reconfigure_entry()
         if user_input is not None:
-            # The update listener loads the entry again.
-            return self.async_update_and_abort(
+            result = self.async_update_and_abort(
                 entry, data_updates={CONF_SETTINGS_PAGE: bool(user_input[CONF_SETTINGS_PAGE])}
             )
+            # The update listener loads the entry again; without a finished setup there is none.
+            if not entry.update_listeners:
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+            return result
         schema = vol.Schema(
             {vol.Required(CONF_SETTINGS_PAGE, default=entry.data.get(CONF_SETTINGS_PAGE, True)): BooleanSelector()}
         )
