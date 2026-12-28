@@ -32,10 +32,10 @@ Limitation: description keys are collected from all description tuples of a
 platform module, not per description group (device, circuit, burner, ...).
 That is harmless because of check 2: the registry decides per device.
 
-Every entry names the core pull request that adds the value; the README lists
-them in "Values that moved into the core integration". An entry for a pull
-request that is not merged yet changes nothing until a Home Assistant release
-has the description key and creates the entity.
+Every entry names the core pull request that adds the value;
+docs/core-overlap.md lists them. An entry for a pull request that is not merged
+yet changes nothing until a Home Assistant release has the description key and
+creates the entity.
 """
 
 from __future__ import annotations
@@ -523,7 +523,7 @@ def async_create_takeover_issue(hass: HomeAssistant, moves: list[dict[str, Any]]
         is_persistent=True,
         severity=ir.IssueSeverity.WARNING,
         translation_key=ISSUE_CORE_TAKEOVER,
-        learn_more_url=f"{DOCUMENTATION_URL}#values-that-moved-into-the-core-integration",
+        learn_more_url=f"{DOCUMENTATION_URL}/blob/main/docs/core-overlap.md",
     )
 
 

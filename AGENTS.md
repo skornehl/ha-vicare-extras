@@ -42,21 +42,40 @@ The same in all of Sebastian's repositories.
 - **Checks:** `pip install -r requirements_test.txt`, then `pytest` and
   `mypy`. CI also runs pytest against the oldest supported Home Assistant
   (`.github/workflows/tests.yml`) and hassfest.
-- **Release:** a pull request that only changes `version` in `manifest.json`,
-  squash-merged, then `gh release create vX.Y.Z --target <sha>`.
-  `release.yml` attaches `vicare_extras.zip` and does **not** wait for the
-  checks, so only release a commit whose checks are green.
-- **Beta:** the same way, as a pre-release (`--prerelease`, `--target` with the
-  full SHA). Its version is `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for
-  example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the
+- **Docs:** `README.md` is the short version (what it is, installation, links):
+  no data point tables, no explanations of costs, no configuration examples. The
+  details are in `docs/`, one page per topic, listed in `docs/README.md`. A
+  change of a feature updates its page in the same pull request; a new page is
+  linked there and in the README. Both describe how ViCare Extras is now: no
+  "since v1.x", no former behaviour, no migration notes. The only place for
+  versions is the table in `docs/versions.md`; a new feature gets its row there.
+  History belongs in `CHANGELOG.md` (Keep a Changelog): a change users notice
+  adds its line under `[Unreleased]` in the same pull request. The release notes
+  stay on GitHub. No quality scale tier is claimed anywhere: refer to
+  `quality_scale.yaml`. The part of the README between the
+  `ha-marketplace:exclude` comments is hidden in the Marketplace.
+- **Links into the docs:** repairs link to `docs/core-overlap.md` and
+  `docs/troubleshooting.md` on `main`, and older versions to the README headings
+  "Values that moved into the core integration" and "Troubleshooting". Keep these
+  files and headings. Links between the pages are relative. `release.yml` copies
+  the two support badges from the README, so each stays on a line of its own.
+- **Release:** a pull request that only changes `version` in `manifest.json` and
+  turns `[Unreleased]` in `CHANGELOG.md` into the version with its date (and
+  adapts the compare links at the end of that file), squash-merged, then
+  `gh release create vX.Y.Z --target <sha>`. `release.yml` attaches
+  `vicare_extras.zip` and does **not** wait for the checks, so only release a
+  commit whose checks are green.
+- **Beta:** the same way, but `[Unreleased]` stays, as a pre-release
+  (`--prerelease`, `--target` with the full SHA). Its version is
+  `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the
   last change before the version. Home Assistant orders such versions by the
   time and below `X.Y.Z`; without `beta` before the time, or with the date
   alone, it cannot tell two betas apart.
 - **Values that moved into the core:** `core_overlap.py` (`CORE_TAKEOVER*`)
   leaves an Extras entity out once the core has it enabled, and a repair hands
-  its entity ID on. Keep it and the README table "Values that moved into the
-  core integration" in step. Never refer to open core pull requests as
-  `home-assistant/core#N` in a description: GitHub adds a reference there.
+  its entity ID on. Keep it and the table in `docs/core-overlap.md` in step.
+  Never refer to open core pull requests as `home-assistant/core#N` in a
+  description: GitHub adds a reference there.
 - **New data points:** `known_datapoints.json` holds the data points that are
   not reported to the user as new (`datapoint_catalog.py`). Its part `pyvicare`
   is written by `python scripts/known_datapoints.py <PyViCare checkout>`; CI

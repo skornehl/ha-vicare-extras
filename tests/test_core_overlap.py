@@ -485,24 +485,24 @@ async def test_a_disabled_core_entity_leaves_the_extras_entity() -> None:
     assert co.core_entity_exists(registry, "gw_dev", "sensor", "burner_stops_normal_stop")
 
 
-async def test_the_readme_links_every_takeover_to_its_core_pull_request() -> None:
-    """README, "Values that moved into the core integration": one row per Extras key."""
+async def test_the_docs_link_every_takeover_to_its_core_pull_request() -> None:
+    """docs/core-overlap.md: one row per Extras key."""
     from pathlib import Path
 
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-    rows = [line for line in readme.splitlines() if line.startswith("| ") and "home-assistant/core/pull/" in line]
+    page = (Path(__file__).parents[1] / "docs" / "core-overlap.md").read_text(encoding="utf-8")
+    rows = [line for line in page.splitlines() if line.startswith("| ") and "home-assistant/core/pull/" in line]
     for key in [*co.CORE_TAKEOVER, *co.CORE_TAKEOVER_CIRCUITS]:
         shown = key.replace("{circuit}", "N")
         if key.startswith("burner_stops_") and key.endswith("_allstops"):
             shown = "burner_stops_<reason>_allstops"
-        assert any(f"`{shown}`" in row for row in rows), f"README has no row with a core PR link for {key}"
+        assert any(f"`{shown}`" in row for row in rows), f"docs/core-overlap.md has no row with a core PR link for {key}"
     generic = [row for row in rows if row.startswith("| generic ")]
     for feats in [*co.CORE_TAKEOVER_GENERIC.values(), *co.CORE_TAKEOVER_GENERIC_PARTS.values()]:
         for feat in feats:
             # The feature, and the property if the core takes only that one.
             shown = [f"`{name}`" for name in feat.replace("{part}", "N").split(" ")]
             assert any(all(name in row for name in shown) for row in generic), (
-                f"README has no row with a core PR link for {feat}"
+                f"docs/core-overlap.md has no row with a core PR link for {feat}"
             )
 
 

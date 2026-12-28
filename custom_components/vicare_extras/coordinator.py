@@ -455,7 +455,7 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_OLD_VICARE,
             translation_placeholders={"hidden": shown},
-            learn_more_url=f"{DOCUMENTATION_URL}#troubleshooting",
+            learn_more_url=f"{DOCUMENTATION_URL}/blob/main/docs/troubleshooting.md",
         )
 
     async def _async_update_data(self) -> dict[str, ExtrasDevice]:

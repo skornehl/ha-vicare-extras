@@ -142,7 +142,7 @@ def test_short_gap_between_different_states(before: bool) -> None:
 
 
 def test_how_long_a_bridged_gap_may_be() -> None:
-    assert BRIDGED_GAP == timedelta(minutes=10)  # as the README says
+    assert BRIDGED_GAP == timedelta(minutes=10)  # as docs/electricity-costs.md says
     for length, unknown in ((BRIDGED_GAP, 0.0), (BRIDGED_GAP + timedelta(seconds=1), 1.0)):
         log = ChargingLog([(at(0), False), (at(5), None), (at(5) + length, False)], at(20))
         assert log.shares(at(5), at(10)) == (0.0, 1.0 - unknown, unknown)
