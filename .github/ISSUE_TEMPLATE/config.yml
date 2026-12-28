@@ -1,0 +1,15 @@
+# Blank issues stay allowed: the repair "new data points found" opens a filled-in issue without a form.
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://github.com/skornehl/ha-vicare-extras/blob/main/docs/README.md
+    about: What ViCare Extras does, page by page.
+  - name: Troubleshooting
+    url: https://github.com/skornehl/ha-vicare-extras/blob/main/docs/troubleshooting.md
+    about: Unavailable entities, repairs, missing costs, diagnostics and debug logging.
+  - name: Problem with the core ViCare integration
+    url: https://github.com/home-assistant/core/issues
+    about: Login, rate limits and the entities of the built-in Viessmann ViCare integration belong in the Home Assistant issue tracker.
+  - name: Problem with PyViCare
+    url: https://github.com/openviess/PyViCare/issues
+    about: The library the core ViCare integration uses to read the Viessmann API.

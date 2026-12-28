@@ -2,8 +2,14 @@
   "domain": "vicare_extras",
   "name": "ViCare Extras",
   "after_dependencies": ["frontend", "http", "panel_custom", "recorder"],
+  "categories": [
+    "climate.thermostats_heating",
+    "climate.heat_pumps_air_conditioning",
+    "energy.meters_monitoring"
+  ],
   "codeowners": ["@skornehl"],
   "config_flow": true,
+  "connectivity": ["cloud"],
   "dependencies": ["vicare"],
   "documentation": "https://github.com/skornehl/ha-vicare-extras",
   "integration_type": "service",

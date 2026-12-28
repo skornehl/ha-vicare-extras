@@ -11,6 +11,12 @@ from which Home Assistant version on is listed under
 
 ## [Unreleased]
 
+### Added
+
+- Issue forms for bug reports and feature requests, a
+  [security policy](SECURITY.md) with private reporting on GitHub, and a
+  [contributing guide](CONTRIBUTING.md). ([#112])
+
 ### Changed
 
 - The README is short now; the details are in [docs/](docs/README.md), and the
@@ -549,3 +555,4 @@ a login or API calls of its own.
 [#99]: https://github.com/skornehl/ha-vicare-extras/pull/99
 [#105]: https://github.com/skornehl/ha-vicare-extras/pull/105
 [#110]: https://github.com/skornehl/ha-vicare-extras/pull/110
+[#112]: https://github.com/skornehl/ha-vicare-extras/pull/112

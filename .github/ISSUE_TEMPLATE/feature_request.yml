@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest something ViCare Extras should be able to do.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Is it about a data point that ViCare Extras does not know yet? Then use the link in the repair "new data points found" in Home Assistant: it fills in the report for you. See [Reporting new data points](https://github.com/skornehl/ha-vicare-extras/blob/main/docs/reporting-new-data-points.md).
+        Issues are public: leave out serial numbers, addresses, names and access data.
+  - type: textarea
+    id: request
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: benefit
+    attributes:
+      label: What would you use it for?
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Device
+      description: The model as Home Assistant shows it, if the request depends on it.
+      placeholder: E3 Vitocal 250A
