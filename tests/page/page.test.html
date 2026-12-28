@@ -424,6 +424,20 @@ async function tests() {
   is("the month is a number", page.sent("save_options").at(-1).changes, { season_start: 7 });
   page.close();
 
+  // All options are locked while they are saved
+  server = new Server();
+  let stored;
+  server.held = { save_options: new Promise((resolve) => { stored = resolve; }) };
+  page = await Page.open({ server });
+  await page.go("more");
+  await page.date(season, "7");
+  page.at("options:new:save").click();
+  await page.settle();
+  is("no option can be changed while it saves", [season, "options:new:calorific_value", "switch:allow_raw_commands", "switch:import_gas_statistics"].map((name) => Boolean(page.at(name).closest("[inert]"))), [true, true, true, true]);
+  stored();
+  await page.settle();
+  page.close();
+
   // The calorific value in More is the one of the options, with its own help
   page = await Page.open();
   await page.go("more");
