@@ -74,15 +74,17 @@ The same in all of Sebastian's repositories.
   It checks version, checks, ZIP and notes, adds the support badges (leave them
   out of the notes), attaches `vicare_extras.zip` to a draft and publishes it as
   the last step. `-f dry_run=true` stops before the draft; the result is an
-  artifact of the run. After a failure it deletes its draft and the version can
-  be used again.
+  artifact of the run. When it fails before publishing it deletes its draft and
+  the version can be used again; when publishing itself fails, it says what to
+  look at.
 - **Published is final:** with immutable releases the tag and the ZIP of a
   published release cannot be changed, only its title and notes, and the
   version number stays used even when the release is deleted. A mistake needs a
   new version. Never publish a release by hand: it has no ZIP, and none can be
   added. Only a commit whose workflow files differ from `main` (an old release
   branch) needs it, because GitHub refuses the workflow's token there: create a
-  draft with `--target <sha>`, attach the ZIP, then publish.
+  draft with `--target <sha>` and the badges in its notes, attach the ZIP, then
+  publish with `--latest=false`.
 - **Beta:** the same way and with the same command, but `[Unreleased]` stays.
   `release.yml` makes it a pre-release because of its version, which is
   `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the

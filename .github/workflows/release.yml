@@ -47,7 +47,6 @@ jobs:
     outputs:
       tag: ${{ steps.inputs.outputs.tag }}
       prerelease: ${{ steps.inputs.outputs.prerelease }}
-      latest: ${{ steps.latest.outputs.latest }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -127,22 +126,6 @@ jobs:
           fi
           [ "$failed" != true ] || [ "$DRY_RUN" = true ]
 
-      # A fix for an older version must not become "Latest".
-      - name: Compare with the published versions
-        id: latest
-        env:
-          TAG: ${{ steps.inputs.outputs.tag }}
-          PRERELEASE: ${{ steps.inputs.outputs.prerelease }}
-        run: |
-          latest=false
-          if [ "$PRERELEASE" != true ]; then
-            published=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-              --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')
-            highest=$(printf '%s\n' "$published" "$TAG" | sort -V | tail -n 1)
-            [ "$highest" != "$TAG" ] || latest=true
-          fi
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
-
       # hacs.json sets zip_release: HACS extracts the ZIP into
       # custom_components/vicare_extras, so its files go in the root.
       - name: Build the ZIP
@@ -185,9 +168,8 @@ jobs:
         env:
           TAG: ${{ steps.inputs.outputs.tag }}
           PRERELEASE: ${{ steps.inputs.outputs.prerelease }}
-          LATEST: ${{ steps.latest.outputs.latest }}
         run: |
-          echo "$TAG on $TARGET_SHA (pre-release: $PRERELEASE, latest: $LATEST, dry run: $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$TAG on $TARGET_SHA (pre-release: $PRERELEASE, dry run: $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
           { echo; cat "$RUNNER_TEMP/release/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -211,7 +193,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.check.outputs.tag }}
       PRERELEASE: ${{ needs.check.outputs.prerelease }}
-      LATEST: ${{ needs.check.outputs.latest }}
       TARGET_SHA: ${{ inputs.target_sha }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -219,16 +200,31 @@ jobs:
           name: release
           path: release
 
-      # Only a token with write access sees drafts. The cleanup below deletes the drafts of this
-      # tag, so it must not run when there was one before.
-      - name: Check that there is no draft of this version
+      # Again and here, because a re-run of this job alone keeps the results of the job before.
+      # With an existing tag GitHub ignores the target. Only a token with write access sees drafts.
+      # The cleanup below deletes the draft of this tag, so there must be none before.
+      - name: Check that the version is still free
         id: free
         run: |
-          drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and .tag_name == env.TAG) | .html_url')
-          if [ -n "$drafts" ]; then
-            echo "::error::There is a draft of $TAG already, delete it first: ${drafts//$'\n'/, }"
+          tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref | select(. == "refs/tags/" + env.TAG)')
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .html_url')
+          if [ -n "$tag$releases" ]; then
+            echo "::error::$TAG has a tag, a release or a draft already (delete a draft first): $tag ${releases//$'\n'/, }"
             exit 1
           fi
+
+      # A fix for an older version must not become "Latest".
+      - name: Compare with the published versions
+        id: latest
+        run: |
+          latest=false
+          if [ "$PRERELEASE" != true ]; then
+            published=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')
+            highest=$(printf '%s\n' "$published" "$TAG" | sort -V | tail -n 1)
+            [ "$highest" != "$TAG" ] || latest=true
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
       - name: Create the draft with the ZIP
         run: |
@@ -249,6 +245,9 @@ jobs:
 
       # The last change: from here on the tag and the ZIP are locked.
       - name: Publish the release
+        id: publish
+        env:
+          LATEST: ${{ steps.latest.outputs.latest }}
         run: |
           latest=()
           [ "$PRERELEASE" = true ] || latest=(--latest="$LATEST")
@@ -256,19 +255,27 @@ jobs:
 
       - name: Check the tag
         run: |
-          sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
-          echo "$TAG is on $sha"
-          [ "$sha" = "$TARGET_SHA" ]
+          for _ in 1 2 3 4 5; do
+            sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha) || sha=unknown
+            echo "$TAG is on $sha"
+            [ "$sha" != "$TARGET_SHA" ] || exit 0
+            sleep 5
+          done
+          echo "::error::$TAG is published, but its tag is not on $TARGET_SHA"
+          exit 1
 
+      # Once publishing has started it may still go through, so nothing is deleted then.
       - name: Delete the draft after a failure
         if: ${{ (failure() || cancelled()) && steps.free.outcome == 'success' }}
+        env:
+          PUBLISH: ${{ steps.publish.outcome }}
         run: |
-          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
-          while read -r id draft; do
-            if [ "$draft" = true ]; then
-              gh api -X DELETE "repos/$GH_REPO/releases/$id"
-              echo "::notice::Deleted the draft of $TAG. Nothing was published, the version can be used again"
-            elif [ -n "$id" ]; then
-              echo "::warning::$TAG is published although the run failed. Check the release"
-            fi
-          done <<< "$releases"
+          if [ "$PUBLISH" != skipped ]; then
+            echo "::warning::Publishing $TAG had started. Look at https://github.com/$GH_REPO/releases: if $TAG is still a draft, delete it and start again; if it is published, check it and do not start again"
+            exit 0
+          fi
+          drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and .tag_name == env.TAG) | .id')
+          for id in $drafts; do
+            gh api -X DELETE "repos/$GH_REPO/releases/$id"
+          done
+          echo "::notice::Nothing was published and no draft of $TAG is left, the version can be used again"
