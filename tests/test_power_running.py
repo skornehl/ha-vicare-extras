@@ -7,6 +7,10 @@ and the heat produced go on.
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
+from homeassistant.util import dt as dt_util
+
 from custom_components.vicare_extras.power_check import (
     IMPLAUSIBLE,
     OK,
@@ -147,7 +151,16 @@ def test_what_is_not_judged() -> None:
     assert {_today(status, c) for c in CIRCUITS} == {UNVERIFIED}
 
 
-async def test_a_timestamp_without_time_zone_is_local() -> None:
+def test_a_timestamp_without_time_zone_is_local() -> None:
     features = _features(1, 1, 2)
     features["heating.power.consumption.total"]["timestamp"] = NOON[:19]
     assert running_adds_up(features, "day") is True
+
+
+def test_the_repeated_hour_when_summer_time_ends() -> None:
+    """02:50 summer time is before 02:05 winter time: total has not caught up yet."""
+    features = _features(3.0, 1.5, 3.0)
+    for name, feat in features.items():
+        feat["timestamp"] = "2026-10-25T00:50:00Z" if name.endswith("total") else "2026-10-25T01:05:00Z"
+    with patch.object(dt_util, "DEFAULT_TIME_ZONE", dt_util.get_time_zone("Europe/Berlin")):
+        assert running_adds_up(features, "day") is None
