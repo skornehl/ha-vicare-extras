@@ -3,7 +3,8 @@
 [![Marketplace: custom repository](https://img.shields.io/badge/Marketplace-Custom-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/integrations/marketplace/#custom-repositories)
 [![Release](https://img.shields.io/github/v/release/skornehl/ha-vicare-extras?style=for-the-badge&color=6366F1)](https://github.com/skornehl/ha-vicare-extras/releases)
 [![Home Assistant 2026.1+](https://img.shields.io/badge/Home%20Assistant-2026.1%2B-18BCF2?style=for-the-badge&logo=homeassistant&logoColor=white)](https://www.home-assistant.io/)
-[![Checks](https://img.shields.io/github/actions/workflow/status/skornehl/ha-vicare-extras/validate.yml?branch=main&style=for-the-badge&label=checks)](https://github.com/skornehl/ha-vicare-extras/actions/workflows/validate.yml)
+[![Tests](https://img.shields.io/github/actions/workflow/status/skornehl/ha-vicare-extras/tests.yml?branch=main&style=for-the-badge&label=tests)](https://github.com/skornehl/ha-vicare-extras/actions/workflows/tests.yml)
+[![Hassfest and HACS](https://img.shields.io/github/actions/workflow/status/skornehl/ha-vicare-extras/validate.yml?branch=main&style=for-the-badge&label=hassfest%20%2B%20HACS)](https://github.com/skornehl/ha-vicare-extras/actions/workflows/validate.yml)
 [![License](https://img.shields.io/github/license/skornehl/ha-vicare-extras?style=for-the-badge&color=9333EA)](LICENSE)
 ![AI assisted](https://img.shields.io/badge/AI-assisted-8B5CF6?style=for-the-badge)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-yellow?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/skornehl)
@@ -41,6 +42,7 @@ What you get depends on what your device reports, see
 
 ## Installation
 
+<!-- ha-marketplace:exclude-start -->
 [![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=skornehl&repository=ha-vicare-extras&category=integration)
 
 1. Add this repository and install **ViCare Extras**:
@@ -50,11 +52,12 @@ What you get depends on what your device reports, see
    - **Before 2026.11:** HACS → three dots → Custom repositories →
      `https://github.com/skornehl/ha-vicare-extras`, type Integration
 2. Restart Home Assistant if it asks for it (always with HACS).
-3. Settings → Devices & services → Add integration → **ViCare Extras**.
 
-The new entities appear on your existing ViCare devices. The gear of ViCare
-Extras opens the settings page for options, tariffs and old months. Details,
-options and removal: [Installation](docs/installation.md).
+<!-- ha-marketplace:exclude-end -->
+Once it is installed, add it under Settings → Devices & services → Add
+integration → **ViCare Extras**. The new entities appear on your existing ViCare
+devices. The gear of ViCare Extras opens the settings page for options, tariffs
+and old months. Details, options and removal: [Installation](docs/installation.md).
 
 ## Documentation
 
@@ -92,6 +95,9 @@ the diagnostics. If a repair says that your device has new data points, see
 - Viessmann's gas and electricity values are not those of a meter. The costs are
   only as exact as these values, unless you use the factor from your gas bill or a
   meter of the heat pump.
+- It follows the rules of Home Assistant's integration quality scale as far as it
+  can; [`quality_scale.yaml`](custom_components/vicare_extras/quality_scale.yaml)
+  shows where each rule stands.
 - This is a private project, not connected to Viessmann, and comes without
   warranty ([license](LICENSE)).
 

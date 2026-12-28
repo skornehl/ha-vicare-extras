@@ -51,7 +51,9 @@ The same in all of Sebastian's repositories.
   versions is the table in `docs/versions.md`; a new feature gets its row there.
   History belongs in `CHANGELOG.md` (Keep a Changelog): a change users notice
   adds its line under `[Unreleased]` in the same pull request. The release notes
-  stay on GitHub.
+  stay on GitHub. No quality scale tier is claimed anywhere: refer to
+  `quality_scale.yaml`. The part of the README between the
+  `ha-marketplace:exclude` comments is hidden in the Marketplace.
 - **Links into the docs:** repairs link to `docs/core-overlap.md` and
   `docs/troubleshooting.md` on `main`, and older versions to the README headings
   "Values that moved into the core integration" and "Troubleshooting". Keep these

@@ -9,6 +9,11 @@ notes.
 
 | Feature | Since version |
 |---|---|
+| First sensors | 0.1 |
+| Controls, holiday actions, `execute_command` | 0.2 |
+| Schedule actions | 0.3 |
+| Gas energy | 0.4 |
+| *API data from* | 0.7 |
 | Curated entities for more data points, *Hold schedule program* | 1.3 |
 | Electricity history, COP, daily electricity statistics | 1.4 |
 | Gas history, daily gas statistics | 1.5 |
