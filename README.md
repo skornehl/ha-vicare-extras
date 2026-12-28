@@ -72,7 +72,13 @@ Known to work:
 - Vitodens 111 on a Vitoconnect Heatbox2 (OpenTherm, API model
   `OT_Heating_System_69`), gas condensing boiler: values and
   `execute_command`
+- Vitodens 300-W, gas condensing boiler: gas sensors
 - Vitocal 250-A, heat pump: electricity history and COP
+- Vitocal 200-A (CU401B S 64), heat pump: electricity costs with an external
+  meter and a price sensor. It reports no electricity consumption of its own
+- Vitocal 200-S, heat pump: additional sensors
+
+In use, not confirmed in detail: Vitocal 150-A, Vitocal 16 (E3).
 
 Not supported:
 
