@@ -542,7 +542,7 @@ async def test_days_only_the_gas_statistic_has_are_kept(setup, hass_storage, wri
 
 
 async def test_lost_diary_comes_back_from_the_gas_statistic(setup, hass_storage) -> None:
-    """Entered months too: they then count as days, as the README says."""
+    """Entered months too: they then count as days, as docs/gas-costs.md says."""
     hass = setup.hass
     await setup.start(tariff("2021-08-01"), options=IMPORT)
     await _enter(setup)

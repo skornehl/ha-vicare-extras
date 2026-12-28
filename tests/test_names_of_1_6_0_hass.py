@@ -1,4 +1,4 @@
-"""Names of 1.6.0 that the README or a user may rely on (needs the test harness)."""
+"""Names of 1.6.0 that the docs or a user may rely on (needs the test harness)."""
 
 from __future__ import annotations
 

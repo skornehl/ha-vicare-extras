@@ -6,10 +6,17 @@ the [GitHub releases](https://github.com/skornehl/ha-vicare-extras/releases)
 (1.4.4 has only a tag); betas are part of the version they led to.
 
 "The core" is the ViCare integration of Home Assistant. Which value the core has
-from which Home Assistant version on is in the README under
-[Values that moved into the core integration](README.md#values-that-moved-into-the-core-integration).
+from which Home Assistant version on is listed under
+[Values that moved into the core integration](docs/core-overlap.md).
 
 ## [Unreleased]
+
+### Changed
+
+- The README is short now; the details are in [docs/](docs/README.md), and the
+  links in the repairs lead there. ([#110])
+
+## [1.11.0] - 2026-12-28
 
 ### Added
 
@@ -17,7 +24,8 @@ from which Home Assistant version on is in the README under
   `heating.cop.green`), *SEER cooling* (`heating.seer.cooling`) and, per circuit,
   the activation and deactivation threshold of the cooling hysteresis
   (`heating.circuits.N.cooling.hysteresis`, diagnostic). They were disabled
-  generic diagnostics before. ([#105])
+  generic diagnostics before; those are removed, so use the new sensor if you had
+  enabled one. ([#105])
 
 ## [1.10.0] - 2026-12-27
 
@@ -447,7 +455,8 @@ such as heat production, malfunction and messages, burner stop reasons, legionel
 protection, holiday programs and schedules. It reads the data of the core, without
 a login or API calls of its own.
 
-[Unreleased]: https://github.com/skornehl/ha-vicare-extras/compare/v1.10.0...main
+[Unreleased]: https://github.com/skornehl/ha-vicare-extras/compare/v1.11.0...main
+[1.11.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.10.0...v1.11.0
 [1.10.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.9.1...v1.10.0
 [1.9.1]: https://github.com/skornehl/ha-vicare-extras/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.8.0...v1.9.0
@@ -539,3 +548,4 @@ a login or API calls of its own.
 [#97]: https://github.com/skornehl/ha-vicare-extras/pull/97
 [#99]: https://github.com/skornehl/ha-vicare-extras/pull/99
 [#105]: https://github.com/skornehl/ha-vicare-extras/pull/105
+[#110]: https://github.com/skornehl/ha-vicare-extras/pull/110
