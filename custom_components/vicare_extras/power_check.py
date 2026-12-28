@@ -143,7 +143,7 @@ def _now() -> datetime:
 def period_anchor(f: dict[str, Any]) -> date | None:
     """Local date of index 0: the date of the feature's timestamp."""
     ts = _timestamp(f)
-    return dt_util.as_local(ts).date() if ts else None
+    return ts.date() if ts else None
 
 
 def period_label(period: str, anchor: date, index: int) -> str:
@@ -281,8 +281,13 @@ def rolls_up(
 
 
 def _timestamp(f: dict[str, Any]) -> datetime | None:
+    """The feature's timestamp in local time; None if there is no valid one."""
     ts = f.get("timestamp")
-    return dt_util.parse_datetime(ts) if isinstance(ts, str) else None
+    try:
+        parsed = dt_util.parse_datetime(ts) if isinstance(ts, str) else None
+        return dt_util.as_local(parsed) if parsed else None
+    except (ValueError, OverflowError):
+        return None  # no such date, or out of range in the local time zone
 
 
 def running_adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | None:

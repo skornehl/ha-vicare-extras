@@ -46,7 +46,12 @@ async def test_retry_until_vicare_has_data(extras_hass) -> None:
             for unit in (["celsius"], {"celsius": 1}, 7, None, "")
         ),
         feature("heating.gas.consumption.total", {"day": {"type": "array", "value": [1, 2], "unit": ["cubicMeter"]}}),
-        feature("heating.power.consumption.total", {"day": {"type": "array", "value": [1, 2]}}, timestamp=5),
+        *(
+            feature("heating.power.consumption.total", {"day": {"type": "array", "value": [1, 2]}}, timestamp=ts)
+            # The last two are out of range in one time zone or the other.
+            for ts in (5, "2026-02-30T10:00:00Z", "9999-12-31T23:59:59Z", "0001-01-01T00:00:00Z")
+        ),
+        feature("heating.circuits.0.operating.programs.forcedLastFromSchedule", commands=5),
         {**feature("heating.new"), "feature": ["heating.new"]},
         {**feature("heating.new"), "feature": None},
         {**feature("heating.new"), "properties": ["value"]},

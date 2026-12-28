@@ -145,3 +145,9 @@ def test_what_is_not_judged() -> None:
     features["heating.power.consumption.total"]["properties"]["day"]["value"] = [3.0, 99.0, 99.0, 99.0, 99.0]
     status = ArrayCheck().update("dev", features)
     assert {_today(status, c) for c in CIRCUITS} == {UNVERIFIED}
+
+
+async def test_a_timestamp_without_time_zone_is_local() -> None:
+    features = _features(1, 1, 2)
+    features["heating.power.consumption.total"]["timestamp"] = NOON[:19]
+    assert running_adds_up(features, "day") is True
