@@ -261,7 +261,7 @@ jobs:
             [ "$sha" != "$TARGET_SHA" ] || exit 0
             sleep 5
           done
-          echo "::error::$TAG is published, but its tag is not on $TARGET_SHA"
+          echo "::error::$TAG is published, but its tag could not be confirmed on $TARGET_SHA"
           exit 1
 
       # Once publishing has started it may still go through, so nothing is deleted then.

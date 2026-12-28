@@ -81,10 +81,12 @@ The same in all of Sebastian's repositories.
   published release cannot be changed, only its title and notes, and the
   version number stays used even when the release is deleted. A mistake needs a
   new version. Never publish a release by hand: it has no ZIP, and none can be
-  added. Only a commit whose workflow files differ from `main` (an old release
-  branch) needs it, because GitHub refuses the workflow's token there: create a
-  draft with `--target <sha>` and the badges in its notes, attach the ZIP, then
-  publish with `--latest=false`.
+  added.
+- **Workflow files must be those of `main`:** GitHub refuses the workflow's
+  token otherwise. When they changed on `main` after the version, release the
+  current commit of `main`. Only for an old release branch create a draft by
+  hand with `--target <sha>` (a beta with `--prerelease`) and the badges in its
+  notes, attach the ZIP, then publish with `--latest=false`.
 - **Beta:** the same way and with the same command, but `[Unreleased]` stays.
   `release.yml` makes it a pre-release because of its version, which is
   `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the
