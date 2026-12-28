@@ -23,9 +23,9 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras import cost_tracker, statistics_import
 from custom_components.vicare_extras.const import CONF_IMPORT_GAS, DOMAIN
-from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
-from custom_components.vicare_extras.costs import month_days
 from custom_components.vicare_extras.cost_tracker import CostTracker
+from custom_components.vicare_extras.costs import month_days
+from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 
 from .gas_setup import (
     IDENT,
@@ -475,7 +475,7 @@ async def test_remove_months_again(setup, writes, hass_storage) -> None:
     assert await _all(hass, GAS + COSTS) != before
     answer = await _act(setup, "remove_imported_gas_months", first_month="2021-09")
     assert answer == {"removed": OLD[1:]}
-    assert min((await changes(hass, GAS_TOTAL))) == "2021-08-01"
+    assert min(await changes(hass, GAS_TOTAL)) == "2021-08-01"
     answer = await _act(setup, "remove_imported_gas_months")
     assert answer == {"removed": OLD[:1]}
     assert await _all(hass, GAS + COSTS) == before
@@ -696,7 +696,6 @@ async def test_only_for_administrators(setup, hass_read_only_user) -> None:
 
 async def test_unreadable_diary(setup, hass_storage, writes, monkeypatch) -> None:
     """Nobody writes our gas statistic then, and nothing can be entered."""
-    hass = setup.hass
     second_writer = []
     await setup.start(options=IMPORT)
     await _enter(setup)

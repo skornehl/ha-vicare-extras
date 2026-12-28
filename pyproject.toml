@@ -22,3 +22,31 @@ source = ["custom_components.vicare_extras"]
 [tool.coverage.report]
 show_missing = true
 exclude_also = ["if TYPE_CHECKING:"]
+
+[tool.ruff]
+# The Python of the oldest supported Home Assistant
+target-version = "py313"
+line-length = 120
+
+[tool.ruff.lint]
+# The rules are named, so a new Ruff does not bring new ones. No `ruff format`.
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# These tests import their fixtures, and a parameter named like one is not a
+# second definition. Left on elsewhere: it finds tests with the same name.
+"tests/test_gas_bill_hass.py" = ["F811"]
+"tests/test_gas_months_hass.py" = ["F811"]
+"tests/test_settings_page_hass.py" = ["F811"]
+"tests/test_upgrade_1_8_0_hass.py" = ["F811"]
+"tests/test_upgrade_hass.py" = ["F811"]
+
+[tool.ruff.lint.isort]
+# As in Home Assistant, with a block of its own for `homeassistant`
+combine-as-imports = true
+force-sort-within-sections = true
+known-first-party = ["custom_components"]
+section-order = ["future", "standard-library", "third-party", "homeassistant", "first-party", "local-folder"]
+
+[tool.ruff.lint.isort.sections]
+homeassistant = ["homeassistant"]

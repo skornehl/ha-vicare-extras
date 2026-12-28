@@ -6,9 +6,9 @@ power, and a gas boiler that reports none. Only invented values.
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import logging
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -22,8 +22,7 @@ from custom_components.vicare_extras.const import DOMAIN
 from custom_components.vicare_extras.settings_page import _revision
 from custom_components.vicare_extras.texts import read_page_texts
 
-from .gas_setup import local, settle, tariff as gas_tariff
-from .gas_setup import House
+from .gas_setup import House, local, settle, tariff as gas_tariff
 from .test_electricity_costs_hass import PREFIX, HeatPump, tariff
 from .test_gas_tracker_hass import HOUSE, TODAY, Setup, _quiet_database  # noqa: F401 - fixture
 from .test_settings_page_hass import Page

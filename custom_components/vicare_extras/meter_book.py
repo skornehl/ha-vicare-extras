@@ -29,6 +29,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from .coordinator import ExtrasDevice
+from .costs import Tariff, tariff_on
 from .descriptions import prop
 from .electricity_file import UNREADABLE, ElectricityFile
 from .meter import (
@@ -45,7 +46,6 @@ from .meter import (
     meter_days,
     power_windows,
 )
-from .costs import Tariff, tariff_on
 from .price_book import READ_BACK, READ_EVERY, SETTLED_AFTER, async_price_line, day_start
 
 _LOGGER = logging.getLogger(__name__)

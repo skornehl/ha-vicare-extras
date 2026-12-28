@@ -14,8 +14,8 @@ from typing import Any
 import pytest
 
 from custom_components.vicare_extras.const import DOMAIN
-from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 from custom_components.vicare_extras.costs import Measured
+from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 from custom_components.vicare_extras.diary import Device
 
 from .gas_setup import IDENT, House, add_extras_entry, changes, local, settle, tariff

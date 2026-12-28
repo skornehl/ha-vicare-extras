@@ -8,9 +8,10 @@ which are only estimates. The numbers are invented: a heat pump that uses
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 import json
-from typing import Any, Callable
+from typing import Any
 
 import pytest
 

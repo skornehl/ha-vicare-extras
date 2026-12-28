@@ -9,10 +9,10 @@ import voluptuous as vol
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.vicare_extras.const import (
-    CONF_IMPORT_ELECTRICITY,
-    CONF_IMPORT_GAS,
     CONF_ALLOW_RAW_COMMANDS,
     CONF_CALORIFIC_VALUE,
+    CONF_IMPORT_ELECTRICITY,
+    CONF_IMPORT_GAS,
     DOMAIN,
 )
 

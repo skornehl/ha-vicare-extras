@@ -29,8 +29,8 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.vicare_extras import cost_tracker
 from custom_components.vicare_extras.const import CONF_IMPORT_GAS
-from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 from custom_components.vicare_extras.cost_tracker import CostTracker
+from custom_components.vicare_extras.diagnostics import async_get_config_entry_diagnostics
 
 from .common import feature, num
 from .gas_setup import (
@@ -473,7 +473,6 @@ async def test_reload_while_the_diary_is_being_written(setup, hass_storage) -> N
 
 
 async def test_diary_is_on_disk_before_a_statistic_is_cleared(setup, hass_storage, monkeypatch) -> None:
-    hass = setup.hass
     await setup.start(tariff("2025-01-01"), tariff("2025-11-16"))
     seen: list[bool] = []
     clear = Recorder.async_clear_statistics

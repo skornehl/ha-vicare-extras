@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -20,7 +20,7 @@ from custom_components.vicare_extras.costs import (
 from custom_components.vicare_extras.prices import DayPrice, PriceLine, PricePoint, Restart, unit_factor
 
 SENSOR = "sensor.test_price"
-DAY = datetime(2027, 1, 10, tzinfo=timezone.utc)
+DAY = datetime(2027, 1, 10, tzinfo=UTC)
 NEXT = DAY + timedelta(days=1)
 
 

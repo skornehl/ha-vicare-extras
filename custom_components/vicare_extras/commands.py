@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+from itertools import pairwise
 import logging
 import math
 import re
@@ -139,7 +140,7 @@ def _check_schedule(name: str, c: dict[str, Any], value: Any) -> Any:
             spans.append((start, end))
         if not c.get("overlapAllowed", True):
             spans.sort()
-            for (_, e1), (s2, _) in zip(spans, spans[1:]):
+            for (_, e1), (s2, _) in pairwise(spans):
                 if s2 < e1:
                     raise validation_error("schedule_overlap", day=day)
     return value

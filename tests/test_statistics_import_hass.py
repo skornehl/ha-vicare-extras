@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from itertools import pairwise
 import logging
 
 import pytest
@@ -182,7 +183,7 @@ async def test_missing_day_keeps_its_stored_value(recorder_mock, hass) -> None:
     await _run(hass, stats, _device(_power("heating", gap, "2026-12-04T12:00:00Z")))
     rows = await _rows(hass, sid)
     sums = [r["sum"] for r in rows]
-    assert all(b > a for a, b in zip(sums, sums[1:]))
+    assert all(b > a for a, b in pairwise(sums))
     assert rows[-1]["sum"] == round(sum(DAYS[1:]), 3)
 
 

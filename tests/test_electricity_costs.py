@@ -7,7 +7,7 @@ that looks measured.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 import json
 from typing import Any
 
@@ -95,7 +95,7 @@ def test_running_month_fills_only_estimates() -> None:
 
 
 def _at(day: date, hour: int = 12) -> datetime:
-    return datetime(day.year, day.month, day.day, hour, tzinfo=timezone.utc)
+    return datetime(day.year, day.month, day.day, hour, tzinfo=UTC)
 
 
 def _list(circuit: str, polled: date, **lists: list[float]) -> dict[str, Any]:
