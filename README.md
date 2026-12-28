@@ -76,9 +76,10 @@ Known to work:
 - Vitocal 250-A, heat pump: electricity history and COP
 - Vitocal 200-A (CU401B S 64), heat pump: electricity costs with an external
   meter and a price sensor. It reports no electricity consumption of its own
-- Vitocal 200-S, heat pump: additional sensors
+- Vitocal 200-S, heat pump (may be shown as "E3 Vitocal 16"): additional
+  sensors; it reports the SEER and the hysteresis of cooling
 
-In use, not confirmed in detail: Vitocal 150-A, Vitocal 16 (E3).
+In use, not confirmed in detail: Vitocal 150-A.
 
 Not supported:
 
