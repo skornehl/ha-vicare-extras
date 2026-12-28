@@ -1,0 +1,72 @@
+name: Bug report
+description: Something in ViCare Extras does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This form is for ViCare Extras. Problems with the login or with entities of the built-in ViCare integration belong in the [Home Assistant issue tracker](https://github.com/home-assistant/core/issues).
+        Issues are public: leave out serial numbers, addresses, names and access data. Report a security problem as described in the [security policy](https://github.com/skornehl/ha-vicare-extras/security/policy), not here.
+  - type: checkboxes
+    id: checked
+    attributes:
+      label: Before you report
+      options:
+        - label: I have read the [troubleshooting page](https://github.com/skornehl/ha-vicare-extras/blob/main/docs/troubleshooting.md) and searched the [existing issues](https://github.com/skornehl/ha-vicare-extras/issues?q=is%3Aissue).
+          required: true
+  - type: input
+    id: extras_version
+    attributes:
+      label: ViCare Extras version
+      placeholder: 1.11.0
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About.
+      placeholder: 2026.12.0
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Device
+      description: The model as Home Assistant shows it.
+      placeholder: E3 Vitocal 250A
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happens?
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: |
+        Settings → Devices & services → ViCare Extras → three dots → Download diagnostics, then drag the file here. [What is in it](https://github.com/skornehl/ha-vicare-extras/blob/main/docs/troubleshooting.md).
+        ViCare Extras removes serial numbers, IDs and coordinates, but look through the file yourself first and remove any serial numbers, addresses and names that are left.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: The lines about `vicare_extras` or `vicare` from Settings → System → Logs, without private data. They are shown as code, no backticks needed.
+      render: text
