@@ -97,8 +97,8 @@ async def test_the_repair_shows_the_report_and_done_ends_it(extras_hass) -> None
     shown = result["description_placeholders"]
     # The link carries the report the repair shows.
     assert parse_qs(urlsplit(shown["url"]).query)["body"] == [shown["report"]]
-    assert "E3 Vitodens 200:\n  heating.circuits.{n}.sensors.temperature.floor: value [number]" in shown["report"]
-    # Neither the gateway nor the value.
+    assert "E3 Vitodens 200:\n  heating.circuits.{n}.sensors.temperature.floor: value [number] = 24 (unit: celsius)\n" in shown["report"]
+    # Not the gateway.
     assert "7633" not in shown["report"] + shown["url"]
 
     # Another one comes in while the form is open: it is shown first.
@@ -117,6 +117,49 @@ async def test_the_repair_shows_the_report_and_done_ends_it(extras_hass) -> None
     await _reload(hass, entry)
     assert _issue(hass) is None
     assert entry.runtime_data.datapoints.done == {FLOOR, STEAM}
+
+
+async def test_a_changed_value_is_no_news_and_is_not_stored(extras_hass, hass_storage) -> None:
+    hass = extras_hass
+    floor = _floor()
+    floor["properties"]["value"]["value"] = 24.75
+    entry, dev, _, _ = await _setup(hass, {}, features=[*_features(), floor])
+    await _load(hass, entry)
+
+    def stored() -> dict:
+        return hass_storage[datapoints_store(hass, entry.entry_id).key]["data"]
+
+    names = {"open": {"E3 Vitodens 200": {FLOOR: "number"}}, "done": []}
+    assert stored() == names
+    manager, result = await _start_fix(hass)
+    assert "= 24.75 (unit: celsius)" in result["description_placeholders"]["report"]
+
+    # Whoever opens the repair again sees the value of that moment.
+    floor["properties"]["value"]["value"] = 26.25
+    await _report(hass, entry, dev, floor)
+    assert _issue(hass).translation_placeholders == {"count": "1"}
+    _, again = await _start_fix(hass)
+    for shown in again["description_placeholders"].values():
+        assert "26.25" in shown and "24.75" not in shown
+    assert stored() == names
+
+    # The new value does not bring the form back either, nor a repair that is done.
+    result = await manager.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    floor["properties"]["value"]["value"] = 28.25
+    await _report(hass, entry, dev, floor)
+    await _reload(hass, entry)
+    assert _issue(hass) is None
+    assert stored() == {"open": {}, "done": [FLOOR]}
+
+
+async def test_without_current_data_only_the_name_is_reported(extras_hass) -> None:
+    hass = extras_hass
+    entry, dev, _, _ = await _setup(hass, {}, features=[*_features(), _floor()])
+    await _load(hass, entry)
+    await _report(hass, entry, dev)
+    _, result = await _start_fix(hass)
+    assert "floor: value [number]\n" in result["description_placeholders"]["report"]
 
 
 async def test_it_stays_while_the_data_is_gone(extras_hass) -> None:

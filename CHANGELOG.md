@@ -19,6 +19,10 @@ from which Home Assistant version on is listed under
 
 ### Changed
 
+- The report about new data points has their current values, so it can be told
+  what they are. Values that may be personal are masked; which ones is listed in
+  [Reporting new data points](docs/reporting-new-data-points.md#masked-values).
+  ([#113])
 - The README is short now; the details are in [docs/](docs/README.md), and the
   links in the repairs lead there. ([#110])
 
@@ -556,3 +560,4 @@ a login or API calls of its own.
 [#105]: https://github.com/skornehl/ha-vicare-extras/pull/105
 [#110]: https://github.com/skornehl/ha-vicare-extras/pull/110
 [#112]: https://github.com/skornehl/ha-vicare-extras/pull/112
+[#113]: https://github.com/skornehl/ha-vicare-extras/pull/113

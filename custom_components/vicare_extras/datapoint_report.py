@@ -5,20 +5,21 @@ issue lists them. Its fix flow (repairs.py) shows the whole report and a link
 that opens a new issue of ViCare Extras on GitHub, filled in. Nothing is
 sent from here: the user opens the link, reads the text and submits it.
 
-The report has the names and types of the data points, the model of the device
-and the versions of Home Assistant and ViCare Extras. No values, serial
-numbers or IDs.
+The report has the names, types and current values of the data points, the model
+of the device and the versions of Home Assistant and ViCare Extras. A value that
+may be personal, a serial number or an ID is masked (datapoint_values.py).
 
 Each data point is brought up once. Confirming the repair or ignoring it is
 remembered for its data points, also when they vanish and come back; only
 others raise a repair again. What was found is kept too, so an open repair
-does not depend on the device being online.
+does not depend on the device being online. Values are not kept: they are read
+when the repair is opened, and a changed value is no news.
 """
 
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import logging
 import re
 from typing import Any
@@ -31,9 +32,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
-from .coordinator import ViCareExtrasCoordinator
+from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
 from .core_overlap import DOCUMENTATION_URL
 from .datapoint_catalog import Catalog, load_catalog, new_datapoints, shown_datapoints
+from .datapoint_values import current_values
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +52,9 @@ _MAX_MODELS = 200
 
 # model -> data point -> type
 Found = dict[str, dict[str, str]]
+# model -> data point -> current value, safe to publish
+type Values = Mapping[str, Mapping[str, str]]
+NO_VALUES: Values = {}
 
 
 def datapoints_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -66,14 +71,15 @@ def safe_model(model: str) -> str:
     return text[:_MAX_MODEL].strip() or "unknown"
 
 
-def _lines(found: Found) -> list[str]:
+def _lines(found: Found, values: Values) -> list[str]:
     """One line per feature under the model it was found on."""
     lines: list[str] = []
     for model, points in sorted(found.items()):
         features: dict[str, list[str]] = {}
         for key, kind in sorted(points.items()):
             feature, _, prop = key.partition(" ")
-            features.setdefault(feature, []).append(f"{prop} [{kind}]")
+            value = values.get(model, {}).get(key)
+            features.setdefault(feature, []).append(f"{prop} [{kind}]" + (f" = {value}" if value else ""))
         lines.append(f"{model}:")
         lines += [f"  {feature}: {', '.join(props)}" for feature, props in features.items()]
     return lines
@@ -90,12 +96,12 @@ def _text(lines: list[str], version: str) -> str:
     return "\n".join(["```", head, "", *lines, "```"])
 
 
-def report_text(found: Found, version: str) -> str:
+def report_text(found: Found, version: str, values: Values = NO_VALUES) -> str:
     """The whole report, to copy by hand."""
-    return _text(_lines(found), version)
+    return _text(_lines(found, values), version)
 
 
-def report_url(found: Found, version: str) -> str:
+def report_url(found: Found, version: str, values: Values = NO_VALUES) -> str:
     """A new issue on GitHub, filled in; the list is cut when the address gets too long.
 
     Title and body, not the fields of an issue form: the GitHub app opens such a
@@ -114,7 +120,7 @@ def report_url(found: Found, version: str) -> str:
     def length(kept: int) -> int:
         return len(quote(url(_cut(lines, kept)), safe=""))
 
-    lines = _lines(found)
+    lines = _lines(found, values)
     if length(len(lines)) <= MAX_URL:
         return url(lines)
     # Every line makes a cut list longer, so the most that fit are found by halving.
@@ -250,6 +256,13 @@ class DatapointReport:
 
     def open_keys(self) -> set[str]:
         return _keys(self.open)
+
+    def values(self) -> Values:
+        """The current values of the open data points, from the data the core already fetched."""
+        devices: dict[str, list[ExtrasDevice]] = {}
+        for device in (self._coordinator.data or {}).values():
+            devices.setdefault(safe_model(device.model), []).append(device)
+        return {model: current_values(devices.get(model, []), points) for model, points in self.open.items()}
 
     @callback
     def async_stop(self) -> None:

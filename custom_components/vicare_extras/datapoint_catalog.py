@@ -18,14 +18,15 @@ this is about the ones worth a name. Features that are switched off,
 deprecated or never shown (const.EXCLUDED) are left out, and so are properties
 that only describe others (_DESCRIBES).
 
-Only names and types leave this module, never a value. A part of a name that
-looks like an ID is replaced, see _part().
+The list of new data points has names and types, never a value; how a value is
+shown is up to datapoint_values.py. A part of a name that looks like an ID is
+replaced, see _part().
 """
 
 from __future__ import annotations
 
 import ast
-from collections.abc import ItemsView, Iterable
+from collections.abc import ItemsView, Iterable, Iterator
 import contextlib
 from dataclasses import dataclass
 import importlib.util
@@ -190,9 +191,8 @@ def shown_datapoints(device: ExtrasDevice) -> set[str]:
     return {datapoint(name, prop) for name, props in read.items() for prop in props}
 
 
-def new_datapoints(device: ExtrasDevice, catalog: Catalog) -> dict[str, str]:
-    """The data points of the device that nobody knows yet, with their type."""
-    found: dict[str, str] = {}
+def properties_of(device: ExtrasDevice) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    """Feature, property and content of all that can be a new data point."""
     for name, feature in device.features.items():
         properties = feature.get("properties")
         if (
@@ -205,9 +205,16 @@ def new_datapoints(device: ExtrasDevice, catalog: Catalog) -> dict[str, str]:
             continue
         for prop, content in properties.items():
             if isinstance(prop, str) and isinstance(content, dict) and not _DESCRIBES.fullmatch(prop):
-                key = datapoint(name, prop)
-                if not catalog.knows(key):
-                    found[key] = _type_of(content)
+                yield name, prop, content
+
+
+def new_datapoints(device: ExtrasDevice, catalog: Catalog) -> dict[str, str]:
+    """The data points of the device that nobody knows yet, with their type."""
+    found: dict[str, str] = {}
+    for name, prop, content in properties_of(device):
+        key = datapoint(name, prop)
+        if not catalog.knows(key):
+            found[key] = _type_of(content)
     if found:
         # Only worked out when it matters: hardly any device gets here.
         for key in shown_datapoints(device):

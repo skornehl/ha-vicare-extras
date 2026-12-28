@@ -292,7 +292,7 @@
         "step": {
           "confirm": {
             "title": "Report new data points",
-            "description": "A ViCare device reports data points that neither the ViCare integration nor ViCare Extras knows yet. If you report them, they can get a proper sensor.\n\n1. [Open the filled-in issue on GitHub]({url}). You need a GitHub account.\n2. Read it there and submit it. If somebody already reported the same data points, a comment there is enough.\n\nThis is the whole report, also to copy by hand. It has names, types, the model and the versions, but no values, serial numbers or IDs:\n\n{report}\n\n**Done** sends nothing. It closes this repair, and these data points are not brought up again. If you do not want to report them, you can choose **Done** right away.",
+            "description": "A ViCare device reports data points that neither the ViCare integration nor ViCare Extras knows yet. If you report them, they can get a proper sensor.\n\n1. Check the report below. It has the names, types and current values of the data points, the model and the versions. Values that may be personal, for example serial numbers or addresses, are masked, but a new data point can hold anything.\n2. If it is fine, [open the filled-in issue on GitHub]({url}). The link passes the report on to GitHub. You need a GitHub account.\n3. Read it there and submit it. If somebody already reported the same data points, a comment there is enough.\n\nThis is the whole report, also to copy by hand if you want to leave something out:\n\n{report}\n\n**Done** sends nothing. It closes this repair, and these data points are not brought up again. If you do not want to report them, you can choose **Done** right away.",
             "submit": "Done"
           }
         },

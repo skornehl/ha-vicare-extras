@@ -148,12 +148,13 @@ class NewDatapointsRepairFlow(RepairsFlow):
             report.async_confirm(self._shown)
             return self.async_create_entry(data={})
         self._shown = report.open_keys()
+        values = report.values()
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({}),
             description_placeholders={
-                "url": report_url(report.open, report.version),
-                "report": report_text(report.open, report.version),
+                "url": report_url(report.open, report.version, values),
+                "report": report_text(report.open, report.version, values),
             },
         )
 
