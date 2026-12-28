@@ -1,53 +1,274 @@
+# Started by hand, see "Release" in AGENTS.md. With immutable releases the tag and the ZIP are
+# locked once a release is published. So everything is checked first, the ZIP goes into a draft,
+# and publishing is the last change.
 name: Release
 
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version in manifest.json, without v (X.Y.Z, or X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>)
+        required: true
+        type: string
+      target_sha:
+        description: Full SHA of the commit to release
+        required: true
+        type: string
+      notes:
+        description: Release notes in Markdown (from a file with gh, -F notes=@notes.md)
+        required: true
+        type: string
+      dry_run:
+        description: Only check and build, publish nothing
+        type: boolean
+        default: false
+
+run-name: Release v${{ inputs.version }}${{ inputs.dry_run && ' (dry run)' || '' }}
 
 permissions: {}
 
+concurrency:
+  # One at a time. A release that has started is never cancelled by the next one.
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    # With pipefail, unlike the default.
+    shell: bash
+
 jobs:
-  zip:
-    name: Attach vicare_extras.zip
+  check:
+    name: Check and build
     runs-on: ubuntu-latest
-    # Uploading a release asset needs write access to the repository contents.
     permissions:
-      contents: write
+      contents: read
+      actions: read # the runs of the checks for this commit
+    outputs:
+      tag: ${{ steps.inputs.outputs.tag }}
+      prerelease: ${{ steps.inputs.outputs.prerelease }}
+      latest: ${{ steps.latest.outputs.latest }}
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+      TARGET_SHA: ${{ inputs.target_sha }}
+      DRY_RUN: ${{ inputs.dry_run }}
     steps:
+      - name: Check the inputs
+        id: inputs
+        run: |
+          if [ "$DRY_RUN" != true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Start a release on main; other branches can only do a dry run"
+            exit 1
+          fi
+          if ! [[ $TARGET_SHA =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::target_sha is not a full commit SHA"
+            exit 1
+          fi
+          if [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            prerelease=false
+          elif [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta[0-9]{12}-[0-9a-f]{7,40}$ ]]; then
+            prerelease=true
+          else
+            echo "::error::version is neither X.Y.Z nor X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>"
+            exit 1
+          fi
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+      # The run of the push, so the commit was on main or a release branch.
+      - name: Check that the checks have passed on this commit
+        run: |
+          for workflow in tests validate lint; do
+            conclusion=$(gh api "repos/$GH_REPO/actions/workflows/$workflow.yml/runs?head_sha=$TARGET_SHA&event=push&per_page=100" \
+              --jq '[.workflow_runs[] | select(.head_branch == "main" or (.head_branch | startswith("release/")))]
+                    | max_by(.run_number) | if . then .conclusion // .status else "no run" end')
+            echo "$workflow: $conclusion"
+            if [ "$conclusion" != success ]; then
+              echo "::error::$workflow.yml on $TARGET_SHA: $conclusion. Release only a commit whose checks have passed"
+              exit 1
+            fi
+          done
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.target_sha }}
 
       # HACS shows the manifest version, not the tag.
       - name: Check the manifest version
         run: |
           version=$(jq -r .version custom_components/vicare_extras/manifest.json)
-          if [ "v$version" != "$TAG" ]; then
-            echo "::error::manifest.json has version $version, the release tag is $TAG"
+          if [ "$version" != "$VERSION" ]; then
+            echo "::error::manifest.json has version $version, the release is to be $VERSION"
             exit 1
           fi
+
+      # Either would only fail when the draft is created or published. A dry run can take an old release.
+      - name: Check that the tag can be created
+        env:
+          TAG: ${{ steps.inputs.outputs.tag }}
+        run: |
+          level=error
+          [ "$DRY_RUN" != true ] || level=warning
+          failed=false
+          tag=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" --jq '.[].ref | select(. == "refs/tags/" + env.TAG)')
+          if [ -n "$tag" ]; then
+            echo "::$level::The tag $TAG exists already"
+            failed=true
+          fi
+          # GitHub does not let the token of a workflow tag a commit with other workflow files.
+          git fetch -q --depth=1 origin main
+          changed=$(git diff --name-only --no-renames --diff-filter=AM FETCH_HEAD HEAD -- .github/workflows)
+          if [ -n "$changed" ]; then
+            echo "::$level::Workflow files differ from main, the token of this run cannot release the commit: ${changed//$'\n'/, }"
+            failed=true
+          fi
+          [ "$failed" != true ] || [ "$DRY_RUN" = true ]
+
+      # A fix for an older version must not become "Latest".
+      - name: Compare with the published versions
+        id: latest
+        env:
+          TAG: ${{ steps.inputs.outputs.tag }}
+          PRERELEASE: ${{ steps.inputs.outputs.prerelease }}
+        run: |
+          latest=false
+          if [ "$PRERELEASE" != true ]; then
+            published=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+              --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')
+            highest=$(printf '%s\n' "$published" "$TAG" | sort -V | tail -n 1)
+            [ "$highest" != "$TAG" ] || latest=true
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
 
       # hacs.json sets zip_release: HACS extracts the ZIP into
       # custom_components/vicare_extras, so its files go in the root.
       - name: Build the ZIP
         working-directory: custom_components/vicare_extras
-        run: zip -r -X "$RUNNER_TEMP/vicare_extras.zip" .
-
-      - name: Attach the ZIP to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$TAG" "$RUNNER_TEMP/vicare_extras.zip" --clobber
-
-      # The README's support badges at the end of the notes, however the release was made.
-      - name: Add the support badges to the notes
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          notes=$(gh release view "$TAG" --json body --jq .body)
+          mkdir "$RUNNER_TEMP/release"
+          zip -r -X "$RUNNER_TEMP/release/vicare_extras.zip" .
+
+      - name: Check the ZIP
+        working-directory: custom_components/vicare_extras
+        run: |
+          zip=$RUNNER_TEMP/release/vicare_extras.zip
+          unzip -tq "$zip"
+          diff <(git ls-files | LC_ALL=C sort) <(unzip -Z1 "$zip" | grep -v '/$' | LC_ALL=C sort)
+          unzip -p "$zip" manifest.json | cmp - manifest.json
+
+      # The README's support badges at the end of the notes, unless the notes have them.
+      - name: Write the notes
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          if [[ $NOTES =~ ^[[:space:]]*$ ]]; then
+            echo "::error::The release notes are empty"
+            exit 1
+          fi
+          notes=$(printf '%s' "$NOTES")
           badges=""
           case "$notes" in *buymeacoffee.com*) ;; *) badges=$(grep -m1 '^\[!\[Buy Me a Coffee\]' README.md) ;; esac
           case "$notes" in *paypal.me*) ;; *) badges="${badges:+$badges }$(grep -m1 '^\[!\[PayPal\]' README.md)" ;; esac
-          [ -n "$badges" ] || exit 0
-          printf '%s\n\n%s\n' "$notes" "$badges" | gh release edit "$TAG" --notes-file -
+          printf '%s\n' "$notes${badges:+$'\n\n'$badges}" > "$RUNNER_TEMP/release/notes.md"
+          for badge in '[![Buy Me a Coffee]' '[![PayPal]'; do
+            count=$(grep -oF "$badge" "$RUNNER_TEMP/release/notes.md" | wc -l) || true
+            if [ "$count" != 1 ]; then
+              echo "::error::The notes have the badge $badge $count times. Leave both badges and their links out, they are added here"
+              exit 1
+            fi
+          done
+
+      - name: Show the result
+        env:
+          TAG: ${{ steps.inputs.outputs.tag }}
+          PRERELEASE: ${{ steps.inputs.outputs.prerelease }}
+          LATEST: ${{ steps.latest.outputs.latest }}
+        run: |
+          echo "$TAG on $TARGET_SHA (pre-release: $PRERELEASE, latest: $LATEST, dry run: $DRY_RUN)" | tee -a "$GITHUB_STEP_SUMMARY"
+          { echo; cat "$RUNNER_TEMP/release/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    name: Publish
+    needs: check
+    if: ${{ !inputs.dry_run && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    # Creating a release and its tag needs write access to the repository contents.
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.check.outputs.tag }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+      LATEST: ${{ needs.check.outputs.latest }}
+      TARGET_SHA: ${{ inputs.target_sha }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      # Only a token with write access sees drafts. The cleanup below deletes the drafts of this
+      # tag, so it must not run when there was one before.
+      - name: Check that there is no draft of this version
+        id: free
+        run: |
+          drafts=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.draft and .tag_name == env.TAG) | .html_url')
+          if [ -n "$drafts" ]; then
+            echo "::error::There is a draft of $TAG already, delete it first: ${drafts//$'\n'/, }"
+            exit 1
+          fi
+
+      - name: Create the draft with the ZIP
+        run: |
+          gh release create "$TAG" release/vicare_extras.zip --draft --prerelease="$PRERELEASE" \
+            --target "$TARGET_SHA" --title "$TAG" --notes-file release/notes.md
+
+      - name: Check the draft
+        run: |
+          DIGEST="sha256:$(sha256sum release/vicare_extras.zip | cut -d ' ' -f 1)"
+          export DIGEST
+          gh release view "$TAG" --json assets,isDraft,isPrerelease,targetCommitish > draft.json
+          jq -e '.isDraft and .targetCommitish == env.TARGET_SHA and (.isPrerelease | tostring) == env.PRERELEASE
+            and (.assets | map([.name, .state, .digest])) == [["vicare_extras.zip", "uploaded", env.DIGEST]]' draft.json || {
+            echo "::error::The draft is not as expected"
+            cat draft.json
+            exit 1
+          }
+
+      # The last change: from here on the tag and the ZIP are locked.
+      - name: Publish the release
+        run: |
+          latest=()
+          [ "$PRERELEASE" = true ] || latest=(--latest="$LATEST")
+          gh release edit "$TAG" --draft=false "${latest[@]}"
+
+      - name: Check the tag
+        run: |
+          sha=$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)
+          echo "$TAG is on $sha"
+          [ "$sha" = "$TARGET_SHA" ]
+
+      - name: Delete the draft after a failure
+        if: ${{ (failure() || cancelled()) && steps.free.outcome == 'success' }}
+        run: |
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+          while read -r id draft; do
+            if [ "$draft" = true ]; then
+              gh api -X DELETE "repos/$GH_REPO/releases/$id"
+              echo "::notice::Deleted the draft of $TAG. Nothing was published, the version can be used again"
+            elif [ -n "$id" ]; then
+              echo "::warning::$TAG is published although the run failed. Check the release"
+            fi
+          done <<< "$releases"
