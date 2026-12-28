@@ -42,13 +42,23 @@ The same in all of Sebastian's repositories.
 - **Checks:** `pip install -r requirements_test.txt`, then `pytest` and
   `mypy`. CI also runs pytest against the oldest supported Home Assistant
   (`.github/workflows/tests.yml`) and hassfest.
-- **Release:** a pull request that only changes `version` in `manifest.json`,
-  squash-merged, then `gh release create vX.Y.Z --target <sha>`.
-  `release.yml` attaches `vicare_extras.zip` and does **not** wait for the
-  checks, so only release a commit whose checks are green.
-- **Beta:** the same way, as a pre-release (`--prerelease`, `--target` with the
-  full SHA). Its version is `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for
-  example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the
+- **Docs:** `README.md` describes how ViCare Extras is now: no "since v1.x", no
+  former behaviour, no migration notes. The only place for versions is the table
+  under "Versions"; a new feature gets its row there. History belongs in
+  `CHANGELOG.md` (Keep a Changelog): a change users notice adds its line under
+  `[Unreleased]` in the same pull request. The release notes stay on GitHub.
+  Code and release notes point to README headings, so search for the old name
+  before renaming one, and `release.yml` copies the two support badges from the
+  README.
+- **Release:** a pull request that only changes `version` in `manifest.json` and
+  turns `[Unreleased]` in `CHANGELOG.md` into the version with its date (and
+  adapts the compare links at the end of that file), squash-merged, then
+  `gh release create vX.Y.Z --target <sha>`. `release.yml` attaches
+  `vicare_extras.zip` and does **not** wait for the checks, so only release a
+  commit whose checks are green.
+- **Beta:** the same way, but `[Unreleased]` stays, as a pre-release
+  (`--prerelease`, `--target` with the full SHA). Its version is
+  `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the
   last change before the version. Home Assistant orders such versions by the
   time and below `X.Y.Z`; without `beta` before the time, or with the date
   alone, it cannot tell two betas apart.

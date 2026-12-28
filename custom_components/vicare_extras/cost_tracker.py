@@ -983,7 +983,7 @@ class CostTracker:
             before = 0.0
             for start, (state, total) in sorted(rows.items()):
                 if self.kind.careful:
-                    # 1.4.0 could store wrong days, and the README says to repair them with
+                    # 1.4.0 could store wrong days, and the changelog says to repair them with
                     # "Adjust sum". That changes the sum only, not the value of the day.
                     state = max(total - before, 0.0)
                 before = total

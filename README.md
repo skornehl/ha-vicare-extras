@@ -21,9 +21,44 @@ It is an **add-on to the core integration, not a replacement**:
 - **no API calls of its own** - it reads the feature payload the core
   integration already fetched into PyViCare's cache. The free Viessmann API
   tier allows roughly 1450 calls per day, which the core integration
-  already uses up almost completely with three devices, so any extra
-  polling would hit the rate limit
+  can use up almost completely with several devices, so any extra polling
+  would hit the rate limit
 - entities are attached to the existing ViCare devices
+
+What changed in which version is in the [changelog](CHANGELOG.md).
+
+## Contents
+
+- [Use cases](#use-cases)
+- [Requirements](#requirements)
+- [Installation](#installation): [options](#options), [removal](#removal)
+- [Supported devices](#supported-devices)
+- [Entities](#entities): [sensors](#sensors),
+  [more data points](#more-data-points), [other data points](#other-data-points),
+  [controls](#controls)
+- [Gas and electricity use](#gas-and-electricity-use):
+  [gas energy](#gas-energy), [gas history](#gas-history),
+  [electricity history and COP](#electricity-history-and-heat-pump-cop),
+  [lists that stand still](#lists-that-stand-still),
+  [long-term statistics](#daily-values-in-the-long-term-statistics-opt-in)
+- [Gas tariffs and costs](#gas-tariffs-and-costs):
+  [factor from the gas bill](#factor-from-the-gas-bill),
+  [entering old months](#entering-old-months)
+- [Electricity tariffs and costs](#electricity-tariffs-and-costs):
+  [price from a sensor](#price-from-a-sensor),
+  [meter of the heat pump](#meter-of-the-heat-pump)
+- [Settings page](#settings-page)
+- [Actions](#actions)
+- [Examples](#examples)
+- [Values that moved into the core integration](#values-that-moved-into-the-core-integration)
+- [Reporting new data points](#reporting-new-data-points)
+- [Devices, data and availability](#devices-data-and-availability)
+- [Languages](#languages)
+- [Troubleshooting](#troubleshooting)
+- [Caveat](#caveat)
+- [Versions](#versions)
+- [Contributing](#contributing)
+- [Support](#support)
 
 ## Use cases
 
@@ -57,6 +92,58 @@ It is an **add-on to the core integration, not a replacement**:
   water and circulation schedules from scripts, for example a different hot
   water plan for the weekend.
 
+## Requirements
+
+- Home Assistant 2026.1 or newer
+- the core [ViCare integration](https://www.home-assistant.io/integrations/vicare/),
+  set up and working
+
+## Installation
+
+ViCare Extras is not in the catalog of the Marketplace and will not get there
+while it reads the core integration's internals
+([hacs/default#14913](https://github.com/hacs/default/pull/14913)). Add it as a
+custom repository instead:
+
+[![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=skornehl&repository=ha-vicare-extras&category=integration)
+
+1. Add the repository and install **ViCare Extras**:
+   - **Home Assistant 2026.11 and later (Marketplace):** Settings →
+     Marketplace → Add from link, enter `skornehl/ha-vicare-extras`, select
+     Add, then open the repository and select Install. Repositories added from
+     a link need a GitHub connection, also for finding updates.
+   - **Before 2026.11 (HACS):** HACS → three dots → Custom repositories →
+     `https://github.com/skornehl/ha-vicare-extras`, type Integration, install
+2. Restart Home Assistant if it asks for it (always with HACS)
+3. Settings → Devices & services → Add integration → **ViCare Extras**
+4. Optionally enter the calorific value of your gas (*Brennwert*, kWh/m³,
+   from your gas bill) to get gas energy in kWh. You can add it later in the
+   options; read [Gas energy](#gas-energy) before changing it.
+
+### Options
+
+Settings → Devices & services → ViCare Extras → the gear. It opens the
+[settings page](#settings-page) with these options under *More*; *⋮ →
+Reconfigure* gives the gear back to the options dialog.
+
+| Option | Default | What it does |
+|---|---|---|
+| Calorific value | empty | gas energy sensors in kWh, see [Gas energy](#gas-energy) |
+| Allow raw API commands | off | allows [`execute_command`](#vicare_extrasexecute_command) |
+| Import daily electricity into long-term statistics | off | see [Daily electricity in the long-term statistics](#daily-electricity-in-the-long-term-statistics-opt-in) |
+| Import daily gas consumption into long-term statistics | off | see [Daily gas in the long-term statistics](#daily-gas-in-the-long-term-statistics-opt-in) |
+
+Prices are not an option but entries of their own, see
+[Gas tariffs and costs](#gas-tariffs-and-costs) and
+[Electricity tariffs and costs](#electricity-tariffs-and-costs).
+
+### Removal
+
+1. Settings → Devices & services → ViCare Extras → three dots → Delete.
+   This removes its entities from the ViCare devices; the core integration
+   and its devices stay.
+2. Uninstall it in the Marketplace (or in HACS) and restart Home Assistant.
+
 ## Supported devices
 
 ViCare Extras works with the devices the core
@@ -89,11 +176,11 @@ Not supported:
   (a Vitodens 050-W reports no past days, weeks, months or years as lists),
   and COP only for devices without gas consumption (heat pumps)
 
-## What you get
+## Entities
 
-### Read (since v0.1)
+### Sensors
 
-Enabled by default (tested on a Vitodens 200 / E3):
+Enabled by default:
 
 | Entity | Feature |
 |---|---|
@@ -111,16 +198,13 @@ Enabled by default (tested on a Vitodens 200 / E3):
 | Boiler target temperature | `heating.boiler.temperature` |
 | API data from (diagnostic timestamp, one per device) | time of the core integration's last API fetch |
 
-Since v0.7 the fetch time is this one sensor instead of an `api_data_from`
-attribute on every entity: an attribute that changes on every poll makes the
-recorder write a new row for every entity each time.
-
 Burner stops come in two windows: "total" counts since the counter reset,
-"last stops" covers the most recent stops (46 on a Vitodens 200), not a time
-span, so it can go down. The same features also report the burner runtime in
-seconds over both windows (`timeAllStops`, `timeLastStops`). These are
-duration sensors ("Burner runtime"), disabled by default; earlier versions
-mislabeled them as a stop reason "time limit".
+"last stops" covers the most recent stops, not a time span, so it can go
+down. The same features also report the burner runtime in seconds over both
+windows (`timeAllStops`, `timeLastStops`). These are duration sensors ("Burner
+runtime"), disabled by default.
+
+Each schedule also has a sensor *Schedule … today* with today's slots.
 
 **Deprecated by Viessmann:** two of these values come from features the API
 marks as deprecated (removal announced for 2024-09-15), though some devices
@@ -137,11 +221,10 @@ disabled; entities that already exist keep their state.
   (`heating.circuits.N.operating.programs.eco`, the *Eco* preset of the core
   climate entity).
 
-### More data points (since v1.3)
+### More data points
 
-From the Viessmann data point list. Each entity is created only when the
-device reports the feature; the right column says what it means according to
-Viessmann.
+From the Viessmann data point list. The right column says what the entity
+means according to Viessmann.
 
 | Entity | Feature | Meaning |
 |---|---|---|
@@ -178,91 +261,59 @@ Viessmann.
 | Anode current (diagnostic), hot water cylinder frost protection | `heating.dhw.sensors.dhwCylinder.rustSurveillance.anode`, `heating.dhw.dhwCylinder.frostprotection` | current of the anode control sensor in mA |
 | Zone connected / zone heat demand circuit N | `heating.circuits.N.zone.mode`, `.zone.demand` | whether a zone is connected to the circuit, whether one of its zones needs heat |
 | Heating hysteresis switch-on / switch-off circuit N (diagnostic) | `heating.circuits.N.heating.hysteresis.switch` | relative to the circuit's target temperature |
-| Cooling hysteresis activation / deactivation threshold circuit N (diagnostic, since v1.11) | `heating.circuits.N.cooling.hysteresis` | with the unit the device reports |
-| COP photovoltaic (since v1.11) | `heating.cop.photovoltaic` | the heat pump's own figure, by its name for operation with photovoltaic power. It replaces `heating.cop.green`; how it is calculated is not known. It was 0 in all public data seen so far |
-| SEER cooling (since v1.11) | `heating.seer.cooling` | seasonal energy efficiency ratio of cooling, reported by the heat pump |
+| Cooling hysteresis activation / deactivation threshold circuit N (diagnostic) | `heating.circuits.N.cooling.hysteresis` | with the unit the device reports |
+| COP photovoltaic | `heating.cop.photovoltaic` | the heat pump's own figure, by its name for operation with photovoltaic power. It replaces `heating.cop.green`; how it is calculated is not known. It was 0 in all public data seen so far |
+| SEER cooling | `heating.seer.cooling` | seasonal energy efficiency ratio of cooling, reported by the heat pump |
 | Secondary circulation pump circuit N, dew point detector circuit N (diagnostic) | `heating.circuits.N.circulation.secondaryPump`, `.sensors.humidity.dewpoint` | |
-| Room temperature sensor status circuit N (diagnostic, since v1.9.1) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
+| Room temperature sensor status circuit N (diagnostic) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
 | Schedule hot water circuit N (+ today) | `heating.circuits.N.dhw.schedule` | hot water schedule of one circuit |
 
-Several features of the second block are in no PyViCare test fixture, so
-their property names come from the description. Such an entity is only
-created when the property it reads is there; otherwise the feature stays a
-generic diagnostic.
+Some property names are only known from Viessmann's description. Such an entity
+is created only when the property it reads is there; otherwise the feature
+stays a generic diagnostic.
 
-These features had disabled generic entities before (see below); those are
-removed now that the curated entities exist. The room temperature sensor
-status never had one: without the property `status` there is no entity. In
-automations check whether it is `connected`; it is not known which other
-values a room sensor reports.
+A circuit that does not report `status` gets no *Room temperature sensor
+status*. In automations check whether it is `connected`; it is not known which
+other values a room sensor reports.
 
-What the core integration covers is derived from the PyViCare getters it
-calls, last updated for Home Assistant 2026.12.2 (heat pumps, buffers,
-ventilation, solar, ESS, TRVs, rooms, water softeners).
+### Other data points
 
 Every other enabled feature property that the core integration does not
 cover is created as a **disabled diagnostic entity**, so everything the API
 reports is reachable. Excluded on purpose: `device.setDefaultValues`
 (factory reset), house location, daylight saving, serial numbers.
 
-### Write (since v0.2)
+What the core integration covers is derived from the PyViCare getters it
+calls, last updated for Home Assistant 2026.12.2 (heat pumps, buffers,
+ventilation, solar, ESS, TRVs, rooms, water softeners).
+
+### Controls
 
 Every command is validated against the definition the API ships with the
 feature (`isExecutable`, min/max/stepping/enum/regEx, schedule rules) before
 it is sent. One command costs one API call plus one refresh.
 
-| Entity / service | Command |
+| Entity | Command |
 |---|---|
 | Switch *Legionella protection* | `heating.dhw.hygiene` `setEnabled` |
 | Button *Start legionella protection now* | `heating.dhw.hygiene` `activate` |
 | Number *Legionella protection temperature* | `heating.dhw.temperature.hygiene` `setTemperature` |
 | Select *Legionella protection day* (daily or a weekday) + Time *Legionella protection start time* (10-minute steps) | `heating.dhw.hygiene.trigger` `triggerDaily` / `triggerOncePerWeek` |
-| Switch *Hold schedule program circuit N* (since v1.3): keeps the program the schedule started running until switched off | `heating.circuits.N.operating.programs.forcedLastFromSchedule` `activate` / `deactivate` |
-| `vicare_extras.set_holiday` / `change_holiday_end` / `cancel_holiday` | `heating.operating.programs.holiday` / `holidayAtHome` |
-| `vicare_extras.execute_command` (opt-in, see below) | any other command of any feature, same validation (blocked: factory reset) |
+| Switch *Hold schedule program circuit N*: keeps the program the schedule started running until switched off | `heating.circuits.N.operating.programs.forcedLastFromSchedule` `activate` / `deactivate` |
 
 A legionella trigger that runs on several (but not all) weekdays, set in the
 ViCare app, shows no day option; changing only its time is refused instead of
 silently turning it into a daily trigger.
 
-**`execute_command` is admin-only.** A non-admin user who runs a script that
-calls it gets "Unauthorized"; automations are not affected. The holiday and
-schedule actions are normal user actions, like the entities of this
-integration.
+Holidays, schedules and every other command are [actions](#actions).
 
-**`execute_command` is opt-in.** It can send any command of any feature, so
-it is off for new installations. Turn it on in the integration options
-("Allow raw API commands"). Installations that existed before 1.0.0 are
-migrated with it switched on, so their automations keep working. Parameters
-are always validated against the API's own constraints; a parameter type the
-integration cannot validate, or a format rule (regEx) it cannot evaluate, is
-refused instead of sent.
+## Gas and electricity use
 
-When several devices support an action, `device_id` is required (before 1.0.0
-the first device was used silently). The fields of every action are listed
-under [Actions](#actions).
+Viessmann keeps gas and electricity use in lists per day, week, month and
+year. The core integration shows the running periods; ViCare Extras adds the
+**closed** ones, read from the same cached data (no extra API calls).
 
-### Schedules (since v0.3)
-
-`schedule` is `heating` (the lowest heating circuit with an enabled
-schedule, or the circuit whose device you choose; before 1.0.0 always circuit
-1), `heating_circuit_N`, `dhw` or `circulation`. The API only accepts a whole
-week, so day-level services read the current week, change the requested days
-and send it back.
-
-| Service | What it does |
-|---|---|
-| `vicare_extras.set_schedule_day` | replace the slots of one or more days, e.g. `entries: [{start: "05:30", end: "06:30"}]` (mode defaults to `on` / `normal`) |
-| `vicare_extras.copy_schedule_day` | copy one day to other days |
-| `vicare_extras.reset_schedule_day` | reset one day to the boiler default |
-| `vicare_extras.reset_schedule` | reset the whole week (save it with `get_schedule` first) |
-| `vicare_extras.get_schedule` | return the week, allowed modes and limits as service response |
-
-Plus a sensor *Schedule … today* per schedule showing today's slots. A slot
-may end at `24:00` but not start there. The fields are listed under
-[Schedule actions](#schedule-actions).
-
-### Gas energy (since v0.4)
+### Gas energy
 
 Set the calorific value (*Brennwert*, kWh/m³, from your gas bill) in the
 integration options to get **gas energy in kWh** (today / month / year,
@@ -278,25 +329,40 @@ heating and DHW) = gas m³ × calorific value - the real energy input.
   Energy dashboard prefer the core integration's gas sensor in **m³** with a
   price per m³ - it does not depend on this value.
 
-For closed periods see [Gas history](#gas-history-since-v15).
-
 Why not an efficiency sensor: Viessmann's "heat production" is exactly
-gas m³ × 10 kWh/m³ (checked against two years of data), so heat/gas would
-always be the same constant.
+gas m³ × 10 kWh/m³, so heat/gas would always be the same constant.
 
-### Electricity history and heat pump COP (since v1.4)
+For closed periods see [Gas history](#gas-history).
 
-Heat pumps (and gas boilers, for their auxiliary power) report electricity
-use per day, week, month and year
-(`heating.power.consumption.heating/.dhw/.total`). The core integration shows
-the running periods; ViCare Extras adds the **closed** ones, read from the
-same cached data (no extra API calls):
+### Gas history
+
+Most gas boilers report `heating.gas.consumption.heating/.dhw/.total`; each
+period they report gets its own sensor:
+
+- **Gas heating / hot water / total, previous day / week / month / year**
+  (day and month enabled by default). Attributes: `period` (e.g.
+  `2026-12-03`, `2026-W48`, `2026-11`, `2025`) and `history` with every closed
+  period the device keeps, each with its date - also after Home Assistant was
+  offline: 7 days, 12 months, and depending on the boiler 4 to 52 weeks and 1
+  or 2 years.
+- The unit is the one the API reports: newer boilers **m³**, older ones
+  **kWh**. Nothing is converted. Without a known unit no sensor is created,
+  and if the unit changes later the sensor is unknown until a restart.
+- The calorific value does not apply here. Closed months and years in kWh
+  are already there as *Gas energy … last month* and *last year* (disabled by
+  default, see [Gas energy](#gas-energy)).
+
+In summer Viessmann may not update the heating values for a day or more. *Gas
+heating previous day* is then unknown until the next update.
+
+### Electricity history and heat pump COP
+
+Heat pumps, and gas boilers for their auxiliary power, report
+`heating.power.consumption.heating/.dhw/.total`:
 
 - **Electricity heating / hot water / total, previous day / week / month /
-  year** (kWh; day and month enabled by default). Attributes: `period`
-  (e.g. `2026-12-03`, `2026-W48`, `2026-11`, `2025`) and `history` with
-  all closed periods Viessmann still keeps (7 days, 4 weeks, 12 months,
-  1 year), each with its date - also after Home Assistant was offline.
+  year** (kWh; day and month enabled by default), with `period` and `history`
+  as for gas: 7 days, 4 weeks, 12 months, 1 year.
 - **COP heating / hot water, last month / last year** = heat produced ÷
   electricity used from Viessmann's summaries, with both values as
   attributes. Heat pumps only: on gas boilers the electricity is just the
@@ -307,66 +373,73 @@ same cached data (no extra API calls):
   unknown; as long as both still report the period before, it shows that
   period's COP.
 
-Index 0 of the arrays is the period of the feature's own timestamp (checked
-against a Vitocal 250-A: the arrays move on at local midnight, weeks start on
-Monday). `...ValueReadAt` lags behind and is only passed through as
-`value_read_at`. The dates use Home Assistant's time zone, so it has to be
-the one of the installation. While the feature's timestamp is not in the
-running period (for the previous day: not from today), the array may already
-have moved on, or not yet; the sensor is then unknown and leaves out `period`
-and `history`. With a regular poll this only lasts until the next update.
-The state is not reset at midnight itself, so an automation running right at
-a period change should check `period` before using the value.
+### Lists that stand still
 
-Viessmann sometimes stops moving an array while its timestamp stays current
-(a Vitocal 250-A in December 2026: on 8 Dec the previous day still showed
-3 Dec). ViCare Extras checks every array and makes the sensor unknown, without
-`period` and `history`; the attribute `array_check` says why:
+The dates of the lists use Home Assistant's time zone, so it has to be the one
+of the installation. While Viessmann's timestamp of a list is not in the running
+period (for the previous day: not from today), it is not clear whether the list
+has already moved on. The sensor is then unknown and leaves out `period` and
+`history`; with a regular poll this only lasts until the next update. The state
+is not reset at midnight itself, so an automation running right at a period
+change should check `period` before using the value. Viessmann's
+`...ValueReadAt` lags behind and is only passed through as `value_read_at`.
+
+Viessmann sometimes stops moving a list while its timestamp stays current.
+ViCare Extras checks every list and makes the sensor unknown, without `period`
+and `history`; the attribute `array_check` says why:
 
 - `frozen`: the period changed (midnight, Monday, the 1st, New Year) but the
-  array stayed exactly the same, which a shift would not have done. It
-  counts again as soon as it changes. Kept across restarts. Arrays with the
+  list stayed exactly the same, which a shift would not have done. It
+  counts again as soon as it changes. Kept across restarts. Lists with the
   same value every day (all zeros in summer) can stay the same when they
   shift and are never called frozen.
 - `inconsistent`: for a closed period, total is not heating + hot water
   (+ cooling), although it added up on this device before (remembered; some
-  devices never add up, they are not affected). It cannot tell which array
+  devices never add up, they are not affected). It cannot tell which list
   is wrong, so all three are unknown, unless one of them is already known
   to be frozen.
 - `inconsistent` also: the days of the running week do not add up to the
   week, or the months of the running year to the year, although they did
   on this device before (remembered per circuit). This catches a stuck week
-  or month array long before its period changes. A day array seen moving on
+  or month list long before its period changes. A day list seen moving on
   into today is trusted over the week; otherwise, if only one of the two
   changed in the last 24 hours, that one is trusted.
 
-The diagnostics list the status of every array under `electricity_arrays`.
-They also list the running period (index 0) on its own, as `day[0]`,
-`week[0]`, `month[0]` and `year[0]`: `implausible` when total is below
-heating + hot water (only on devices where the closed periods add up), or
-when today's heat produced ÷ electricity of heating or hot water is above 10
-once at least 5 kWh of heat were made (not on gas boilers). It is `ok` again
-as soon as both fit. ViCare Extras has no sensor for the running period (the
-core integration shows it), and the closed periods and their import are not
-affected.
+For gas there are two differences:
+
+- Older boilers read the week, month and year less often than the days. Days
+  and week, or months and year, therefore only count as `inconsistent` when
+  the week or year is ahead by more than two days' gas.
+- On a device with a fuel cell the total includes its gas, so there only a
+  total below heating + hot water is `inconsistent`.
+
+The diagnostics list the status of every list under `gas_arrays` and
+`electricity_arrays`. For electricity they also list the running period on its
+own, as `day[0]`, `week[0]`, `month[0]` and `year[0]`: `implausible` when total
+is below heating + hot water (only on devices where the closed periods add up),
+or when today's heat produced ÷ electricity of heating or hot water is above 10
+once at least 5 kWh of heat were made (not on gas boilers). It is `ok` again as
+soon as both fit. The closed periods and their import are not affected. The
+running period of gas is not judged.
+
+### Daily values in the long-term statistics (opt-in)
+
+Two options write every closed day of these lists as an external statistic, for
+the Energy dashboard and the statistics cards. Importing one does not import the
+other.
 
 #### Daily electricity in the long-term statistics (opt-in)
 
-Enable **Import daily electricity into long-term statistics** in the
-integration options to write every closed day of these arrays as an external
-statistic (`vicare_extras:<device>_electricity_heating`, `_dhw`, `_total`,
-kWh). Add it under *Energy → Individual devices* (or as grid consumption).
+Enable **Import daily electricity into long-term statistics** to write
+`vicare_extras:<device>_electricity_heating`, `_dhw` and `_total` in kWh. Add
+them under *Energy → Individual devices* (or as grid consumption).
 
 - Days missed while Home Assistant was offline are filled in after the
   restart, as long as Viessmann still has them (7 closed days).
-- Only arrays seen moving on into the running day are written, never a
-  frozen or inconsistent one (see above). Right after installing or
-  updating, the first import can therefore take until the next midnight.
-- **1.4.0 could import wrong days:** from a frozen array it wrote the old
-  values under new dates. If you enabled the import in 1.4.0, check the
-  days since then under *Developer tools → Statistics*. Days still in
-  Viessmann's 7-day window are rewritten correctly once the array moves
-  again; fix older ones there with *Adjust sum*.
+- Only lists seen moving on into the running day are written, never a
+  frozen or inconsistent one (see [above](#lists-that-stand-still)). Right after
+  installing or updating, the first import can therefore take until the next
+  midnight.
 - The whole window is written again when it changes, so a day Viessmann
   corrects afterwards is updated; a day is never counted twice.
 - Add either `_total` **or** `_heating` and `_dhw` to the Energy dashboard,
@@ -387,50 +460,13 @@ kWh). Add it under *Energy → Individual devices* (or as grid consumption).
 - Switching the option off stops the import; the statistics stay (delete
   them under *Developer tools → Statistics*).
 
-### Gas history (since v1.5)
-
-Most gas boilers report gas use per day, week, month and year
-(`heating.gas.consumption.heating/.dhw/.total`); each period they report gets
-its own sensor. The core integration shows
-the running periods; ViCare Extras adds the **closed** ones, read from the
-same cached data (no extra API calls):
-
-- **Gas heating / hot water / total, previous day / week / month / year**
-  (day and month enabled by default), with the attributes `period` and
-  `history` as for [electricity](#electricity-history-and-heat-pump-cop-since-v14).
-  `history` has every closed period the device keeps: 7 days, 12 months, and
-  depending on the boiler 4 to 52 weeks and 1 or 2 years.
-- The unit is the one the API reports: newer boilers **m³**, older ones
-  **kWh**. Nothing is converted. Without a known unit no sensor is created,
-  and if the unit changes later the sensor is unknown until a restart.
-- The calorific value does not apply here. Closed months and years in kWh
-  are already there as *Gas energy … last month* and *last year* (disabled by
-  default, see [Gas energy](#gas-energy-since-v04)).
-
-The arrays are checked like the electricity ones (`array_check` is `frozen`
-or `inconsistent`, the diagnostics list them under `gas_arrays`), with these
-differences:
-
-- Older boilers read the week, month and year less often than the days. Days
-  and week, or months and year, therefore only count as `inconsistent` when
-  the week or year is ahead by more than two days' gas.
-- On a device with a fuel cell the total includes its gas, so there only a
-  total below heating + hot water is `inconsistent`.
-- The running period is not judged: on a Vitodens 200-W today's total stayed
-  behind heating + hot water for hours.
-
-In summer Viessmann may not update the heating values for a day or more. *Gas
-heating previous day* is then unknown until the next update.
-
 #### Daily gas in the long-term statistics (opt-in)
 
 Enable **Import daily gas consumption into long-term statistics** to write
-every closed day as an external statistic (`vicare_extras:<device>_gas_heating`,
-`_dhw`, `_total`) in m³ or kWh, as the API reports it. Add it under *Energy →
-Gas consumption*.
+`vicare_extras:<device>_gas_heating`, `_dhw` and `_total` in m³ or kWh, as the
+API reports it. Add them under *Energy → Gas consumption*.
 
-- It is an option of its own: importing electricity does not import gas.
-- Everything else is as for
+- Everything not said here is as for
   [electricity](#daily-electricity-in-the-long-term-statistics-opt-in): one
   day late, 7 days are filled in, the first import can take until the next
   midnight. Add `_total` **or** `_heating` and `_dhw`, not all three, and not
@@ -444,11 +480,12 @@ Gas consumption*.
   history**). Once there is a gas diary, also remove ViCare Extras and set it
   up again: the diary keeps the old unit.
 
-### Gas tariffs and costs (since v1.6)
+## Gas tariffs and costs
 
 Under *Settings → Devices & services → ViCare Extras* choose **Add gas
-tariff**. A tariff applies from its date until the next one starts. Enter
-older ones too, then the costs go back as far as there are quantities.
+tariff**, or use the [settings page](#settings-page). A tariff applies from its
+date until the next one starts. Enter older ones too, then the costs go back as
+far as there are quantities.
 
 | Field | Meaning |
 |---|---|
@@ -503,19 +540,18 @@ counts, the first one that has it:
    sensors, found even if they were renamed
 
 The statistics of other integrations are only read, never changed. A day on
-which such a sensor jumped or stood still is ignored. A day without data around
+which such a sensor jumped or stood still is ignored; a day without data around
 midnight is incomplete. What is missing comes from Viessmann's month value: the
-gas of the month that no day accounts for is spread evenly over the missing and
-incomplete days. These days are `estimated`. Without a month value incomplete
-days count with what was measured, also as `estimated`, and missing days stay
-empty.
+gas no day accounts for is spread evenly over the missing and incomplete days,
+which are then `estimated`. Without a month value incomplete days count with
+what was measured, also as `estimated`, and missing days stay empty.
 
 Days of the core sensors are often a little low, because the last reading
 before midnight is missing; they are scaled to the month value. They only count
 as estimated when they are off by more than 5 % and more than 0.1 m³ (1 kWh)
 per day.
 
-#### Factor from the gas bill
+### Factor from the gas bill
 
 Viessmann only estimates the m³, so calorific value × m³ rarely gives the kWh
 of the bill. With the kWh and the period of a bill the factor is worked out
@@ -547,12 +583,12 @@ hot water together. The form shows the factor before it is saved.
   It does not work if one of them reports kWh, nor for a fuel cell in entered
   months, because its own gas is missing there.
 
-#### Entering old months
+### Entering old months
 
 The lists reach back a year at most. Older months, for example from a table of
-your own, can be entered with the action
-[`vicare_extras.import_gas_months`](#vicare_extrasimport_gas_months): one
-number per month for heating and hot water.
+your own, can be entered as one number per month for heating and hot water:
+paste them on the [settings page](#settings-page), or use the action
+[`vicare_extras.import_gas_months`](#vicare_extrasimport_gas_months):
 
 1. Run it as it is. It only checks, and answers how each month would be used
    and which ones do not fit what is known (`differences`). Closed years are
@@ -575,7 +611,7 @@ the rest of that month.
 [`vicare_extras.remove_imported_gas_months`](#vicare_extrasremove_imported_gas_months)
 takes them out again and leaves measured values alone.
 
-#### Gas statistic from the diary
+### Gas statistic from the diary
 
 With **Import daily gas consumption into long-term statistics** switched on,
 [our gas statistic](#daily-gas-in-the-long-term-statistics-opt-in) comes from
@@ -587,7 +623,7 @@ integration's gas sensor with it, do not add it. It has one bar per day, the
 core's sensor one per hour. `…_gas_total` is heating + hot water; where one of
 them is only estimated, the total the device measured counts instead.
 
-Good to know:
+### Good to know about gas costs
 
 - With the calorific value the costs depend on Viessmann's gas quantities,
   which are estimated by the boiler and not read from the meter. With the
@@ -607,68 +643,29 @@ Good to know:
   from the statistics. They stay as they are and do not follow later tariff
   changes; `kept_cost_days` in the diagnostics says how many there are.
 
-### Settings page (since v1.7)
-
-The gear of ViCare Extras (*Settings → Devices & services → ViCare Extras*)
-opens a page for administrators with everything about the gas and electricity
-costs in one place. It stores exactly what the dialogs and actions store, with the same
-checks, and only what you changed.
-
-![The tariffs and bills on the settings page](docs/settings-gas.png)
-
-- **Overview:** the costs of yesterday, last month, this year and last year,
-  and what is missing: days inside a tariff without a gas value, a bill that no
-  longer gives a factor, no tariff at all. Electricity costs are shown once
-  there is an electricity tariff. Only a device without gas is asked for one:
-  the auxiliary power of a gas boiler needs none.
-- **Gas:** the tariffs with their prices (in cents where the currency has them)
-  and their costs so far. A **bill** is entered once and goes into every tariff
-  of its time; the page shows the factor while you type, and before saving which
-  tariffs get it. If a tariff that runs on already has an older bill of its own,
-  it keeps it: a new tariff with the same prices begins on the first day of the
-  new bill instead, so the years before do not change. The page says so before
-  saving; delete that new tariff to undo it.
-- **Electricity** (since v1.9, for devices that report their electricity): the
-  [electricity tariffs](#electricity-tariffs-and-costs-since-v19), a date and a
-  price each, as in their dialog.
-- **Old months:** paste month, heating and hot water from a spreadsheet (tab,
-  semicolon or spaces; decimal comma or point; 2021-08, 08/2021 or 08.2021; a
-  first line with headers is understood). It is checked like
-  [`import_gas_months`](#vicare_extrasimport_gas_months) before anything is
-  saved. Below are all known months by year with where they come from; entered
-  ones can be changed and taken out.
-- **More:** the options of the integration.
-
-![Old months on the settings page](docs/settings-months.png)
-
-If somebody else changed something in the meantime, nothing is saved and the
-page says so; your changes stay. Changes you did not save are kept when you
-leave the page. After an update the page says when it is not the same version as
-ViCare Extras: reload it then.
-
-To have the gear open the options dialog again, choose *⋮ → Reconfigure* and
-switch off *Settings page*. The page stays at `/vicare-extras-settings`.
-
-### Electricity tariffs and costs (since v1.9)
+## Electricity tariffs and costs
 
 What the electricity cost that the device itself used. Under *Settings →
 Devices & services → ViCare Extras* choose **Add electricity tariff**: the
 first day and the price per kWh including tax. As with the
-[gas tariffs](#gas-tariffs-and-costs-since-v16), a tariff applies from its first
+[gas tariffs](#gas-tariffs-and-costs), a tariff applies from its first
 day until the next one begins, and changing one works the costs since its day
 out again. There is no standing charge, no bill and no entering of old months.
-The price can also come [from a sensor](#price-from-a-sensor-since-v110), and
-the quantities from a [meter of the heat pump](#meter-of-the-heat-pump-since-v110).
+The price can also come [from a sensor](#price-from-a-sensor), and
+the quantities from a [meter of the heat pump](#meter-of-the-heat-pump).
 
-It is made for heat pumps. Newer ones report their electricity (for example
-Vitocal 151-A, 250-A, 252-A, 262-A), older ones do not: they need a
-[meter of the heat pump](#meter-of-the-heat-pump-since-v110) first, and
-without one there is nothing to work out. Some report heating, hot water and a total that never add
-up, like the Vitocal 222-S in PyViCare's test data: all their days stay
-estimated. A gas boiler reports the electricity of its pump and fan as a
-total only. With a tariff it gets electricity costs of its own, apart from the
-gas costs; `heating_cost` and `hot_water_cost` are empty there, as the boiler
-does not split it.
+It is made for heat pumps:
+
+- Newer ones report their electricity, for example Vitocal 151-A, 250-A, 252-A
+  and 262-A.
+- Older ones do not. They need a [meter of the heat
+  pump](#meter-of-the-heat-pump) first; without one there is nothing to work out.
+- Some report heating, hot water and a total that never add up, like the
+  Vitocal 222-S in PyViCare's test data: all their days stay estimated.
+- A gas boiler reports the electricity of its pump and fan as a total only. With
+  a tariff it gets electricity costs of its own, apart from the gas costs;
+  `heating_cost` and `hot_water_cost` are empty there, as the boiler does not
+  split it.
 
 **Sensors:** *Electricity cost previous day / previous month / previous year /
 this month / this year*, with `energy_kwh`, `heating_cost`, `hot_water_cost`,
@@ -699,10 +696,27 @@ last electricity tariff deletes them, with their whole history.
 counts if the device cools (cooling is only in there) or does not tell heating
 and hot water apart.
 
-**What is only estimated.** Viessmann's electricity lists stop for days now and
-then, see [above](#electricity-history-and-heat-pump-cop-since-v14), and some
-heat pumps report values that contradict each other. `estimated_days` counts
-every day that Viessmann's own list does not confirm:
+Good to know:
+
+- **One price per day.** With day and night rates enter an average; the cost is
+  then a good guess. For a dynamic tariff see
+  [Price from a sensor](#price-from-a-sensor).
+- **Solar power and batteries:** the device does not know where its electricity
+  comes from. The cost is what it would have been from the grid.
+- **No standing charge:** it belongs to the meter, not to the device.
+- **Devices with gas and electricity** get both costs next to each other, no
+  common sum.
+- Viessmann's values are not a meter. Whether the heating rod of a heat pump is
+  in them is not documented.
+- The [daily electricity statistic](#daily-electricity-in-the-long-term-statistics-opt-in)
+  stays as it is, with or without a tariff.
+
+### Which days are estimated
+
+Viessmann's electricity lists stop for days now and then, see
+[Lists that stand still](#lists-that-stand-still), and some heat pumps report
+values that contradict each other. `estimated_days` counts every day that
+Viessmann's own list does not confirm:
 
 - days filled from the month value, and days while a list stands still
 - days that only the recorder knows, until the closed month agrees with them:
@@ -737,30 +751,12 @@ value is known, it fills such days, and then they count as estimated, not as
 missing. When a list moves on within a week, the days come back by
 themselves. The statistics cannot mark a day.
 
-Good to know:
-
-- **One price per day.** With day and night rates enter an average; the cost is
-  then a good guess. For a dynamic tariff see
-  [Price from a sensor](#price-from-a-sensor-since-v110).
-- **Solar power and batteries:** the device does not know where its electricity
-  comes from. The cost is what it would have been from the grid.
-- **No standing charge:** it belongs to the meter, not to the device.
-- **Devices with gas and electricity** get both costs next to each other, no
-  common sum.
-- Viessmann's values are not a meter. Whether the heating rod of a heat pump is
-  in them is not documented.
-- The [daily electricity statistic](#daily-electricity-in-the-long-term-statistics-opt-in)
-  stays as it is, with or without a tariff.
-- **Going back** to a version before 1.9 and deleting ViCare Extras there
-  leaves the file `.storage/vicare_extras.<entry>.electricity_diary` behind:
-  that version does not know it. Delete it by hand.
-
-#### Price from a sensor (since v1.10)
+### Price from a sensor
 
 For a dynamic tariff with a price for every hour or quarter of an hour, an
 electricity tariff can take its price from a sensor of Home Assistant: choose
 it under **Price sensor** in the tariff, in the dialog or on the
-[settings page](#settings-page-since-v17). Like every tariff it applies from its
+[settings page](#settings-page). Like every tariff it applies from its
 first day on, so the days before keep their fixed price.
 
 - The sensor shows the current price including tax, in the currency of Home
@@ -780,7 +776,7 @@ therefore the quantity × the average price of that day. That is an estimate:
 every such day counts in `estimated_days`, and the attribute `price_source`
 of the cost sensors says `sensor`, `fixed` (the replacement price) or `mixed`
 for the period. A heat pump that runs in the cheap hours costs less than
-this. With a [meter of the heat pump](#meter-of-the-heat-pump-since-v110) the
+this. With a [meter of the heat pump](#meter-of-the-heat-pump) the
 costs follow the price of every five minutes instead.
 
 The average of each day is stored in
@@ -790,11 +786,7 @@ a sensor is entered for days in the past, the days the recorder still has get
 their price from the sensor, older ones the replacement price. The file
 only exists with such a tariff.
 
-Going back to v1.9 works: it uses the replacement price as the fixed price of
-the tariff, and leaves the file alone. Deleting ViCare Extras there leaves the
-file behind; delete it by hand.
-
-#### Meter of the heat pump (since v1.10)
+### Meter of the heat pump
 
 Viessmann's electricity values come a few times a day, sometimes days late, and
 nobody knows whether the heating rod is in them. If the heat pump has a meter
@@ -816,9 +808,13 @@ settings page shows it on the electricity tab; it is changed in the dialog. The
 quantities come from the five-minute statistics of the recorder. Each five
 minutes go to hot water while the heat pump reported `heating.dhw.charging`,
 and to heating for the rest: cooling and what the device uses while it rests
-are therefore in heating. The costs need an electricity tariff, as before.
+are therefore in heating. The costs need an electricity tariff as well. With a
+[price from a sensor](#price-from-a-sensor), each five minutes cost what the
+sensor showed in their middle. Such a day is no estimate any more, unless the
+sensor had no value for more than two hours: then the replacement price counts
+for that time.
 
-A heat pump that reports no electricity of its own can have a meter too: add
+**A heat pump that reports no electricity of its own** can have a meter too: add
 the meter first, then the tariff. Its costs are what the meter counted, from
 the first day of the meter on; the days before have no costs. If it does not
 report `heating.dhw.charging` either, all of it counts as heating, its days
@@ -850,35 +846,63 @@ A day counts in `estimated_days` when
   day while the meter is silent. An energy meter that comes back makes up for
   it, and the day is its own again.
 
-When the meter of a device is changed to another sensor, the days counted so
-far stay as they are stored. If their tariff gets another price sensor later,
-they are priced again from the sensor that counted them, as far as the
-recorder still has it. When a meter is removed, its days are forgotten, and
-the costs of those days are Viessmann's again.
+**Changing the meter or the price sensor.** When the meter of a device is
+changed to another sensor, the days counted so far stay as they are stored. When
+a tariff gets another price sensor, its metered days are priced again from the
+meter that counted them, as far back as the recorder keeps the states of the
+price sensor (10 days by default); older ones are priced at the average of the
+day, or at the replacement price. When a meter is removed, its days are
+forgotten, and the costs of those days are Viessmann's again.
 
-The daily statistics of a device with a meter, quantities and costs, are named `(daily, meter)`
-instead of `(daily, Viessmann)`; their IDs stay the same.
+The daily statistics of a device with a meter, quantities and costs, are named
+`(daily, meter)` instead of `(daily, Viessmann)`; their IDs stay the same. What
+each day came to is stored in the same file as the prices of a sensor. While a
+meter has no values for more than three hours, a repair says so. A heating rod
+without a meter is not counted.
 
-With a [price from a sensor](#price-from-a-sensor-since-v110), each five
-minutes of the meter cost what the sensor showed in their middle. Such a day
-is no estimate any more, unless the sensor had no value for more than two
-hours: then the replacement price counts for that time.
+## Settings page
 
-While a meter has no values for more than three hours, a repair says so. What
-each day came to is stored in the same file as the prices of a sensor,
-`.storage/vicare_extras.<entry>.electricity_meter`.
+The gear of ViCare Extras (*Settings → Devices & services → ViCare Extras*)
+opens a page for administrators with everything about the gas and electricity
+costs in one place. It stores exactly what the dialogs and actions store, with
+the same checks, and only what you changed.
 
-Limits:
+![The tariffs and bills on the settings page](docs/settings-gas.png)
 
-- A heat pump that does not report its electricity to Viessmann gets costs only
-  with a meter, and only from the first day of the meter on.
-- A [price from a sensor](#price-from-a-sensor-since-v110) is worked out again
-  only as far back as the recorder keeps the states of the sensor (10 days by
-  default). When a tariff gets another sensor later, older metered days are
-  priced at the average of the day, or at the replacement price.
-- A heating rod without a meter is not counted.
-- v1.9 does not know the meter: going back there leaves it in place unused, and
-  the costs use Viessmann's values again.
+- **Overview:** the costs of yesterday, last month, this year and last year,
+  and what is missing: days inside a tariff without a gas value, a bill that no
+  longer gives a factor, no tariff at all. Electricity costs are shown once
+  there is an electricity tariff. Only a device without gas is asked for one:
+  the auxiliary power of a gas boiler needs none.
+- **Gas:** the tariffs with their prices (in cents where the currency has them)
+  and their costs so far. A **bill** is entered once and goes into every tariff
+  of its time; the page shows the factor while you type, and before saving which
+  tariffs get it. If a tariff that runs on already has an older bill of its own,
+  it keeps it: a new tariff with the same prices begins on the first day of the
+  new bill instead, so the years before do not change. The page says so before
+  saving; delete that new tariff to undo it.
+- **Electricity** (for devices that report their electricity or have a meter):
+  the [electricity tariffs](#electricity-tariffs-and-costs), a date and a price
+  or [price sensor](#price-from-a-sensor) each, as in their dialog. It
+  also shows the [meters](#meter-of-the-heat-pump); they are changed in their
+  dialog.
+- **Old months:** paste month, heating and hot water from a spreadsheet (tab,
+  semicolon or spaces; decimal comma or point; 2021-08, 08/2021 or 08.2021; a
+  first line with headers is understood). It is checked like
+  [`import_gas_months`](#vicare_extrasimport_gas_months) before anything is
+  saved. Below are all known months by year with where they come from; entered
+  ones can be changed and taken out.
+- **More:** the options of the integration.
+
+![Old months on the settings page](docs/settings-months.png)
+
+If somebody else changed something in the meantime, nothing is saved and the
+page says so; your changes stay. Changes you did not save are kept when you
+leave the page. After an update the page says when it is not the same version as
+ViCare Extras: reload it then.
+
+To have the gear open the options dialog again, choose *⋮ → Reconfigure* and
+switch off *Settings page*. The page stays at `/vicare-extras-settings`.
 
 ## Actions
 
@@ -893,44 +917,71 @@ heating circuit, `heating` in the schedule actions means that circuit, and a
 schedule or feature of another circuit is refused. The schedule actions do not
 take a room.
 
-### `vicare_extras.set_holiday`
+The holiday and schedule actions are normal user actions, like the entities of
+this integration. The others are for administrators only.
 
-Schedules the holiday program for a date range. From Home Assistant 2027.1 on
-the core has `vicare.schedule_holiday` for this, see
+### Holiday actions
+
+| Action | What it does | Fields |
+|---|---|---|
+| `vicare_extras.set_holiday` | schedules the holiday program for a date range | `program`, `start` (first day), `end` (last day, not before `start`) |
+| `vicare_extras.change_holiday_end` | moves the end of a holiday program. While it runs, its end date is changed; one that has not started yet is scheduled again with its start and the new end | `program`, `end` (new last day, not before the start) |
+| `vicare_extras.cancel_holiday` | ends a running holiday program or cancels a scheduled one | `program` |
+
+All fields are required. `program` is `holiday` (away) or `holiday_at_home`. From
+Home Assistant 2027.1 on the core has two of these actions as well, see
 [Values that moved into the core integration](#values-that-moved-into-the-core-integration).
 
-| Field | Required | Description |
+### Schedule actions
+
+| Action | What it does | Fields besides `schedule` |
 |---|---|---|
-| `program` | yes | `holiday` (away) or `holiday_at_home` |
-| `start` | yes | first day |
-| `end` | yes | last day, not before `start` |
+| `vicare_extras.get_schedule` | returns the week, the allowed modes and the limits as response | |
+| `vicare_extras.set_schedule_day` | replaces the time slots of one or more days | `days` (list of days), `entries` (list of slots) |
+| `vicare_extras.copy_schedule_day` | copies the slots of one day to other days | `source_day`, `target_days` (list of days to overwrite) |
+| `vicare_extras.reset_schedule_day` | resets one day to the device's default | `day` |
+| `vicare_extras.reset_schedule` | resets the whole week to the device's default; save it with `get_schedule` first | |
 
-### `vicare_extras.change_holiday_end`
+All fields are required.
 
-Moves the end of a holiday program. While the program runs, its end date is
-changed. A program that has not started yet is scheduled again with its
-start and the new end.
+- **`schedule`** is `dhw` (hot water), `circulation` (hot water circulation
+  pump), `heating_circuit_N` (heating circuit N, e.g. `heating_circuit_1`) or
+  `heating`: the heating circuit whose device is chosen, otherwise the lowest
+  one with an enabled schedule.
+- **`entries`** are slots, each with `start` and `end` (`HH:MM`; `end` may be
+  `24:00`, `start` may not) and an optional `mode`, for example
+  `[{start: "05:30", end: "06:30"}]`. Without a mode the schedule's only mode or
+  `normal` is used; a schedule with several modes and no `normal` needs one.
+- The limits (slots per day, time steps, allowed modes, overlaps) come from the
+  device; `get_schedule` shows them.
+- The API only accepts a whole week, so the actions for single days read the
+  current week, change the requested days and send it back.
 
-| Field | Required | Description |
-|---|---|---|
-| `program` | yes | `holiday` or `holiday_at_home` |
-| `end` | yes | new last day, not before the start |
+The response of `get_schedule`:
 
-### `vicare_extras.cancel_holiday`
-
-Ends a running holiday program or cancels a scheduled one. From Home Assistant
-2027.1 on the core has `vicare.cancel_holiday` for this.
-
-| Field | Required | Description |
-|---|---|---|
-| `program` | yes | `holiday` or `holiday_at_home` |
+| Key | Content |
+|---|---|
+| `feature` | the API feature, e.g. `heating.dhw.schedule` |
+| `active` | whether the schedule is active |
+| `entries` | the slots per day, each with `start`, `end`, `mode` and `position` |
+| `summary` | each day as text, e.g. `05:30–06:30, 17:00–22:00 (comfort)`, `–` without slots |
+| `modes` | the allowed modes |
+| `default_mode` | the mode outside the slots |
+| `max_entries_per_day` | the most slots a day may have |
+| `resolution_minutes` | times must be in steps of this many minutes |
 
 ### `vicare_extras.execute_command`
 
-Sends one command of any feature. Admin only, and it has to be allowed in
-the options (see [Write](#write-since-v02)). The parameters are checked
-against the API's own definition of the command first. The diagnostics list
+Sends one command of any feature (blocked: factory reset). The diagnostics list
 every feature with its commands and parameters.
+
+- **Opt-in:** it can send any command of any feature, so it is off until you
+  turn on *Allow raw API commands* in the [options](#options).
+- **Admin only:** a non-admin user who runs a script that calls it gets
+  "Unauthorized"; automations are not affected.
+- **Validated:** the parameters are checked against the API's own definition of
+  the command first. A parameter type the integration cannot validate, or a
+  format rule (regEx) it cannot evaluate, is refused instead of sent.
 
 | Field | Required | Description |
 |---|---|---|
@@ -979,79 +1030,6 @@ Takes entered months out again. Admin only. The answer lists them in the form
 | `first_month` | no | first month, e.g. `2021-08`; empty: from the oldest one |
 | `last_month` | no | last month; empty: to the newest one |
 
-### Schedule actions
-
-Every schedule action has the required field `schedule`:
-
-| `schedule` | Schedule |
-|---|---|
-| `heating` | the heating circuit whose device is chosen, otherwise the lowest one with an enabled schedule |
-| `heating_circuit_N` | heating circuit N, e.g. `heating_circuit_1` |
-| `dhw` | hot water |
-| `circulation` | hot water circulation pump |
-
-The limits (slots per day, time steps, allowed modes, overlaps) come from the
-device; `get_schedule` shows them.
-
-#### `vicare_extras.set_schedule_day`
-
-Replaces the time slots of one or more days.
-
-| Field | Required | Description |
-|---|---|---|
-| `schedule` | yes | see above |
-| `days` | yes | list of days |
-| `entries` | yes | list of slots, each with `start` and `end` (`HH:MM`; `end` may be `24:00`, `start` may not) and an optional `mode`. Without a mode the schedule's only mode or `normal` is used; a schedule with several modes and no `normal` needs one. |
-
-#### `vicare_extras.copy_schedule_day`
-
-Copies the slots of one day to other days.
-
-| Field | Required | Description |
-|---|---|---|
-| `schedule` | yes | see above |
-| `source_day` | yes | the day to copy |
-| `target_days` | yes | list of days to overwrite |
-
-#### `vicare_extras.reset_schedule_day`
-
-Resets one day to the device's default.
-
-| Field | Required | Description |
-|---|---|---|
-| `schedule` | yes | see above |
-| `day` | yes | the day |
-
-#### `vicare_extras.reset_schedule`
-
-Resets the whole week to the device's default. Save it with `get_schedule`
-first.
-
-| Field | Required | Description |
-|---|---|---|
-| `schedule` | yes | see above |
-
-#### `vicare_extras.get_schedule`
-
-Returns the schedule as the action's response.
-
-| Field | Required | Description |
-|---|---|---|
-| `schedule` | yes | see above |
-
-The response:
-
-| Key | Content |
-|---|---|
-| `feature` | the API feature, e.g. `heating.dhw.schedule` |
-| `active` | whether the schedule is active |
-| `entries` | the slots per day, each with `start`, `end`, `mode` and `position` |
-| `summary` | each day as text, e.g. `05:30–06:30, 17:00–22:00 (comfort)`, `–` without slots |
-| `modes` | the allowed modes |
-| `default_mode` | the mode outside the slots |
-| `max_entries_per_day` | the most slots a day may have |
-| `resolution_minutes` | times must be in steps of this many minutes |
-
 ## Examples
 
 The entity IDs depend on your device's name; replace them with yours.
@@ -1064,8 +1042,8 @@ automation:
     triggers:
       - trigger: state
         entity_id:
-          - binary_sensor.vitodens_200_malfunction
-          - binary_sensor.vitodens_200_system_pressure_outside_normal_range
+          - binary_sensor.my_boiler_malfunction
+          - binary_sensor.my_boiler_system_pressure_outside_normal_range
         to: "on"
         for: "00:10:00"
     actions:
@@ -1222,7 +1200,7 @@ their slots.
 ### Keeping the entity IDs
 
 When ViCare Extras removes an entity that the core took over, it raises a
-repair: Settings -> System -> Repairs -> **ViCare Extras values moved into the
+repair: Settings → System → Repairs → **ViCare Extras values moved into the
 ViCare integration**. The repair lists each old Extras entity ID with the core
 entity that has the value now, and the automations and scripts that use
 either of them. **Hand on** gives each core entity the old Extras entity ID, so
@@ -1241,11 +1219,11 @@ already has a history. Disabled Extras entities and generic diagnostics are
 not listed. A move is skipped, and stays in the repair, while the core entity
 is missing or another entity uses the old entity ID.
 
-## Reporting new data points (since v1.10)
+## Reporting new data points
 
 When a device reports a data point that neither the core integration nor
 ViCare Extras knows, the repair **new data points found** appears under
-Settings -> System -> Repairs. It shows a report and a link that opens a
+Settings → System → Repairs. It shows a report and a link that opens a
 filled-in issue on GitHub, in the browser or in the GitHub app; you read it
 there and submit it yourself. ViCare Extras sends nothing and makes no API call
 for it. If the text is missing there, copy the report from the repair. A very
@@ -1268,7 +1246,7 @@ long report is cut in the link, and its last line says so.
 
 - **Pushed updates:** ViCare Extras listens to the core coordinators and
   re-reads the cache right after each core fetch; its own 30-second cache
-  read is only a fallback. Still no API call of its own.
+  read is only a fallback.
 - **Stale data is unavailable:** when the core's last fetch is older than
   3× its update interval (at least 5 minutes) or the core fetch failed, the
   entities go unavailable instead of showing old values. *API data from*
@@ -1286,58 +1264,11 @@ long report is cut in the link, and its last line says so.
 Entity names, options, actions and error messages are translated (English,
 German, Dutch) and follow the language set in Home Assistant. Attribute names
 are English (`note`, `entries`, `entries_total`, ...); long lists in
-attributes are cut to 20 entries so the recorder keeps them. Entity IDs of new installations are generated from the
-English names, so YAML examples work for everyone. Existing entities keep their
-entity IDs. Generic diagnostic entities keep their technical feature names.
-Translations for more languages are welcome: `custom_components/vicare_extras/translations/`.
-
-## Installation
-
-ViCare Extras is not in the catalog of the Marketplace and will not get there
-while it reads the core integration's internals
-([hacs/default#14913](https://github.com/hacs/default/pull/14913)). Add it as a
-custom repository instead:
-
-[![Open in Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=skornehl&repository=ha-vicare-extras&category=integration)
-
-1. Add the repository and install **ViCare Extras**:
-   - **Home Assistant 2026.11 and later (Marketplace):** Settings ->
-     Marketplace -> Add from link, enter `skornehl/ha-vicare-extras`, select
-     Add, then open the repository and select Install. Repositories added from
-     a link need a GitHub connection, also for finding updates.
-   - **Before 2026.11 (HACS):** HACS -> three dots -> Custom repositories ->
-     `https://github.com/skornehl/ha-vicare-extras`, type Integration, install
-2. Restart Home Assistant if it asks for it (always with HACS)
-3. Settings -> Devices & services -> Add integration -> **ViCare Extras**
-4. Optionally enter the calorific value of your gas (*Brennwert*, kWh/m³,
-   from your gas bill) to get gas energy in kWh. You can add it later in the
-   options; read [Gas energy](#gas-energy-since-v04) before changing it.
-
-Requires the core ViCare integration to be set up.
-
-### Options
-
-Settings -> Devices & services -> ViCare Extras -> Configure:
-
-| Option | Default | What it does |
-|---|---|---|
-| Calorific value | empty | gas energy sensors in kWh, see [Gas energy](#gas-energy-since-v04) |
-| Allow raw API commands | off (on for installations from before 1.0.0) | allows `execute_command`, see [Write](#write-since-v02) |
-| Import daily electricity into long-term statistics | off | see [Daily electricity in the long-term statistics](#daily-electricity-in-the-long-term-statistics-opt-in) |
-| Import daily gas consumption into long-term statistics | off | see [Daily gas in the long-term statistics](#daily-gas-in-the-long-term-statistics-opt-in) |
-
-Prices are not an option but entries of their own, see
-[Gas tariffs and costs](#gas-tariffs-and-costs-since-v16) and
-[Electricity tariffs and costs](#electricity-tariffs-and-costs-since-v19). The
-gear opens the [settings page](#settings-page-since-v17) with these options
-under *More*; *⋮ → Reconfigure* gives the gear back to the options dialog.
-
-## Removal
-
-1. Settings -> Devices & services -> ViCare Extras -> three dots -> Delete.
-   This removes its entities from the ViCare devices; the core integration
-   and its devices stay.
-2. Uninstall it in the Marketplace (or in HACS) and restart Home Assistant.
+attributes are cut to 20 entries so the recorder keeps them. Entity IDs of new
+installations are generated from the English names, so YAML examples work for
+everyone. Existing entities keep their entity IDs. Generic diagnostic entities
+keep their technical feature names. Translations for more languages are welcome:
+`custom_components/vicare_extras/translations/`.
 
 ## Troubleshooting
 
@@ -1364,7 +1295,7 @@ under *More*; *⋮ → Reconfigure* gives the gear back to the options dialog.
   three hours. Check that the sensor exists, has a state class and is not
   excluded from the recorder. Until it is back, the costs use Viessmann's
   values as an estimate. See
-  [Meter of the heat pump](#meter-of-the-heat-pump-since-v110).
+  [Meter of the heat pump](#meter-of-the-heat-pump).
 - **"The price sensor ... does not exist" in the log:** the sensor of an
   electricity tariff was renamed or removed. Choose the new one in the tariff;
   until then its replacement price counts.
@@ -1372,11 +1303,15 @@ under *More*; *⋮ → Reconfigure* gives the gear back to the options dialog.
   log:** usually after going back to an older version. The file
   `.storage/vicare_extras.<entry>.electricity_meter` is left as it is, and the
   costs use Viessmann's values and the replacement price.
-- **"The gas diary cannot be read" in the log** (or the electricity diary): usually after going back to
-  an older release. The file is left as it is and no cost is changed; update
+- **"The gas diary cannot be read" in the log** (or the electricity diary): usually after going
+  back to an older release. The file is left as it is and no cost is changed; update
   ViCare Extras again.
-- **Diagnostics:** Settings -> Devices & services -> ViCare Extras -> three
-  dots -> Download diagnostics. Contains the feature payload with serials,
+- **Going back to an older version:** that version leaves files alone that it
+  does not know, named `.storage/vicare_extras.<entry>.*`. If you delete ViCare
+  Extras there, delete them by hand. What an older version does with the newer
+  settings is in the [changelog](CHANGELOG.md).
+- **Diagnostics:** Settings → Devices & services → ViCare Extras → three
+  dots → Download diagnostics. Contains the feature payload with serials,
   installation/gateway IDs, URLs, network data and coordinates removed -
   please attach it to issues. Your prices are not in it; Viessmann's gas
   and electricity lists are part of the payload.
@@ -1397,6 +1332,34 @@ unavailable; the core integration keeps working.
 This is also why it is not in the catalog of the Marketplace. The values that fit
 the core integration move there step by step instead (see
 [Values that moved into the core integration](#values-that-moved-into-the-core-integration)).
+
+## Versions
+
+This page describes the `main` branch, which can be ahead of the latest
+release. The [changelog](CHANGELOG.md) lists what changed in every version, the
+[releases](https://github.com/skornehl/ha-vicare-extras/releases) have the
+notes.
+
+| Feature | Since version |
+|---|---|
+| Curated entities for more data points, *Hold schedule program* | 1.3 |
+| Electricity history, COP, daily electricity statistics | 1.4 |
+| Gas history, daily gas statistics | 1.5 |
+| Gas tariffs and costs, factor from the bill, old months | 1.6 |
+| Settings page | 1.7 |
+| Actions on the device of a heating circuit | 1.8 |
+| Electricity tariffs and costs | 1.9 |
+| Room temperature sensor status | 1.9.1 |
+| Price from a sensor, meter of the heat pump, reporting new data points | 1.10 |
+| COP photovoltaic, SEER cooling, cooling hysteresis | 1.11 |
+
+## Contributing
+
+Bug reports and ideas are welcome as
+[issues](https://github.com/skornehl/ha-vicare-extras/issues); please attach the
+diagnostics (see [Troubleshooting](#troubleshooting)). For a pull request,
+install `requirements_test.txt` and run `pytest` and `mypy`. The rules of the
+repository are in [AGENTS.md](AGENTS.md).
 
 ## Support
 
