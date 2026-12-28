@@ -9,8 +9,6 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import device_registry as dr, issue_registry as ir
 
@@ -19,6 +17,7 @@ from custom_components.vicare_extras.const import CONF_ALLOW_RAW_COMMANDS, DOMAI
 from custom_components.vicare_extras.coordinator import ISSUE_INTERNALS, ISSUE_OLD_VICARE
 
 from .common import FakeCoreCoordinator, feature, num
+from .harness import MockConfigEntry
 from .test_init_hass import IDENT, _core_device, _features, _setup, _uid
 
 
@@ -115,6 +114,23 @@ async def test_changed_options_reload(extras_hass) -> None:
     assert _uid(registry, "sensor", "gas_energy_heating_currentDay")
 
 
+async def test_reconfigure_reloads_once(extras_hass) -> None:
+    hass = extras_hass
+    entry, _, _, _ = await _setup(hass, {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    flow = hass.config_entries.flow
+    with patch.object(hass.config_entries, "async_reload", wraps=hass.config_entries.async_reload) as reload:
+        for reloads in (1, 1):  # the second time nothing changes
+            form = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
+            result = await flow.async_configure(form["flow_id"], {"settings_page": False})
+            await hass.async_block_till_done()
+            assert result["reason"] == "reconfigure_successful"
+            assert reload.call_count == reloads
+    assert entry.data == {"settings_page": False}
+    assert entry.state is ConfigEntryState.LOADED
+
+
 async def test_core_update_is_pushed(extras_hass) -> None:
     hass = extras_hass
     entry, dev, core, registry = await _setup(hass, {})
@@ -131,19 +147,29 @@ async def test_core_update_is_pushed(extras_hass) -> None:
 
 async def test_a_device_the_core_no_longer_reports(extras_hass) -> None:
     hass = extras_hass
-    entry, _, _, _ = await _setup(hass, {}, features=_features())
+    entry, _, _, entities = await _setup(hass, {}, features=_features())
+    [vicare] = hass.config_entries.async_entries(VICARE_DOMAIN)
     registry = dr.async_get(hass)
-    gone = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, identifiers={(VICARE_DOMAIN, "7633_dev_2")}, name="Old boiler"
+    # The core integration keeps the device, with an entity of its own.
+    old_boiler = {(VICARE_DOMAIN, "7633_dev_2")}
+    of_core = registry.async_get_or_create(
+        config_entry_id=vicare.entry_id, identifiers=old_boiler, name="Old boiler"
     )
+    core_entity = entities.async_get_or_create(
+        "sensor", VICARE_DOMAIN, "7633_dev_2-outside", config_entry=vicare, device_id=of_core.id
+    )
+    registry.async_get_or_create(config_entry_id=entry.entry_id, identifiers=old_boiler, name="Old boiler")
+    assert len(dr.async_entries_for_config_entry(registry, entry.entry_id)) == 1
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    # Every core entry is loaded, so the device is detached at startup ...
-    gone = registry.async_get(gone.id)
-    assert gone is None or entry.entry_id not in gone.config_entries
-
-    # ... and the user may delete a device that is gone, not one that is there.
+    # Every core entry is loaded, so ViCare Extras leaves the device at startup ...
     [current] = dr.async_entries_for_config_entry(registry, entry.entry_id)
+    # ... and takes nothing from the core integration.
+    [kept] = dr.async_entries_for_config_entry(registry, vicare.entry_id)
+    assert (kept.id, kept.identifiers) == (of_core.id, old_boiler)
+    assert entities.async_get(core_entity.entity_id).device_id == of_core.id
+
+    # The user may delete a device that is gone, not one that is there.
     assert (VICARE_DOMAIN, IDENT) in current.identifiers
     assert not await async_remove_config_entry_device(hass, entry, current)
     old = SimpleNamespace(identifiers={(VICARE_DOMAIN, "7633_dev_2")})

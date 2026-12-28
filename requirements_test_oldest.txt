@@ -1,0 +1,6 @@
+# The oldest supported Home Assistant, the minimum in hacs.json. Its harness has
+# another name; never install it together with requirements_test.txt.
+# This release is for Home Assistant 2026.1.0.
+pytest-homeassistant-custom-component==0.13.305
+# The version Home Assistant installs for its ViCare integration
+PyViCare==2.55.0

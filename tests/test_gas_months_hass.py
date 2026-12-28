@@ -14,7 +14,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from homeassistant.components.recorder import Recorder, get_instance
 from homeassistant.config_entries import ConfigEntryState
@@ -39,6 +38,7 @@ from .gas_setup import (
     settle,
     tariff,
 )
+from .harness import async_fire_time_changed
 from .test_gas_tracker_hass import (  # noqa: F401 - fixtures
     COSTS,
     DIARY,

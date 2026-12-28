@@ -1,4 +1,7 @@
-pytest-homeassistant-custom-component
-PyViCare
-# The test harness patches habluetooth.util.recover_adapter, which 10 no longer has.
-habluetooth<10
+# The Home Assistant the tests and mypy run with: the version of the harness is
+# the version of Home Assistant. Its mocks need the Bluetooth packages.
+pytest-homeassistant[bluetooth]==2026.12.3
+# The version Home Assistant installs for its ViCare integration
+PyViCare==2.67.0
+mypy==2.5.0
+pytest-cov==7.1.0

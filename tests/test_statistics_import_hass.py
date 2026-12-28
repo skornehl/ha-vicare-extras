@@ -7,10 +7,6 @@ import logging
 
 import pytest
 
-from pytest_homeassistant_custom_component.components.recorder.common import (
-    async_wait_recording_done,
-)
-
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.statistics import (
     list_statistic_ids,
@@ -32,6 +28,7 @@ from custom_components.vicare_extras.power_check import (
 from custom_components.vicare_extras.statistics_import import DailyStatistics, statistic_id
 
 from .common import feature
+from .harness import async_wait_recording_done
 
 DAYS = [0.4, 8.4, 10.5, 13.8, 10.5, 13.2, 18.6, 18.6]
 

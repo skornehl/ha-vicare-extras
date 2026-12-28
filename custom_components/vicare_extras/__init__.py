@@ -282,7 +282,20 @@ def _async_cleanup_registries(
         idents = {i for d, i in device.identifiers if d == VICARE_DOMAIN}
         if idents and not idents & set(coordinator.data):
             _LOGGER.info("ViCare device %s is gone, detaching ViCare Extras from it", device.name)
-            device_registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+            _detach(device_registry, device, entry)
+
+
+def _detach(registry: dr.DeviceRegistry, device: dr.DeviceEntry, entry: ViCareExtrasConfigEntry) -> None:
+    """Take ViCare Extras off a device.
+
+    Since Home Assistant 2026.8 a device belongs to one config entry and the
+    core integration has its own, so ours is removed. Before, both share one
+    device: removing it would take the core's entities with it.
+    """
+    if hasattr(device, "config_entry_id"):
+        registry.async_remove_device(device.id)
+    else:
+        registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
 
 
 async def async_remove_config_entry_device(

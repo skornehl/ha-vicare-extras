@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import EntityCategory
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
@@ -21,6 +19,7 @@ from custom_components.vicare_extras.const import (
 from custom_components.vicare_extras.core_overlap import ISSUE_CORE_TAKEOVER, issue_moves
 
 from .common import FakeCoreCoordinator, feature, num
+from .harness import MockConfigEntry, async_wait_recording_done
 
 IDENT = "7633_dev_1"
 
@@ -298,10 +297,6 @@ def _previous_day(hass, registry):
 
 
 async def _statistic_ids(hass) -> list[str]:
-    from pytest_homeassistant_custom_component.components.recorder.common import (
-        async_wait_recording_done,
-    )
-
     from homeassistant.components.recorder.statistics import list_statistic_ids
 
     from custom_components.vicare_extras.statistics_import import statistic_id
@@ -364,10 +359,6 @@ def _consumption(kind: str, circuit: str, values: list[float], ts) -> dict:
 
 async def _all_statistic_ids(hass) -> set[str]:
     """Every statistic the integration wrote itself, without those of its sensors."""
-    from pytest_homeassistant_custom_component.components.recorder.common import (
-        async_wait_recording_done,
-    )
-
     from homeassistant.components.recorder.statistics import list_statistic_ids
 
     await async_wait_recording_done(hass)

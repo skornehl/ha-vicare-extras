@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN
+from homeassistant.components.repairs import DOMAIN as REPAIRS_DOMAIN, repairs_flow_manager
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import (
     area_registry as ar,
@@ -87,7 +87,7 @@ def _moves(hass) -> dict[str, dict]:
 
 async def _start_fix(hass):
     assert await async_setup_component(hass, REPAIRS_DOMAIN, {})
-    manager = hass.data[REPAIRS_DOMAIN]["flow_manager"]
+    manager = repairs_flow_manager(hass)
     # Home Assistant 2026.1 takes the issue from the data, later ones from the context.
     issue = {"issue_id": ISSUE_CORE_TAKEOVER}
     result = await manager.async_init(DOMAIN, context=dict(issue), data=dict(issue))
