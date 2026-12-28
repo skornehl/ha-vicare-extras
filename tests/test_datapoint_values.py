@@ -144,6 +144,8 @@ def test_harmless_values_are_shown(value, unit, expected) -> None:
         (5, "Musterstraße", "5 (unit: <text>)"),
         (123456, "erika", "<long number> (unit: <text>)"),
         (5, 7, "5 (unit: <text>)"),
+        (5, ["erika"], "5 (unit: <text>)"),
+        (5, {"erika": 1}, "5 (unit: <text>)"),
         (5, "meter" * 20, "5 (unit: <text>)"),
     ],
 )  # fmt: skip

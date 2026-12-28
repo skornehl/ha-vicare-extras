@@ -38,6 +38,33 @@ async def test_retry_until_vicare_has_data(extras_hass) -> None:
     assert entry.reason == "The ViCare integration has not fetched any data yet"
 
 
+@pytest.mark.parametrize(
+    "odd",
+    [
+        *(
+            feature("heating.new", {"value": {"type": "number", "value": 5, "unit": unit}})
+            for unit in (["celsius"], {"celsius": 1}, 7, None, "")
+        ),
+        feature("heating.gas.consumption.total", {"day": {"type": "array", "value": [1, 2], "unit": ["cubicMeter"]}}),
+        feature("heating.power.consumption.total", {"day": {"type": "array", "value": [1, 2]}}, timestamp=5),
+        {**feature("heating.new"), "feature": ["heating.new"]},
+        {**feature("heating.new"), "feature": None},
+        {**feature("heating.new"), "properties": ["value"]},
+        {**feature("heating.new"), "properties": 5},
+    ],
+)
+async def test_an_odd_feature_does_not_stop_the_setup(extras_hass, odd) -> None:
+    hass = extras_hass
+    entry, _, _, registry = await _setup(hass, {}, features=[odd, *_features()])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(_uid(registry, "sensor", "boiler_target_temperature")).state == "50"
+    # The report about new data points reads all features too.
+    assert entry.runtime_data.datapoints is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
 async def test_changed_core_internals_raise_a_repair(extras_hass) -> None:
     hass = extras_hass
     entry, dev, _, _ = await _setup(hass, {})

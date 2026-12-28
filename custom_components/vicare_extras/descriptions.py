@@ -52,9 +52,10 @@ def prop(feature: Feature, name: str) -> Any:
 
 
 def prop_unit(feature: Feature, name: str) -> str | None:
+    """Return the unit of one property; None without one or if it is no text."""
     p = (feature.get("properties") or {}).get(name)
     unit = p.get("unit") if isinstance(p, dict) else None
-    return UNITS.get(unit, unit) if unit else None
+    return UNITS.get(unit, unit) if unit and isinstance(unit, str) else None
 
 
 @dataclass(frozen=True)

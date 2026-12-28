@@ -142,7 +142,7 @@ def _now() -> datetime:
 
 def period_anchor(f: dict[str, Any]) -> date | None:
     """Local date of index 0: the date of the feature's timestamp."""
-    ts = dt_util.parse_datetime(f.get("timestamp") or "")
+    ts = _timestamp(f)
     return dt_util.as_local(ts).date() if ts else None
 
 
@@ -281,7 +281,8 @@ def rolls_up(
 
 
 def _timestamp(f: dict[str, Any]) -> datetime | None:
-    return dt_util.parse_datetime(f.get("timestamp") or "")
+    ts = f.get("timestamp")
+    return dt_util.parse_datetime(ts) if isinstance(ts, str) else None
 
 
 def running_adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | None:
