@@ -26,6 +26,11 @@ from which Home Assistant version on is listed under
 - The README is short now; the details are in [docs/](docs/README.md), and the
   links in the repairs lead there. ([#110])
 
+### Fixed
+
+- A data point whose unit is not text, or a feature that is malformed otherwise,
+  no longer stops the setup of ViCare Extras. ([#115])
+
 ## [1.11.0] - 2026-12-28
 
 ### Added
@@ -561,3 +566,4 @@ a login or API calls of its own.
 [#110]: https://github.com/skornehl/ha-vicare-extras/pull/110
 [#112]: https://github.com/skornehl/ha-vicare-extras/pull/112
 [#113]: https://github.com/skornehl/ha-vicare-extras/pull/113
+[#115]: https://github.com/skornehl/ha-vicare-extras/pull/115

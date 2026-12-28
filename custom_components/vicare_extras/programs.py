@@ -31,7 +31,8 @@ def forced_program_circuits(device: ExtrasDevice) -> list[str]:
     circuits = []
     for name, feature in device.features.items():
         m = _FORCED.fullmatch(name)
-        if m and feature.get("isEnabled", True) and COMMANDS <= set(feature.get("commands") or {}):
+        commands = feature.get("commands")
+        if m and feature.get("isEnabled", True) and isinstance(commands, dict) and commands.keys() >= COMMANDS:
             circuits.append(m[1])
     return sorted(circuits)
 

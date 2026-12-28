@@ -185,8 +185,13 @@ def _read_device(dev: CoreDevice) -> ExtrasDevice:
                 f for f in entities
                 if not isinstance(f, dict) or str(f.get("deviceId", device_id)) == str(device_id)
             ]
+    # One malformed feature must not stop the others.
     snapshot.features = {
-        f["feature"]: f for f in entities if isinstance(f, dict) and "feature" in f
+        f["feature"]: f
+        for f in entities
+        if isinstance(f, dict)
+        and isinstance(f.get("feature"), str)
+        and isinstance(f.get("properties") or {}, dict)
     }
     snapshot.cache_time = getattr(service, "_cacheTime", None) or getattr(
         service, "_ViCareCachedService__cacheTime", None

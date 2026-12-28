@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+from typing import Any
+
+import pytest
 
 from custom_components.vicare_extras.coordinator import ISSUE_INTERNALS
-from custom_components.vicare_extras.descriptions import bounded, build_specs
+from custom_components.vicare_extras.descriptions import array_unit, bounded, build_specs, prop_unit
 
 from .common import device, feature, num
 from .test_more_datapoints import _features as more_features
@@ -41,6 +44,29 @@ async def test_gas_energy_never_multiplies_kwh() -> None:
     # Unit changes to kWh after setup: unknown instead of an ~11x value.
     spec = _gas_specs("cubicMeter")["gas_energy_heating_currentDay"]
     assert spec.value_fn(_gas("kilowattHour")) is None
+
+
+@pytest.mark.parametrize(
+    ("unit", "expected"),
+    [
+        (["celsius"], None),
+        ({"celsius": 1}, None),
+        (7, None),
+        (True, None),
+        (None, None),
+        ("", None),
+        ("celsius", "°C"),
+        ("kilowattHour", "kWh"),
+        ("furlong", "furlong"),
+    ],
+)
+async def test_only_text_is_a_unit(unit: Any, expected: str | None) -> None:
+    feat = feature("heating.new", {"value": {"type": "number", "value": 5, "unit": unit}})
+    assert prop_unit(feat, "value") == array_unit(feat, "value") == expected
+    [spec] = build_specs(device([feat]))
+    assert spec.unit == expected
+    assert spec.device_class == ("temperature" if expected == "°C" else None)
+    assert spec.value_fn(feat) == 5
 
 
 async def test_no_calorific_no_gas_energy() -> None:
