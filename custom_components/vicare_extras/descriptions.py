@@ -1132,6 +1132,15 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
     ):
         if ok(fname, "value"):
             specs.append(sensor(key, name, fname, state_class="measurement"))
+    # Whether this is the last defrosting or a total is not documented, so it has
+    # no state class. The unit comes from the device: no public dump has a value.
+    fname = "heating.outdoor.defrosting.thermalEnergy"
+    if ok(fname, "value"):
+        unit = prop_unit(feats[fname], "value")
+        specs.append(
+            sensor("defrosting_thermal_energy", "Defrosting thermal energy", fname,
+                   device_class="energy" if unit in ("Wh", "kWh") else None)
+        )
 
     # --- temperatures of the system
     for fname, key, name in (

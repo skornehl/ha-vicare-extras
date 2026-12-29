@@ -25,4 +25,4 @@ notes.
 | Price from a sensor, meter of the heat pump, reporting new data points | 1.10 |
 | COP photovoltaic, SEER cooling, cooling hysteresis | 1.11 |
 | Current values in the report about new data points | 1.12 |
-| Costs per heating season | 1.13 |
+| Costs per heating season, defrosting thermal energy | 1.13 |

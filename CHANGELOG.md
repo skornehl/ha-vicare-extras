@@ -17,6 +17,10 @@ from which Home Assistant version on is listed under
   and each device with a tariff gets the sensors *cost this heating season* and
   *cost previous heating season* for gas and electricity, with the same
   attributes as the other cost sensors. ([#119])
+- *Defrosting thermal energy* of a heat pump
+  (`heating.outdoor.defrosting.thermalEnergy`). It was a disabled generic
+  diagnostic before; that one is removed, so use the new sensor if you had
+  enabled it. ([#121])
 
 ## [1.12.0] - 2026-12-28
 
@@ -578,3 +582,4 @@ a login or API calls of its own.
 [#113]: https://github.com/skornehl/ha-vicare-extras/pull/113
 [#115]: https://github.com/skornehl/ha-vicare-extras/pull/115
 [#119]: https://github.com/skornehl/ha-vicare-extras/pull/119
+[#121]: https://github.com/skornehl/ha-vicare-extras/pull/121
