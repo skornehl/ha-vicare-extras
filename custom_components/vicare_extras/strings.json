@@ -1267,6 +1267,9 @@
       "seer_cooling": {
         "name": "SEER cooling"
       },
+      "defrosting_thermal_energy": {
+        "name": "Defrosting thermal energy"
+      },
       "cop_heating_last_month": {
         "name": "COP heating last month"
       },

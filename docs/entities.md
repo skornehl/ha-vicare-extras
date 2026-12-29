@@ -90,6 +90,7 @@ means according to Viessmann.
 | Cooling hysteresis activation / deactivation threshold circuit N (diagnostic) | `heating.circuits.N.cooling.hysteresis` | with the unit the device reports |
 | COP photovoltaic | `heating.cop.photovoltaic` | the heat pump's own figure, by its name for operation with photovoltaic power. It replaces `heating.cop.green`; how it is calculated is not known. It was 0 in all public data seen so far |
 | SEER cooling | `heating.seer.cooling` | seasonal energy efficiency ratio of cooling, reported by the heat pump |
+| Defrosting thermal energy | `heating.outdoor.defrosting.thermalEnergy` | thermal energy of defrosting the outdoor unit, with the unit the device reports. Whether it is the last defrosting or a total is not known, so it has no long-term statistics |
 | Secondary circulation pump circuit N, dew point detector circuit N (diagnostic) | `heating.circuits.N.circulation.secondaryPump`, `.sensors.humidity.dewpoint` | |
 | Room temperature sensor status circuit N (diagnostic) | `heating.circuits.N.sensors.temperature.room`, property `status` | whether the room temperature sensor of the circuit is connected, as reported by Viessmann: `connected`, on other temperature sensors also `notConnected` and `error`. The temperature itself is in the core |
 | Schedule hot water circuit N (+ today) | `heating.circuits.N.dhw.schedule` | hot water schedule of one circuit |

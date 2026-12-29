@@ -1267,6 +1267,9 @@
       "seer_cooling": {
         "name": "SEER Kühlung"
       },
+      "defrosting_thermal_energy": {
+        "name": "Wärmeenergie Abtauung"
+      },
       "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"
       },

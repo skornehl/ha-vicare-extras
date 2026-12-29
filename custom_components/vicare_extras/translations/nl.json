@@ -1267,6 +1267,9 @@
       "seer_cooling": {
         "name": "SEER koeling"
       },
+      "defrosting_thermal_energy": {
+        "name": "Thermische energie ontdooiing"
+      },
       "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"
       },

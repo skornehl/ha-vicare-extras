@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from custom_components.vicare_extras.const import is_covered
+from custom_components.vicare_extras.datapoint_catalog import Catalog, new_datapoints
 from custom_components.vicare_extras.descriptions import build_specs
 
 from .common import device, feature, num
@@ -63,6 +64,7 @@ def boiler_features() -> list[dict]:
                 {"activationThreshold": num(3, "kelvin"), "deactivationThreshold": num(1, "kelvin")}),
         feature("heating.cop.photovoltaic", {"value": num(3.1, "")}),
         feature("heating.seer.cooling", {"value": num(4.2, "")}),
+        feature("heating.outdoor.defrosting.thermalEnergy", {"value": num(1.5, "kilowattHour")}),
         feature("heating.circuits.0.circulation.secondaryPump", _status("off")),
         feature("heating.circuits.0.sensors.humidity.dewpoint", _status("ok")),
         feature("heating.circuits.0.sensors.temperature.room", {**_status("connected"), "value": num(20.5, "celsius")}),
@@ -91,7 +93,7 @@ async def test_every_boiler_data_point_gets_a_curated_entity_and_no_generic_one(
         "dhw_cylinder_max_temperature", "anode_current", "dhw_cylinder_frost_protection",
         "circuit_0_zone_connected", "circuit_0_zone_demand", "circuit_0_heating_hysteresis_switch_on",
         "circuit_0_cooling_hysteresis_activation", "circuit_0_cooling_hysteresis_deactivation",
-        "cop_photovoltaic", "seer_cooling",
+        "cop_photovoltaic", "seer_cooling", "defrosting_thermal_energy",
         "circuit_0_heating_hysteresis_switch_off", "circuit_0_secondary_pump", "circuit_0_dew_point_detector",
         "circuit_0_room_temperature_sensor_status", "circuit_0_dhw_schedule", "circuit_0_dhw_schedule_today",
     }
@@ -133,6 +135,27 @@ async def test_values_units_and_attributes() -> None:
         assert specs[key].value_fn(_feat(specs[key].feature)) == value
     assert specs["messages_logbook"].value_fn(_feat("device.messages.logbook")) == 1
     assert specs["d6_errors"].state_class == "total_increasing"
+
+
+async def test_defrosting_energy_uses_the_unit_of_the_device() -> None:
+    fname = "heating.outdoor.defrosting.thermalEnergy"
+    for reported, unit, device_class in (
+        ("kilowattHour", "kWh", "energy"),
+        ("wattHour", "Wh", "energy"),
+        ("", None, None),
+        ("somethingNew", "somethingNew", None),
+    ):
+        feat = feature(fname, {"value": num(1.5, reported)})
+        spec = _specs([feat])["defrosting_thermal_energy"]
+        assert (spec.unit, spec.device_class, spec.state_class) == (unit, device_class, None)
+        assert spec.value_fn(feat) == 1.5
+
+
+async def test_defrosting_energy_is_not_reported_as_new() -> None:
+    feat = feature("heating.outdoor.defrosting.thermalEnergy", {"value": num(1.5, "kilowattHour")})
+    assert new_datapoints(device([feat]), Catalog({})) == {}
+    odd = feature("heating.outdoor.defrosting.thermalEnergy", {"other": num(1.5, "kilowattHour")})
+    assert "defrosting_thermal_energy" not in _specs([odd])
 
 
 async def test_translation_keys() -> None:
