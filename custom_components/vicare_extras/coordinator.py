@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 import logging
 import time
@@ -77,6 +77,8 @@ class ExtrasDevice:
     cache_time: datetime | None = None
     # (feature, period) -> status of an electricity or gas array, see power_check.py
     array_status: dict[tuple[str, str], str] = field(default_factory=dict)
+    # Whether the gateway reports the device as online, None if it says nothing
+    online: bool | None = None
 
 
 class CoreInternalsChanged(Exception):
@@ -143,6 +145,27 @@ def _replaces(snap: ExtrasDevice, kept: ExtrasDevice, bound_before: bool) -> boo
     return bound_before
 
 
+def _read_online(cache: Any, device_id: Any) -> bool | None:
+    """Return what the gateway says about the connection of one device.
+
+    `gateway.devices` belongs to the gateway, not to the device, so it is read
+    from the whole payload. PyViCare's own `status` is not used: it is only
+    fetched when the core integration starts.
+    """
+    features = cache.get("data") if isinstance(cache, dict) else None
+    for feature in features if isinstance(features, list) else []:
+        if not isinstance(feature, dict) or feature.get("feature") != "gateway.devices":
+            continue
+        try:
+            listed = feature["properties"]["devices"]["value"]
+        except (KeyError, TypeError):
+            continue
+        for item in listed if isinstance(listed, list) else []:
+            if isinstance(item, dict) and str(item.get("id")) == str(device_id):
+                return {"online": True, "offline": False}.get(str(item.get("status")).lower())
+    return None
+
+
 def _read_device(dev: CoreDevice) -> ExtrasDevice:
     try:
         api = dev.api
@@ -166,6 +189,12 @@ def _read_device(dev: CoreDevice) -> ExtrasDevice:
         cache = getattr(service, "_ViCareCachedService__cache", None)
     if not cache:
         return snapshot
+    device_id = getattr(accessor, "device_id", None)
+    if device_id is None:
+        try:
+            device_id = dev.config.getId()
+        except AttributeError:
+            device_id = None
     entities = None
     if accessor is not None and hasattr(service, "_extract_entities"):
         try:
@@ -174,12 +203,6 @@ def _read_device(dev: CoreDevice) -> ExtrasDevice:
             entities = None
     if entities is None:
         entities = cache.get("data", []) if isinstance(cache, dict) else []
-        device_id = getattr(accessor, "device_id", None)
-        if device_id is None:
-            try:
-                device_id = dev.config.getId()
-            except AttributeError:
-                device_id = None
         if device_id is not None:
             entities = [
                 f for f in entities
@@ -196,6 +219,8 @@ def _read_device(dev: CoreDevice) -> ExtrasDevice:
     snapshot.cache_time = getattr(service, "_cacheTime", None) or getattr(
         service, "_ViCareCachedService__cacheTime", None
     )
+    if device_id is not None:
+        snapshot.online = _read_online(cache, device_id)
     return snapshot
 
 
@@ -241,6 +266,7 @@ def shape_of(data: dict[str, ExtrasDevice]) -> int:
             sorted(
                 (
                     identifier,
+                    dev.online is not None,
                     tuple(
                         sorted(
                             (
@@ -506,7 +532,17 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
         core: dict[str, CoreDevice] = {}
         for identifier, (snap, dev) in read.items():
             core_coordinator = getattr(dev, "coordinator", None)
-            data[identifier] = self._settle(snap, core_coordinator, old.get(identifier), holding)
+            settled = self._settle(snap, core_coordinator, old.get(identifier), holding)
+            if (
+                settled is not snap
+                # None while the cache is empty, for example after a write
+                and snap.cache_time is not None
+                and not is_stale(snap.cache_time, max_age(core_coordinator))
+            ):
+                # An offline device may have no features any more. Its last
+                # values are kept for a while, the connection must not be.
+                settled = replace(settled, online=snap.online)
+            data[identifier] = settled
             core[identifier] = dev
         self._report_shared(hidden, data)
         self._log_availability()

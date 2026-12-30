@@ -23,6 +23,7 @@ Enabled by default:
 | Forced-from-schedule, energy saving (with reason), summer eco (deprecated, see below) | `heating.circuits.N.operating.programs.*` |
 | Boiler target temperature | `heating.boiler.temperature` |
 | API data from (diagnostic timestamp, one per device) | time of the core integration's last API fetch |
+| Connection (diagnostic, one per device) | `gateway.devices`: whether the gateway reports the device as online |
 
 Burner stops come in two windows: "total" counts since the counter reset,
 "last stops" covers the most recent stops, not a time span, so it can go
@@ -31,6 +32,12 @@ windows (`timeAllStops`, `timeLastStops`). These are duration sensors ("Burner
 runtime"), disabled by default.
 
 Each schedule also has a sensor *Schedule … today* with today's slots.
+
+*Connection* shows what Viessmann reports, for example for a wireless room
+control or a radiator thermostat with an empty battery. How long a lost
+connection takes to show up there is not known. A device can also be reported
+offline while its values still arrive. When the gateway itself is not reachable,
+the entity goes unavailable like all others.
 
 **Deprecated by Viessmann:** two of these values come from features the API
 marks as deprecated (removal announced for 2024-09-15), though some devices
@@ -101,7 +108,8 @@ stays a generic diagnostic.
 
 A circuit that does not report `status` gets no *Room temperature sensor
 status*. In automations check whether it is `connected`; it is not known which
-other values a room sensor reports.
+other values a room sensor reports. It stayed `connected` when a Vitotrol 100-E
+had no batteries, so use *Connection* of the room control for that.
 
 ## Other data points
 

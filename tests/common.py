@@ -22,6 +22,12 @@ def feature(name: str, properties: dict[str, Any] | None = None, **extra: Any) -
     return {"feature": name, "isEnabled": True, "properties": properties or {}, **extra}
 
 
+def gateway_devices(*devices: tuple[str, str]) -> dict[str, Any]:
+    """The list of a gateway: (device id, status)."""
+    value = [{"id": device_id, "status": status} for device_id, status in devices]
+    return feature("gateway.devices", {"devices": {"type": "DeviceList", "value": value}})
+
+
 def device(features: list[dict[str, Any]], identifier: str = "gw_dev", **kw: Any) -> ExtrasDevice:
     return ExtrasDevice(
         identifier, "E3 Vitodens 200", {f["feature"]: f for f in features},

@@ -1335,6 +1335,9 @@
       "circulation_schedule": {
         "name": "Zeitprogramm Zirkulation"
       },
+      "connection": {
+        "name": "Verbindung"
+      },
       "device_external_lock": {
         "name": "Externe Sperre Gerät"
       },

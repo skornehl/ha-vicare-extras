@@ -32,6 +32,7 @@ def _entry():
         "heating.boiler.temperature": feature("heating.boiler.temperature", {"value": num(50, "celsius")}),
     }
     dev = ExtrasDevice("7633107000000000_zigbee_0123456789abcdef", "E3 Vitodens 200", features, datetime(2026, 1, 1))
+    dev.online = False
     dev.array_status = {
         ("heating.power.consumption.total", "day"): "frozen",
         ("heating.gas.consumption.dhw", "week"): "inconsistent",
@@ -54,6 +55,7 @@ async def test_diagnostics_redacts_private_data() -> None:
         assert value not in text, value
     device = result["devices"][0]
     assert device["device"] == "device_1"
+    assert device["online"] is False
     # Ordinary values stay readable.
     assert device["features"]["heating.boiler.temperature"]["properties"]["value"]["value"] == 50
     assert result["options"] == {"calorific_value": 11.5}

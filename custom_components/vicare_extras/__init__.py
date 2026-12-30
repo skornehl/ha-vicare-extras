@@ -249,6 +249,8 @@ def expected_unique_ids(coordinator: ViCareExtrasCoordinator, identifier: str) -
     keys |= program_switch_keys(device, skip)
     keys |= cost_keys(coordinator, device)
     keys.add("api_data_from")
+    if device.online is not None:
+        keys.add("connection")
     return unique_ids(identifier, keys)
 
 

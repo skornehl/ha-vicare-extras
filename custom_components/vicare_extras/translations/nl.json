@@ -1335,6 +1335,9 @@
       "circulation_schedule": {
         "name": "Tijdprogramma circulatie"
       },
+      "connection": {
+        "name": "Verbinding"
+      },
       "device_external_lock": {
         "name": "Externe blokkering apparaat"
       },
