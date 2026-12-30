@@ -1,0 +1,94 @@
+blueprint:
+  name: "ViCare Extras: device offline"
+  description: >-
+    Sends a message when a device, for example a wireless room control or a
+    radiator thermostat, has been offline for a while, and another one when it
+    is connected again. Needs the *Connection* sensor of ViCare Extras; create
+    one automation per device. An outage of the gateway or of the Viessmann
+    cloud sends no message.
+  domain: automation
+  author: Sebastian Kornehl
+  source_url: https://github.com/skornehl/ha-vicare-extras/blob/main/blueprints/automation/vicare_extras/device_offline.yaml
+  homeassistant:
+    min_version: 2026.1.0
+  input:
+    connection_sensor:
+      name: Connection sensor
+      description: >-
+        The *Connection* sensor of the device, not *Zone connected* of a heating
+        circuit.
+      selector:
+        entity:
+          filter:
+            - integration: vicare_extras
+              domain: binary_sensor
+              device_class: connectivity
+    offline_for:
+      name: Offline for
+      description: >-
+        How long the device has to be offline before the message is sent.
+        Viessmann can report a device offline for a short time although it works.
+      default:
+        hours: 0
+        minutes: 30
+        seconds: 0
+      selector:
+        duration:
+    notify_action:
+      name: Notification
+      description: >-
+        What to do with the message, for example send it to your phone. Enter
+        `{{ message }}` as the message of the action.
+      selector:
+        action:
+    offline_message:
+      name: Message when offline
+      description: "`{{ device }}` is the name of the device."
+      default: "{{ device }} is offline."
+      selector:
+        text:
+          multiline: true
+    notify_connected:
+      name: Report when connected again
+      description: Runs the same action again when the device is back.
+      default: true
+      selector:
+        boolean:
+    connected_message:
+      name: Message when connected again
+      default: "{{ device }} is connected again."
+      selector:
+        text:
+          multiline: true
+
+mode: single
+max_exceeded: silent
+
+variables:
+  sensor: !input connection_sensor
+  device: "{{ device_name(sensor) }}"
+  notify_connected: !input notify_connected
+
+triggers:
+  - trigger: state
+    entity_id: !input connection_sensor
+    to: "off"
+    for: !input offline_for
+
+actions:
+  - variables:
+      message: !input offline_message
+  - alias: "Report that the device is offline"
+    sequence: !input notify_action
+  # Not a wait for a trigger: the device can be back before the notification is done.
+  # Without a message as well, so that an outage in between does not report the device again.
+  - alias: "Wait until the device is connected again"
+    wait_template: "{{ is_state(sensor, 'on') }}"
+  - if:
+      - condition: template
+        value_template: "{{ notify_connected }}"
+    then:
+      - variables:
+          message: !input connected_message
+      - alias: "Report that the device is connected again"
+        sequence: !input notify_action

@@ -151,6 +151,71 @@ automation:
           message: "{{ trigger.to_state.name }}: please check the boiler."
 ```
 
+### Notification when a device is offline
+
+Uses the *Connection* sensor, for example of a wireless room control with empty
+batteries. The message comes after 30 minutes offline, and a second one when the
+device is back.
+
+```yaml
+automation:
+  - alias: "Room control offline"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.my_room_control_connection
+        to: "off"
+        for: "00:30:00"
+    actions:
+      - action: notify.notify
+        data:
+          title: "Heating"
+          message: "The room control has been offline for 30 minutes."
+      - wait_template: "{{ is_state('binary_sensor.my_room_control_connection', 'on') }}"
+      - action: notify.notify
+        data:
+          title: "Heating"
+          message: "The room control is connected again."
+```
+
+- Use one automation per device: while it waits for one device to come back, it
+  does not report another.
+- The 30 minutes are a guide value. Viessmann can report a device offline although
+  it works, so do not leave the time out.
+- Whether and how fast a lost connection is noticed depends on Viessmann. It has
+  not been confirmed yet on a real device that the sensor changes while Home
+  Assistant is running, so try it once, for example by taking the batteries out.
+- When the gateway or the Viessmann cloud is not reachable, the sensor is
+  unavailable, not off. That sends no message, and the 30 minutes start again
+  afterwards.
+- Restarting Home Assistant, or changing or switching off the automation, ends the
+  waiting. If the device is offline at that moment, the message comes again after 30
+  minutes or not at all; then "connected again" is not sent either. Home Assistant
+  2026.10 leaves out a device that is offline at the start, so its sensor stays
+  unavailable until you reload the ViCare integration while the device is online.
+- Some devices have no *Connection* sensor, see [Sensors](entities.md#sensors).
+
+#### As a blueprint
+
+The same automation to fill in without YAML: choose the sensor, the time, the
+action that sends the message and the texts.
+
+[![Import the blueprint into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Fskornehl%2Fha-vicare-extras%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fvicare_extras%2Fdevice_offline.yaml)
+
+Enter `{{ message }}` as the message of the action, for example:
+
+```yaml
+action: notify.notify
+data:
+  title: "Heating"
+  message: "{{ message }}"
+```
+
+The [blueprint](../blueprints/automation/vicare_extras/device_offline.yaml) is not
+part of ViCare Extras as it is installed, and an update does not change it. To get
+a newer one, import it again.
+
 ### Holiday program from an all-day calendar event
 
 Schedules the program the day before an all-day event with "holiday" in its

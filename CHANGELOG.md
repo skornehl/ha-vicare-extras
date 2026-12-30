@@ -15,6 +15,9 @@ from which Home Assistant version on is listed under
 
 - *Connection* of each device (`gateway.devices`): whether the gateway reports it
   as online, for example a wireless room control with empty batteries. ([#124])
+- An example automation and a
+  [blueprint](docs/actions.md#notification-when-a-device-is-offline) that send a
+  message when a device is offline and when it is connected again. ([#126])
 
 ### Fixed
 
@@ -601,4 +604,5 @@ a login or API calls of its own.
 [#119]: https://github.com/skornehl/ha-vicare-extras/pull/119
 [#121]: https://github.com/skornehl/ha-vicare-extras/pull/121
 [#124]: https://github.com/skornehl/ha-vicare-extras/pull/124
+[#126]: https://github.com/skornehl/ha-vicare-extras/pull/126
 [#127]: https://github.com/skornehl/ha-vicare-extras/pull/127
