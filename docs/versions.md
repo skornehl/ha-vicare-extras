@@ -26,4 +26,4 @@ notes.
 | COP photovoltaic, SEER cooling, cooling hysteresis | 1.11 |
 | Current values in the report about new data points | 1.12 |
 | Costs per heating season, defrosting thermal energy | 1.13 |
-| Connection of each device | 1.14 |
+| Connection of each device, message when a device is offline | 1.14 |
