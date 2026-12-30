@@ -118,6 +118,15 @@ def test_blueprint_is_valid() -> None:
     assert blueprint.inputs["connection_sensor"]["selector"]["entity"]["filter"] == [
         {"integration": DOMAIN, "domain": ["binary_sensor"], "device_class": ["connectivity"]}
     ]
+    # With another type the form could not be filled in.
+    assert {key: next(iter(value["selector"])) for key, value in blueprint.inputs.items()} == {
+        "connection_sensor": "entity",
+        "offline_for": "duration",
+        "notify_action": "action",
+        "offline_message": "text",
+        "notify_connected": "boolean",
+        "connected_message": "text",
+    }
     # Every used input exists and none is left over.
     assert blueprint.inputs.keys() == yaml_util.extract_inputs(
         {key: value for key, value in data.items() if key != "blueprint"}
@@ -152,10 +161,10 @@ async def test_offline_and_connected_again(hass: HomeAssistant, start: Start, ex
     await _set(hass, STATE_OFF)
     await _wait(hass, 30)
     assert messages == [offline]
-    # An outage while the device is offline: no second message.
+    # An outage while the device is offline: no second message, however long it takes.
     await _set(hass, STATE_UNAVAILABLE)
     await _set(hass, STATE_OFF)
-    await _wait(hass, 31)
+    await _wait(hass, 7 * 24 * 60)
     assert messages == [offline]
 
     await _set(hass, STATE_ON)
@@ -201,14 +210,16 @@ async def test_without_a_message_when_connected_again(hass: HomeAssistant, start
     assert messages == [OFFLINE] * 2
 
 
-async def test_connected_again_during_the_notification(hass: HomeAssistant, start: Start) -> None:
+@pytest.mark.parametrize("example", [False, True], ids=["blueprint", "example"])
+async def test_connected_again_during_the_notification(hass: HomeAssistant, start: Start, example: bool) -> None:
     """The action is free to choose and can take a while."""
-    messages = await start(
-        notify_action=[
-            NOTIFY,
-            {"action": "test.device_is_back"},
-        ]
-    )
+    back = {"action": "test.device_is_back"}
+    if example:
+        config = _example()
+        config["actions"].insert(1, back)
+        messages = await start(config)
+    else:
+        messages = await start(notify_action=[NOTIFY, back])
 
     async def device_is_back(call: ServiceCall) -> None:
         hass.states.async_set(SENSOR, STATE_ON)
@@ -216,7 +227,8 @@ async def test_connected_again_during_the_notification(hass: HomeAssistant, star
     hass.services.async_register("test", "device_is_back", device_is_back)
     await _set(hass, STATE_OFF)
     await _wait(hass, 30)
-    assert messages == [OFFLINE, CONNECTED]
+    assert len(messages) == 2
+    assert "again" in messages[1]
 
 
 @pytest.mark.parametrize(
@@ -235,3 +247,4 @@ async def test_restart_while_offline(
     await _wait(hass, 31)
     assert messages == expected
     await _set(hass, STATE_ON)
+    assert messages == ([*expected, CONNECTED] if expected else [])

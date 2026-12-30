@@ -172,10 +172,7 @@ automation:
         data:
           title: "Heating"
           message: "The room control has been offline for 30 minutes."
-      - wait_for_trigger:
-          - trigger: state
-            entity_id: binary_sensor.my_room_control_connection
-            to: "on"
+      - wait_template: "{{ is_state('binary_sensor.my_room_control_connection', 'on') }}"
       - action: notify.notify
         data:
           title: "Heating"
@@ -192,9 +189,11 @@ automation:
 - When the gateway or the Viessmann cloud is not reachable, the sensor is
   unavailable, not off. That sends no message, and the 30 minutes start again
   afterwards.
-- Restarting Home Assistant or reloading the automations ends the waiting. If the
-  device is offline at that moment, the message can come again after 30 minutes or
-  not at all, and "connected again" is not sent.
+- Restarting Home Assistant, or changing or switching off the automation, ends the
+  waiting. If the device is offline at that moment, the message comes again after 30
+  minutes or not at all; then "connected again" is not sent either. Home Assistant
+  2026.10 leaves out a device that is offline at the start, so its sensor stays
+  unavailable until you reload the ViCare integration while the device is online.
 - Some devices have no *Connection* sensor, see [Sensors](entities.md#sensors).
 
 #### As a blueprint

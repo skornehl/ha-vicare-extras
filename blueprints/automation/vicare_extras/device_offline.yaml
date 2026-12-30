@@ -14,7 +14,9 @@ blueprint:
   input:
     connection_sensor:
       name: Connection sensor
-      description: The *Connection* sensor of the device.
+      description: >-
+        The *Connection* sensor of the device, not *Zone connected* of a heating
+        circuit.
       selector:
         entity:
           filter:
