@@ -29,7 +29,8 @@
   [schedules](actions.md#schedule-actions),
   [any API command](actions.md#vicare_extrasexecute_command),
   [old gas months](actions.md#vicare_extrasimport_gas_months),
-  [examples](actions.md#examples)
+  [examples](actions.md#examples),
+  [blueprint for an offline device](actions.md#as-a-blueprint)
 - [Values that moved into the core integration](core-overlap.md):
   [keeping the entity IDs](core-overlap.md#keeping-the-entity-ids)
 - [Reporting new data points](reporting-new-data-points.md)

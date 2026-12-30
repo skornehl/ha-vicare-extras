@@ -38,6 +38,11 @@ control or a radiator thermostat with an empty battery. How long a lost
 connection takes to show up there is not known. A device can also be reported
 offline while its values still arrive. When the gateway itself is not reachable,
 the entity goes unavailable like all others.
+A device the gateway does not list has no *Connection*. Before Home Assistant
+2026.10 the core does not read that list together with most devices, so a room
+control or a radiator thermostat has none there. For a message when a device is
+offline, see
+[Notification when a device is offline](actions.md#notification-when-a-device-is-offline).
 
 **Deprecated by Viessmann:** two of these values come from features the API
 marks as deprecated (removal announced for 2024-09-15), though some devices

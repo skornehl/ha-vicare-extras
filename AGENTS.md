@@ -110,6 +110,9 @@ The same in all of Sebastian's repositories.
   that is not known to be harmless. Text is shown only when it is made of its
   `_STATE_WORDS`; add a word there when a state is worth showing, but no word
   that can be a name or says whether somebody is at home. Values are never stored.
+- **Blueprint:** `blueprints/` is not in the ZIP. Users import it from `main`, so a
+  change counts from the merge on, not from a release; its path stays. Keep it in
+  step with the example in `docs/actions.md`.
 - **Settings page:** `www/vicare-extras-settings.js`; bump `PAGE_VERSION` in
   `settings_page.py` with every change to it, or an open page stays the old one.
 - **Gas diary, tariffs and costs:** bills, months and prices in tests are
