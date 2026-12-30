@@ -14,7 +14,7 @@ from typing import Any
 from .const import CONF_IMPORT_GAS, SUBENTRY_ELECTRICITY_TARIFF, SUBENTRY_GAS_TARIFF
 from .costs import CORE_LIST, CORE_SUMMARY, HEATING, HOT_WATER, KWH, M3, TOTAL
 from .descriptions import array_unit, has_enabled, prop, prop_unit
-from .power_check import ELECTRICITY, FUEL_CELL_PREFIX, GAS, PERIODS, Family, cools
+from .power_check import ELECTRICITY, FUEL_CELL_PREFIX, GAS, PERIODS, Family, cools, is_number
 
 type Features = Mapping[str, dict[str, Any]]
 
@@ -111,7 +111,7 @@ def _electricity_cools(features: Features) -> bool:
     cooling = enabled(features, f"{ELECTRICITY.prefix}cooling") or {}
     listed = [prop(cooling, period) for period in PERIODS]
     return cools(dict(features)) or any(
-        any(isinstance(v, (int, float)) and v > 0 for v in values) for values in listed if isinstance(values, list)
+        any(is_number(v) and v > 0 for v in values) for values in listed if isinstance(values, list)
     )
 
 

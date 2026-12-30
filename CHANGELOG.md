@@ -16,6 +16,15 @@ from which Home Assistant version on is listed under
 - *Connection* of each device (`gateway.devices`): whether the gateway reports it
   as online, for example a wireless room control with empty batteries. ([#124])
 
+### Fixed
+
+- A value that is no finite number (`NaN`, `Infinity`) or of another type than
+  expected, such as text for a temperature, is shown as unknown. On older
+  versions of Home Assistant it also kept other entities from updating. As
+  consumption of a day it is left out: it made the gas or electricity diary
+  unreadable, and with it all costs. A diary that was saved with such a day can
+  be read again. ([#127])
+
 ## [1.13.0] - 2026-12-29
 
 ### Added
@@ -592,3 +601,4 @@ a login or API calls of its own.
 [#119]: https://github.com/skornehl/ha-vicare-extras/pull/119
 [#121]: https://github.com/skornehl/ha-vicare-extras/pull/121
 [#124]: https://github.com/skornehl/ha-vicare-extras/pull/124
+[#127]: https://github.com/skornehl/ha-vicare-extras/pull/127

@@ -19,6 +19,7 @@ from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 import logging
+from math import isfinite
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -50,6 +51,7 @@ from .power_check import (
     TOLERANCE_SHARE,
     UNTRUSTED,
     UNVERIFIED,
+    is_number,
     period_anchor,
     period_label,
 )
@@ -66,9 +68,23 @@ def diary_store(hass: HomeAssistant, entry_id: str, kind: CostKind) -> Store[dic
 
 
 def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+    if not is_number(value) or value < 0:
         return None
     return round(float(value), 3)
+
+
+def _stored(value: Any) -> float | None:
+    """A number of a saved diary, None for one that was not finite: it is stored as null."""
+    number = None if value is None else float(value)
+    return number if number is not None and isfinite(number) else None
+
+
+def _stored_by_name(values: Mapping[str, Any]) -> dict[str, float]:
+    return {str(name): number for name, value in values.items() if (number := _stored(value)) is not None}
+
+
+def _stored_by_day(values: Mapping[str, Any]) -> dict[date, float]:
+    return {date.fromisoformat(day): number for day, number in _stored_by_name(values).items()}
 
 
 def _moved_on(values: list[tuple[int, float]], labels: list[str], stored: Mapping[str, float]) -> bool:
@@ -237,7 +253,7 @@ class Circuit:
     def _read_days(self, feature: dict[str, Any], today: date, careful: bool = False) -> tuple[bool, bool]:
         """Whether a closed day changed, and whether the list can be used."""
         values = self._values(feature, "day")
-        labels = [period_label("day", today, i) for i in range(len(values) + 8)]
+        labels = [period_label("day", today, i) for i in range(max((i for i, _ in values), default=0) + 9)]
         listed = {d.isoformat(): m.value for d, m in self.days.items() if m.source == LIST}
         if not values or not _moved_on(values, labels, listed) or (careful and _behind(values, labels, listed)):
             return False, False
@@ -442,25 +458,29 @@ class Circuit:
 
     @classmethod
     def load(cls, data: dict[str, Any]) -> Circuit:
-        running_day, last_running = data["running_day"], data["last_running"]
+        # A value that was not finite is left out: the rest of the diary is still right.
+        running_day = data["running_day"]
+        running = _stored(running_day[1]) if running_day else None
         return cls(
             days={
                 # index() refuses a source it does not know.
-                date.fromisoformat(day): Measured(float(value), SOURCES[SOURCES.index(source)], bool(complete))
+                date.fromisoformat(day): Measured(number, SOURCES[SOURCES.index(source)], bool(complete))
                 for day, (value, source, complete) in data["days"].items()
+                if (number := _stored(value)) is not None
             },
-            months={str(k): float(v) for k, v in data["months"].items()},
-            years={str(k): float(v) for k, v in data["years"].items()},
-            imported={str(k): float(v) for k, v in data.get("imported", {}).items()},
+            months=_stored_by_name(data["months"]),
+            years=_stored_by_name(data["years"]),
+            imported=_stored_by_name(data.get("imported", {})),
             rejected={date.fromisoformat(k): str(v) for k, v in data["rejected"].items()},
-            running_day=(date.fromisoformat(running_day[0]), float(running_day[1])) if running_day else None,
+            running_day=(date.fromisoformat(running_day[0]), running) if running is not None else None,
             running_months={
-                str(label): (float(value), date.fromisoformat(seen))
+                str(label): (number, date.fromisoformat(seen))
                 for label, (value, seen) in data["running_months"].items()
+                if (number := _stored(value)) is not None
             },
-            last_running=None if last_running is None else float(last_running),
+            last_running=_stored(data["last_running"]),
             doubtful=bool(data.get("doubtful", False)),
-            doubted={date.fromisoformat(d): float(v) for d, v in data.get("doubted", {}).items()},
+            doubted=_stored_by_day(data.get("doubted", {})),
             unsure={str(label) for label in data.get("unsure", [])},
             listed_on=date.fromisoformat(data["listed_on"]) if data.get("listed_on") else None,
             unchecked=date.fromisoformat(data["unchecked"]) if data.get("unchecked") else None,
@@ -660,10 +680,7 @@ class Device:
             total_for_good=bool(data.get("total_for_good", False)),
             recorder_read=date.fromisoformat(read) if read else None,
             last_seen=date.fromisoformat(seen) if seen else None,
-            kept={
-                str(name): {date.fromisoformat(day): float(cost) for day, cost in days.items()}
-                for name, days in data["kept"].items()
-            },
+            kept={str(name): _stored_by_day(days) for name, days in data["kept"].items()},
             removed={str(name): {str(label) for label in labels} for name, labels in data.get("removed", {}).items()},
         )
 
@@ -686,7 +703,7 @@ class Diary:
         """
         diary = cls(kind)
         diary.devices = {str(key): Device.load(item, kind.steps) for key, item in data["devices"].items()}
-        diary.factors = {str(key): float(factor) for key, factor in data.get("factors", {}).items()}
+        diary.factors = _stored_by_name(data.get("factors", {}))
         return diary
 
     def dump(self) -> dict[str, Any]:

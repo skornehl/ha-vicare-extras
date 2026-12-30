@@ -47,7 +47,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .coordinator import ExtrasDevice, fetch_date
 from .descriptions import array_unit, prop
-from .power_check import ELECTRICITY, OK, Family, period_anchor
+from .power_check import ELECTRICITY, OK, Family, is_number, period_anchor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,7 +76,7 @@ def closed_days(feature: dict[str, Any]) -> list[tuple[date, float]]:
     days = [
         (date.fromordinal(anchor.toordinal() - i), float(v))
         for i, v in enumerate(values)
-        if i >= 1 and isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0
+        if i >= 1 and is_number(v) and v >= 0
     ]
     return sorted(days)
 
@@ -294,5 +294,8 @@ class DailyStatistics:
         for row in result.get(sid) or []:
             start = row["start"]
             start_dt = dt_util.utc_from_timestamp(start) if isinstance(start, (int, float)) else start
-            stored.append((row_day(start_dt), float(row.get("state") or 0.0), float(row.get("sum") or 0.0)))
+            value, total = row.get("state") or 0.0, row.get("sum") or 0.0
+            # An infinite day would stay in every sum after it.
+            if is_number(value) and is_number(total):
+                stored.append((row_day(start_dt), float(value), float(total)))
         return stored

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from itertools import pairwise
 import logging
+import math
 
 import pytest
 
@@ -15,6 +16,7 @@ from homeassistant.components.recorder.statistics import (
 )
 from homeassistant.util import dt as dt_util
 
+from custom_components.vicare_extras import statistics_import
 from custom_components.vicare_extras.coordinator import ExtrasDevice
 from custom_components.vicare_extras.power_check import (
     ELECTRICITY,
@@ -185,6 +187,20 @@ async def test_missing_day_keeps_its_stored_value(recorder_mock, hass) -> None:
     sums = [r["sum"] for r in rows]
     assert all(b > a for a, b in pairwise(sums))
     assert rows[-1]["sum"] == round(sum(DAYS[1:]), 3)
+
+
+async def test_an_infinite_stored_day_does_not_stay_in_the_sums(recorder_mock, hass, monkeypatch) -> None:
+    """An earlier version stored it."""
+    sid = statistic_id("gw_dev", "heating")
+    days = list(DAYS)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(statistics_import, "is_number", lambda value: value is not None)
+        days[2] = math.inf
+        await _run(hass, DailyStatistics(hass, [ELECTRICITY]), _device(_power("heating", days, "2026-12-04T11:10:21Z")))
+    assert (await _rows(hass, sid))[-1]["sum"] == math.inf
+    days[2] = math.nan
+    await _run(hass, DailyStatistics(hass, [ELECTRICITY]), _device(_power("heating", days, "2026-12-04T12:00:00Z")))
+    assert (await _rows(hass, sid))[-1]["sum"] == round(sum(DAYS[1:]) - DAYS[2], 3)
 
 
 async def test_unchanged_window_is_written_again_after_the_retry_time(recorder_mock, hass, monkeypatch) -> None:

@@ -95,6 +95,7 @@ from .costs import (
 from .diary import Device, Diary, diary_store
 from .electricity_file import ElectricityFile
 from .meter_book import MeterBook, price_mark
+from .power_check import is_number
 from .price_book import PriceBook
 from .statistics_import import (
     CIRCUITS,
@@ -989,7 +990,7 @@ class CostTracker:
                     # "Adjust sum". That changes the sum only, not the value of the day.
                     state = max(total - before, 0.0)
                 before = total
-                if (day := stored_day(start)) < today:
+                if (day := stored_day(start)) < today and is_number(state):
                     circuit.set_day(day, Measured(round(state, 4), OWN))
             return
         days, rejected = core_days(rows, source, self.kind.steps[device.unit], today)
@@ -1025,6 +1026,8 @@ class CostTracker:
         for sid, part in sids.items():
             for row, (cost, _) in stored[sid].items():
                 day = stored_day(row)
+                if not is_number(cost):
+                    continue
                 if day < today and (day not in known[part] or (part == "total" and day in unknown)):
                     device.kept.setdefault(part, {})[day] = cost
                     unknown.add(day)
@@ -1107,7 +1110,7 @@ class CostTracker:
         unknown = {
             day: state
             for start, (state, _) in rows.items()
-            if (day := stored_day(start)) not in values and month_label(day) not in removed
+            if is_number(state) and (day := stored_day(start)) not in values and month_label(day) not in removed
         }
         if unknown:
             device.kept.setdefault(part, {}).update(unknown)
@@ -1131,7 +1134,10 @@ class CostTracker:
         late = {
             start: state
             for start, (state, _) in rows.items()
-            if start > end and stored_day(start) > newest and self.today - stored_day(start) < READ_AGAIN
+            if is_number(state)
+            and start > end
+            and stored_day(start) > newest
+            and self.today - stored_day(start) < READ_AGAIN
         }
         if not late:
             return target

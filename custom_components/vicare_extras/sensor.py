@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime
+from math import isfinite
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -62,9 +63,8 @@ class ViCareExtrasSensor(ViCareExtrasEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         value = self._raw_value()
-        if isinstance(value, bool):
-            return str(value).lower()
-        return value
+        # Also what was worked out from huge numbers: Home Assistant refuses it.
+        return None if isinstance(value, float) and not isfinite(value) else value
 
 
 class ViCareExtrasApiDataSensor(ViCareExtrasBaseEntity, SensorEntity):
