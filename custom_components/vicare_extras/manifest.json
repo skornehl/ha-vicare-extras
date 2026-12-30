@@ -17,5 +17,5 @@
   "issue_tracker": "https://github.com/skornehl/ha-vicare-extras/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.14.0-beta202612301040-21a6e3d"
+  "version": "1.14.0"
 }

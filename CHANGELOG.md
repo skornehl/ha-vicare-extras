@@ -11,6 +11,8 @@ from which Home Assistant version on is listed under
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-30
+
 ### Added
 
 - *Connection* of each device (`gateway.devices`): whether the gateway reports it
@@ -502,7 +504,8 @@ such as heat production, malfunction and messages, burner stop reasons, legionel
 protection, holiday programs and schedules. It reads the data of the core, without
 a login or API calls of its own.
 
-[Unreleased]: https://github.com/skornehl/ha-vicare-extras/compare/v1.13.0...main
+[Unreleased]: https://github.com/skornehl/ha-vicare-extras/compare/v1.14.0...main
+[1.14.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.13.0...v1.14.0
 [1.13.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.12.0...v1.13.0
 [1.12.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.11.0...v1.12.0
 [1.11.0]: https://github.com/skornehl/ha-vicare-extras/compare/v1.10.0...v1.11.0
