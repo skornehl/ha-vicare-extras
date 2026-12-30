@@ -19,10 +19,11 @@ from which Home Assistant version on is listed under
 ### Fixed
 
 - A value that is no finite number (`NaN`, `Infinity`) or of another type than
-  expected, such as text for a temperature, is shown as unknown and no longer
-  keeps other entities from updating. As consumption of a day it is left out: it
-  made the gas or electricity diary unreadable, and with it all costs. A diary
-  that was saved with such a day can be read again. ([#126])
+  expected, such as text for a temperature, is shown as unknown. On older
+  versions of Home Assistant it also kept other entities from updating. As
+  consumption of a day it is left out: it made the gas or electricity diary
+  unreadable, and with it all costs. A diary that was saved with such a day can
+  be read again. ([#127])
 
 ## [1.13.0] - 2026-12-29
 
@@ -600,4 +601,4 @@ a login or API calls of its own.
 [#119]: https://github.com/skornehl/ha-vicare-extras/pull/119
 [#121]: https://github.com/skornehl/ha-vicare-extras/pull/121
 [#124]: https://github.com/skornehl/ha-vicare-extras/pull/124
-[#126]: https://github.com/skornehl/ha-vicare-extras/pull/126
+[#127]: https://github.com/skornehl/ha-vicare-extras/pull/127

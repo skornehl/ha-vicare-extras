@@ -294,5 +294,8 @@ class DailyStatistics:
         for row in result.get(sid) or []:
             start = row["start"]
             start_dt = dt_util.utc_from_timestamp(start) if isinstance(start, (int, float)) else start
-            stored.append((row_day(start_dt), float(row.get("state") or 0.0), float(row.get("sum") or 0.0)))
+            value, total = row.get("state") or 0.0, row.get("sum") or 0.0
+            # An infinite day would stay in every sum after it.
+            if is_number(value) and is_number(total):
+                stored.append((row_day(start_dt), float(value), float(total)))
         return stored

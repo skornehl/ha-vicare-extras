@@ -166,6 +166,12 @@ def test_a_list_with_nan_can_stand_still() -> None:
     assert status(TODAY + timedelta(days=1)) != OK
 
 
+def test_a_huge_whole_number_can_be_saved() -> None:
+    check = ArrayCheck()
+    check.update("gw_dev", {GAS_HEATING: consumption(GAS_HEATING, local(TODAY), [0.5, 2**70])})
+    assert json_loads(json_bytes(check.dump()))["arrays"][f"gw_dev|{GAS_HEATING}|day"]["values"] == [0.5, 2.0**70]
+
+
 @pytest.mark.parametrize("bad", [math.inf, math.nan, True, "5"])
 def test_a_bad_value_is_no_cooling(bad: Any) -> None:
     """Once a device cooled, its total counts for good."""

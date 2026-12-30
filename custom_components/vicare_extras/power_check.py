@@ -172,7 +172,8 @@ def _array(f: dict[str, Any] | None, period: str) -> list[Any] | None:
     if not isinstance(value, list) or not value:
         return None
     # NaN is not equal to itself: the array would seem to move on every time.
-    return [v if is_number(v) else None for v in value]
+    # And a whole number of more than 64 bits could not be saved.
+    return [float(v) if is_number(v) else None for v in value]
 
 
 def is_number(value: Any) -> TypeGuard[int | float]:

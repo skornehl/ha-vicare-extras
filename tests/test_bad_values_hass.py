@@ -12,7 +12,7 @@ from homeassistant.components.recorder.models import StatisticData, StatisticMea
 from homeassistant.components.recorder.statistics import async_add_external_statistics
 from homeassistant.const import STATE_UNKNOWN
 
-from custom_components.vicare_extras.const import DOMAIN
+from custom_components.vicare_extras.const import CONF_IMPORT_GAS, DOMAIN
 
 from .common import feature, num
 from .gas_setup import add_gas_statistic, local, rows, tariff
@@ -140,10 +140,18 @@ async def test_infinite_costs_in_the_recorder_are_not_taken_over(setup, hass_sto
     assert (await rows(setup.hass, TOTAL))[-1]["sum"] < 10_000
 
 
-async def test_infinite_gas_in_the_recorder_is_not_taken_over(setup, hass_storage) -> None:  # noqa: F811
+@pytest.mark.parametrize("daily", [False, True])
+async def test_infinite_gas_in_the_recorder_is_not_taken_over(setup, hass_storage, daily) -> None:  # noqa: F811
+    """Also with our daily statistic on, which keeps the days the diary does not know."""
     sid = f"vicare_extras:{IDENT}_gas_heating"
     add_gas_statistic(setup.hass, sid, {date(2025, 2, 1): 4.0, date(2025, 2, 2): math.inf, date(2025, 2, 3): 5.0})
-    await setup.start(tariff("2025-01-01"))
+    # Before the first day of the diary
+    add_gas_statistic(setup.hass, f"vicare_extras:{IDENT}_gas_total", {date(2023, 1, 1): 4.0, date(2023, 1, 2): math.inf})
+    await setup.start(tariff("2025-01-01"), options={CONF_IMPORT_GAS: daily})
     assert await setup.hass.config_entries.async_unload(setup.entry.entry_id)
     days = hass_storage[DIARY]["data"]["devices"][IDENT]["circuits"]["heating"]["days"]
     assert {day: value for day, (value, _, _) in days.items() if day < "2025-03"} == {"2025-02-01": 4.0, "2025-02-03": 5.0}
+    if daily:
+        for circuit in ("heating", "total"):
+            stored = await rows(setup.hass, f"vicare_extras:{IDENT}_gas_{circuit}")
+            assert stored and all(math.isfinite(row["state"]) and math.isfinite(row["sum"]) for row in stored)
