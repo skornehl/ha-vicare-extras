@@ -11,6 +11,11 @@ from which Home Assistant version on is listed under
 
 ## [Unreleased]
 
+### Added
+
+- *Connection* of each device (`gateway.devices`): whether the gateway reports it
+  as online, for example a wireless room control with empty batteries. ([#124])
+
 ## [1.13.0] - 2026-12-29
 
 ### Added
@@ -586,3 +591,4 @@ a login or API calls of its own.
 [#115]: https://github.com/skornehl/ha-vicare-extras/pull/115
 [#119]: https://github.com/skornehl/ha-vicare-extras/pull/119
 [#121]: https://github.com/skornehl/ha-vicare-extras/pull/121
+[#124]: https://github.com/skornehl/ha-vicare-extras/pull/124

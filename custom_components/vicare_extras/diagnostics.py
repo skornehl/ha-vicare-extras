@@ -74,6 +74,7 @@ async def async_get_config_entry_diagnostics(
                 "model": device.model,
                 "cache_time": device.cache_time.isoformat() if device.cache_time else None,
                 "data_present": bool(device.features),
+                "online": device.online,
                 "stale_after_seconds": max_age(core).total_seconds(),
                 "core_last_update_success": getattr(core, "last_update_success", None),
                 "skipped_for_core": sorted(skip),

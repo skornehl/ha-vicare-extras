@@ -1335,6 +1335,9 @@
       "circulation_schedule": {
         "name": "Schedule circulation"
       },
+      "connection": {
+        "name": "Connection"
+      },
       "device_external_lock": {
         "name": "External lock device"
       },
