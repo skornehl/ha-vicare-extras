@@ -71,12 +71,13 @@ The same in all of Sebastian's repositories.
   gh workflow run release.yml --ref main -f version=X.Y.Z -f target_sha=<sha> -F notes=@notes.md
   ```
 
-  It checks version, checks, ZIP and notes, adds the support badges (leave them
-  out of the notes), attaches `vicare_extras.zip` to a draft and publishes it as
-  the last step. `-f dry_run=true` stops before the draft; the result is an
-  artifact of the run. When it fails before publishing it deletes its draft and
-  the version can be used again; when publishing itself fails, it says what to
-  look at.
+  It checks version, checks, ZIP and notes, adds the `## Support` section with its
+  paragraph and the badges (leave them out of the notes), attaches
+  `vicare_extras.zip` to a draft and publishes it as the last step.
+  `-f dry_run=true` stops before the draft; the final notes are in the summary
+  of the run, and with the ZIP in its artifact. When it fails before publishing
+  it deletes its draft and the version can be used again; when publishing itself
+  fails, it says what to look at.
 - **Published is final:** with immutable releases the tag and the ZIP of a
   published release cannot be changed, only its title and notes, and the
   version number stays used even when the release is deleted. A mistake needs a
@@ -85,8 +86,9 @@ The same in all of Sebastian's repositories.
 - **Workflow files must be those of `main`:** GitHub refuses the workflow's
   token otherwise. When they changed on `main` after the version, release the
   current commit of `main`. Only for an old release branch create a draft by
-  hand with `--target <sha>` (a beta with `--prerelease`) and the badges in its
-  notes, attach the ZIP, then publish with `--latest=false`.
+  hand with `--target <sha>` (a beta with `--prerelease`) and the `## Support`
+  section with the badges in its notes, attach the ZIP, then publish with
+  `--latest=false`.
 - **Beta:** the same way and with the same command, but `[Unreleased]` stays.
   `release.yml` makes it a pre-release because of its version, which is
   `X.Y.Z-beta<YYYYMMDDHHMM>-<short hash>`, for example `1.10.0-beta202612210930-62e8d0f`: the time in UTC, the hash of the

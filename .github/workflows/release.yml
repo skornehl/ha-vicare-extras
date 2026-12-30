@@ -142,7 +142,7 @@ jobs:
           diff <(git ls-files | LC_ALL=C sort) <(unzip -Z1 "$zip" | grep -v '/$' | LC_ALL=C sort)
           unzip -p "$zip" manifest.json | cmp - manifest.json
 
-      # The README's support badges at the end of the notes, unless the notes have them.
+      # The support section at the end of the notes, with the README's badges, unless the notes have it.
       - name: Write the notes
         env:
           NOTES: ${{ inputs.notes }}
@@ -152,6 +152,9 @@ jobs:
             exit 1
           fi
           notes=$(printf '%s' "$NOTES")
+          if ! grep -qE '^## Support[[:space:]]*$' <<< "$notes"; then
+            notes+=$'\n\n## Support\nIf ViCare Extras helps you, I would be very grateful if you would consider a small donation. Thank you!'
+          fi
           badges=""
           case "$notes" in *buymeacoffee.com*) ;; *) badges=$(grep -m1 '^\[!\[Buy Me a Coffee\]' README.md) ;; esac
           case "$notes" in *paypal.me*) ;; *) badges="${badges:+$badges }$(grep -m1 '^\[!\[PayPal\]' README.md)" ;; esac
