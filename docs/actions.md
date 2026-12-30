@@ -183,9 +183,8 @@ automation:
   does not report another.
 - The 30 minutes are a guide value. Viessmann can report a device offline although
   it works, so do not leave the time out.
-- Whether and how fast a lost connection is noticed depends on Viessmann. It has
-  not been confirmed yet on a real device that the sensor changes while Home
-  Assistant is running, so try it once, for example by taking the batteries out.
+- Whether and how fast a lost connection is noticed depends on Viessmann, so try it
+  once, for example by taking the batteries out.
 - When the gateway or the Viessmann cloud is not reachable, the sensor is
   unavailable, not off. That sends no message, and the 30 minutes start again
   afterwards.
