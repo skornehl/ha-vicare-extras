@@ -43,11 +43,14 @@ def async_add_dynamic_entities(
     entry: ViCareExtrasConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
     factory: Callable[[ViCareExtrasCoordinator, ExtrasDevice], Iterable[Entity]],
+    *,
+    without_features: bool = False,
 ) -> None:
     """Add entities now and whenever devices or features appear later.
 
     Rebuilt only when the coordinator's shape (devices, features, properties)
-    changes; devices without current data are skipped until they have some.
+    changes; devices without current data are skipped until they have some,
+    unless the factory asks for them (`without_features`).
     """
     coordinator = entry.runtime_data
     known: set[str] = set()
@@ -60,7 +63,7 @@ def async_add_dynamic_entities(
         last_shape[0] = coordinator.shape
         new: list[Entity] = []
         for device in list((coordinator.data or {}).values()):
-            if not device.features:
+            if not device.features and not without_features:
                 continue
             for entity in factory(coordinator, device):
                 if entity.unique_id is not None and entity.unique_id not in known:

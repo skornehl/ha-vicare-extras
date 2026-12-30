@@ -27,9 +27,10 @@ PARALLEL_UPDATES = 0
 
 
 def _entities(coordinator: ViCareExtrasCoordinator, dev: ExtrasDevice) -> Iterable[Entity]:
-    for spec in device_specs(coordinator, dev):
-        if spec.platform == "binary_sensor":
-            yield ViCareExtrasBinarySensor(coordinator, dev, spec)
+    if dev.features:
+        for spec in device_specs(coordinator, dev):
+            if spec.platform == "binary_sensor":
+                yield ViCareExtrasBinarySensor(coordinator, dev, spec)
     if dev.online is not None:
         yield ViCareExtrasConnectionSensor(coordinator, dev)
 
@@ -39,7 +40,8 @@ async def async_setup_entry(
     entry: ViCareExtrasConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    async_add_dynamic_entities(entry, async_add_entities, _entities)
+    # A device can be offline and without features when Home Assistant starts.
+    async_add_dynamic_entities(entry, async_add_entities, _entities, without_features=True)
 
 
 class ViCareExtrasBinarySensor(ViCareExtrasEntity, BinarySensorEntity):

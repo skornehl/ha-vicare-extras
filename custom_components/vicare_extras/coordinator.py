@@ -535,7 +535,8 @@ class ViCareExtrasCoordinator(DataUpdateCoordinator[dict[str, ExtrasDevice]]):
             settled = self._settle(snap, core_coordinator, old.get(identifier), holding)
             if (
                 settled is not snap
-                and snap.online is not None
+                # None while the cache is empty, for example after a write
+                and snap.cache_time is not None
                 and not is_stale(snap.cache_time, max_age(core_coordinator))
             ):
                 # An offline device may have no features any more. Its last
