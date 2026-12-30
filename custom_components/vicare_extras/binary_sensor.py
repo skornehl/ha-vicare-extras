@@ -14,7 +14,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import ExtrasDevice, ViCareExtrasConfigEntry, ViCareExtrasCoordinator
-from .descriptions import Spec
+from .descriptions import Spec, as_bool
 from .entity import (
     ViCareExtrasBaseEntity,
     ViCareExtrasEntity,
@@ -56,8 +56,7 @@ class ViCareExtrasBinarySensor(ViCareExtrasEntity, BinarySensorEntity):
 
     @property
     def is_on(self) -> bool | None:
-        value = self._raw_value()
-        return None if value is None else bool(value)
+        return as_bool(self._raw_value())
 
 
 class ViCareExtrasConnectionSensor(ViCareExtrasBaseEntity, BinarySensorEntity):

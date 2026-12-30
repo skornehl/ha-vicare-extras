@@ -72,6 +72,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from math import isfinite
 from typing import Any, TypeGuard
 
 from homeassistant.util import dt as dt_util
@@ -168,11 +169,24 @@ def _array(f: dict[str, Any] | None, period: str) -> list[Any] | None:
         return None
     p = (f.get("properties") or {}).get(period)
     value = p.get("value") if isinstance(p, dict) else None
-    return value if isinstance(value, list) and value else None
+    if not isinstance(value, list) or not value:
+        return None
+    # NaN is not equal to itself: the array would seem to move on every time.
+    return [v if is_number(v) else None for v in value]
 
 
-def _number(value: Any) -> TypeGuard[int | float]:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+def is_number(value: Any) -> TypeGuard[int | float]:
+    """Whether a value from outside is a finite number.
+
+    Python reads NaN and Infinity in JSON, Home Assistant refuses them as a
+    state and stores them as null.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return isfinite(value)
+    except OverflowError:
+        return False  # a whole number that is no float any more
 
 
 def _cannot_have_shifted(values: list[Any]) -> bool:
@@ -185,7 +199,7 @@ def _cannot_have_shifted(values: list[Any]) -> bool:
     closed = values[1:]
     if any(v != closed[0] for v in closed):
         return True
-    return len(values) > 1 and _number(values[0]) and _number(values[1]) and values[0] > values[1]
+    return len(values) > 1 and is_number(values[0]) and is_number(values[1]) and values[0] > values[1]
 
 
 def cools(features: dict[str, dict[str, Any]]) -> bool:
@@ -194,7 +208,7 @@ def cools(features: dict[str, dict[str, Any]]) -> bool:
     if not f or not f.get("isEnabled", True):
         return False
     return any(
-        isinstance(p, dict) and _number(p.get("value")) and p["value"] > 0
+        isinstance(p, dict) and is_number(p.get("value")) and p["value"] > 0
         for p in (f.get("properties") or {}).values()
     )
 
@@ -240,7 +254,7 @@ def adds_up(
     compared = False
     for i in range(1, min(len(v) for v in (total, *parts))):
         column = [total[i], *(v[i] for v in parts)]
-        if not all(_number(v) for v in column):
+        if not all(is_number(v) for v in column):
             continue
         diff = total[i] - sum(v[i] for v in parts)
         tolerance = max(TOLERANCE, abs(total[i]) * TOLERANCE_SHARE)
@@ -265,7 +279,7 @@ def rolls_up(
         return None
     count = anchor.weekday() + 1 if finer == "day" else anchor.month
     part = small[:count]
-    if len(part) < count or not all(_number(v) for v in part) or not _number(big[0]):
+    if len(part) < count or not all(is_number(v) for v in part) or not is_number(big[0]):
         return None
     if big[0] == 0 and not any(part):
         return None
@@ -274,7 +288,7 @@ def rolls_up(
     if abs(ahead) <= tolerance:
         return True
     if family.lags:
-        largest_day = max((v for v in _array(f, "day") or [] if _number(v)), default=0)
+        largest_day = max((v for v in _array(f, "day") or [] if is_number(v)), default=0)
         if ahead <= tolerance + LAG_DAYS * largest_day:
             return None
     return False
@@ -300,7 +314,7 @@ def running_adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | 
     """
     total_f = features.get(POWER_PREFIX + "total")
     total = _array(total_f, period)
-    if total_f is None or total is None or not _number(total[0]):
+    if total_f is None or total is None or not is_number(total[0]):
         return None
     anchor, ts = period_anchor(total_f), _timestamp(total_f)
     if anchor is None or ts is None:
@@ -317,7 +331,7 @@ def running_adds_up(features: dict[str, dict[str, Any]], period: str) -> bool | 
         part_anchor, part_ts = period_anchor(f), _timestamp(f)
         if part_anchor is None or period_label(period, part_anchor, 0) != label:
             return None
-        if part_ts is None or part_ts > ts or not _number(values[0]):
+        if part_ts is None or part_ts > ts or not is_number(values[0]):
             return None
         parts += values[0]
     return bool(total[0] >= parts - max(TOLERANCE, parts * TOLERANCE_SHARE))
@@ -338,7 +352,7 @@ def running_cop_plausible(features: dict[str, dict[str, Any]], circuit: str) -> 
         return None
     current = (heat.get("properties") or {}).get("currentDay")
     produced = current.get("value") if isinstance(current, dict) else None
-    if not _number(produced) or produced < MIN_HEAT_KWH or not _number(used[0]):
+    if not is_number(produced) or produced < MIN_HEAT_KWH or not is_number(used[0]):
         return None
     power_ts, heat_ts = _timestamp(power), _timestamp(heat)
     if power_ts is None or heat_ts is None or power_ts < heat_ts:

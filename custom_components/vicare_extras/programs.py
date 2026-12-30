@@ -15,7 +15,7 @@ from homeassistant.components.switch import SwitchEntity
 
 from .commands import async_execute
 from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
-from .descriptions import prop
+from .descriptions import as_bool, prop
 from .entity import ViCareExtrasBaseEntity
 
 _FORCED = re.compile(r"heating\.circuits\.(\d+)\.operating\.programs\.forcedLastFromSchedule")
@@ -59,8 +59,7 @@ class HoldScheduleProgramSwitch(ViCareExtrasBaseEntity, SwitchEntity):
     @property
     def is_on(self) -> bool | None:
         f = self.feature(self._feature_name)
-        active = None if f is None else prop(f, "active")
-        return None if active is None else bool(active)
+        return None if f is None else as_bool(prop(f, "active"))
 
     async def _run(self, command: str, active: bool) -> None:
         await async_execute(

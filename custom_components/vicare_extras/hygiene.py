@@ -22,7 +22,7 @@ from homeassistant.const import EntityCategory, UnitOfTemperature
 
 from .commands import async_execute, validation_error
 from .coordinator import ExtrasDevice, ViCareExtrasCoordinator
-from .descriptions import prop
+from .descriptions import as_bool, as_number, prop
 from .entity import ViCareExtrasBaseEntity
 
 F_HYGIENE = "heating.dhw.hygiene"
@@ -65,6 +65,12 @@ def hygiene_keys(device: ExtrasDevice, skip: Collection[str] = ()) -> set[str]:
     }
 
 
+def _part_of_time(value: Any, end: int) -> int | None:
+    """An hour or a minute; None if it is none."""
+    number = as_number(value)
+    return int(number) if number is not None and 0 <= number < end else None
+
+
 def is_daily(weekdays: list[str]) -> bool:
     """No weekday or all seven: the trigger runs every day."""
     return len(weekdays) in (0, len(WEEKDAYS))
@@ -100,7 +106,10 @@ class HygieneEntity(ViCareExtrasBaseEntity):
         f = self.feature(F_TRIGGER)
         if f is None:
             return None, None, []
-        return prop(f, "startHour"), prop(f, "startMinute"), list(prop(f, "weekdays") or [])
+        # Weekdays that are none stay in the list: without them it would say "daily".
+        days = prop(f, "weekdays")
+        days = [] if days is None else days if isinstance(days, list) else [days]
+        return _part_of_time(prop(f, "startHour"), 24), _part_of_time(prop(f, "startMinute"), 60), [*map(str, days)]
 
     def require_enabled(self) -> None:
         f = self.feature(F_HYGIENE)
@@ -137,8 +146,7 @@ class HygieneSwitch(HygieneEntity, SwitchEntity):
     @property
     def is_on(self) -> bool | None:
         f = self.feature(F_HYGIENE)
-        enabled = None if f is None else prop(f, "enabled")
-        return None if enabled is None else bool(enabled)
+        return None if f is None else as_bool(prop(f, "enabled"))
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self.run(F_HYGIENE, "setEnabled", {"enabled": True}, {"enabled": True})
@@ -172,13 +180,14 @@ class HygieneTemperature(HygieneEntity, NumberEntity):
     _attr_mode = NumberMode.BOX
 
     def _constraints(self) -> dict[str, Any]:
-        f = self.feature(F_TEMP) or {}
-        cmd = (f.get("commands") or {}).get("setTemperature") or {}
-        return ((cmd.get("params") or {}).get("targetTemperature") or {}).get("constraints") or {}
+        found: Any = self.feature(F_TEMP)
+        for key in ("commands", "setTemperature", "params", "targetTemperature", "constraints"):
+            found = found.get(key) if isinstance(found, dict) else None
+        return found if isinstance(found, dict) else {}
 
     def _constraint(self, name: str, default: float) -> float:
-        value: float = self._constraints().get(name, default)
-        return value
+        value = as_number(self._constraints().get(name))
+        return default if value is None else value
 
     @property
     def native_min_value(self) -> float:
@@ -195,7 +204,7 @@ class HygieneTemperature(HygieneEntity, NumberEntity):
     @property
     def native_value(self) -> float | None:
         f = self.feature(F_TEMP)
-        return None if f is None else prop(f, "value")
+        return None if f is None else as_number(prop(f, "value"))
 
     async def async_set_native_value(self, value: float) -> None:
         v = int(value) if float(value).is_integer() else value
@@ -250,7 +259,7 @@ class HygieneStartTime(HygieneEntity, TimeEntity):
         hour, minute, _ = self.trigger_state()
         if hour is None or minute is None:
             return None
-        return time(int(hour), int(minute))
+        return time(hour, minute)
 
     async def async_set_value(self, value: time) -> None:
         self.require_enabled()

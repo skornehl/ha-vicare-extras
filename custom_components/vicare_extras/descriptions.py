@@ -32,7 +32,7 @@ from .const import (
 )
 from .coordinator import ExtrasDevice
 from .core_overlap import NO_OVERLAP, Overlap
-from .power_check import ELECTRICITY, GAS, GAS_PREFIX, Family, period_anchor, period_label
+from .power_check import ELECTRICITY, GAS, GAS_PREFIX, Family, is_number, period_anchor, period_label
 from .schedules import format_day
 
 # Features represented by writable entities (switch/number/select/time).
@@ -95,8 +95,18 @@ def has_enabled(features: dict[str, Feature], prefix: str) -> bool:
     return any(name.startswith(prefix) and f.get("isEnabled", True) for name, f in features.items())
 
 
-def _value(name: str) -> Callable[[Feature], Any]:
-    return lambda f: prop(f, name)
+def as_number(value: Any) -> int | float | None:
+    """A value as the state of a number; None if it is none."""
+    return value if is_number(value) else None
+
+
+def as_bool(value: Any) -> bool | None:
+    """A value as on or off; None for text and lists, which would all be on."""
+    return bool(value) if isinstance(value, bool) or is_number(value) else None
+
+
+def _number(name: str) -> Callable[[Feature], int | float | None]:
+    return lambda f: as_number(prop(f, name))
 
 
 def _active(f: Feature) -> Any:
@@ -189,7 +199,8 @@ def _period_value(period: str, index: int, unit: str | None = None) -> Callable[
         values = prop(f, period)
         if not isinstance(values, list) or len(values) <= index:
             return None
-        return round(values[index], 2) if isinstance(values[index], (int, float)) else None
+        value = values[index]
+        return round(value, 2) if is_number(value) else None
 
     return value
 
@@ -214,7 +225,7 @@ def _period_attrs(
                 out["history"] = {
                     period_label(period, anchor, i): round(v, 2)
                     for i, v in enumerate(values[:limit])
-                    if i >= 1 and isinstance(v, (int, float))
+                    if i >= 1 and is_number(v)
                 }
         read_at = prop(f, f"{period}ValueReadAt")
         if read_at:
@@ -245,7 +256,7 @@ def _cop(period: str) -> Callable[[Feature, Feature], Any]:
         if not _same_period(period, heat, power):
             return None
         produced, used = prop(heat, period), prop(power, period)
-        if not isinstance(produced, (int, float)) or not isinstance(used, (int, float)) or used <= 0:
+        if not is_number(produced) or not is_number(used) or used <= 0:
             return None
         return round(produced / used, 2)
 
@@ -277,7 +288,10 @@ def _schedule_today(f: Feature) -> str | None:
     if not isinstance(entries, dict):
         return None
     day = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"][dt_util.now().weekday()]
-    return format_day(entries.get(day) or [])
+    try:
+        return format_day(entries.get(day) or [])
+    except (AttributeError, TypeError):
+        return None  # not the list of slots it should be
 
 
 def _holiday_attrs(f: Feature) -> dict[str, Any]:
@@ -303,7 +317,7 @@ def _classes(f: Feature) -> list[tuple[int, Any, str | None]]:
 
 
 def _classes_total(f: Feature) -> int | float | None:
-    counts = [c for _, c, _ in _classes(f) if isinstance(c, (int, float))]
+    counts = [c for _, c, _ in _classes(f) if is_number(c)]
     return sum(counts) if counts else None
 
 
@@ -320,7 +334,7 @@ def _classes_attrs(f: Feature) -> dict[str, Any]:
 def _pressure_range(f: Feature) -> tuple[float | None, float | None]:
     """Normal range of the system pressure: default pressure +- normal delta."""
     default, delta = prop(f, "defaultPressure"), prop(f, "normalPressureDelta")
-    if not isinstance(default, (int, float)) or not isinstance(delta, (int, float)):
+    if not is_number(default) or not is_number(delta):
         return None, None
     return round(default - delta, 2), round(default + delta, 2)
 
@@ -328,7 +342,7 @@ def _pressure_range(f: Feature) -> tuple[float | None, float | None]:
 def _pressure_outside(f: Feature, supply: Feature) -> bool | None:
     low, high = _pressure_range(f)
     value = prop(supply, "value")
-    if low is None or high is None or not isinstance(value, (int, float)):
+    if low is None or high is None or not is_number(value):
         return None
     return not low <= value <= high
 
@@ -429,7 +443,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     platform="sensor",
                     name=f"Heat produced {label} {plabel}",
                     feature=fname,
-                    value_fn=_value(p),
+                    value_fn=_number(p),
                     unit="kWh",
                     device_class="energy" if total else None,
                     state_class="total_increasing" if total else None,
@@ -482,7 +496,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 platform="sensor",
                 name="Hydraulic separator temperature",
                 feature=fname,
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 unit="°C",
                 device_class="temperature",
                 state_class="measurement",
@@ -503,7 +517,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 platform="sensor",
                 name=f"Target supply temperature circuit {m.group(1)}",
                 feature=fname,
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 unit="°C",
                 device_class="temperature",
                 state_class="measurement",
@@ -519,7 +533,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 platform="binary_sensor",
                 name="Internal boiler pump",
                 feature=fname,
-                value_fn=lambda f: None if prop(f, "status") is None else prop(f, "status") == "on",
+                value_fn=_status_on,
                 device_class="running",
             )
         )
@@ -531,7 +545,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 platform="sensor",
                 name="Boiler pump target output",
                 feature=fname,
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 unit="%",
                 state_class="measurement",
             )
@@ -604,7 +618,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                         platform="sensor",
                         name=f"{label}: {rlabel} ({slabel})",
                         feature=prefix,
-                        value_fn=_value(pname),
+                        value_fn=_number(pname),
                         state_class=sclass,
                         enabled_default=default_on
                         and suffix == "AllStops"
@@ -624,7 +638,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                     platform="sensor",
                     name=f"{rt_label} ({slabel})",
                     feature=prefix,
-                    value_fn=_value(pname),
+                    value_fn=_number(pname),
                     unit="s",
                     device_class="duration",
                     state_class=sclass,
@@ -746,7 +760,7 @@ def _curated(dev: ExtrasDevice) -> list[Spec]:
                 platform="sensor",
                 name="Boiler target temperature",
                 feature="heating.boiler.temperature",
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 unit="°C",
                 device_class="temperature",
                 state_class="measurement",
@@ -761,7 +775,7 @@ def _temperature(key: str, name: str, feature: str, prop_name: str = "value", **
         platform="sensor",
         name=name,
         feature=feature,
-        value_fn=_value(prop_name),
+        value_fn=_number(prop_name),
         unit="°C",
         device_class="temperature",
         **kw,
@@ -844,7 +858,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                 platform="sensor",
                 name="Outside temperature damping",
                 feature=fname,
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 unit=unit,
                 device_class="duration" if unit in ("s", "min", "h") else None,
                 diagnostic=True,
@@ -862,7 +876,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                 platform="sensor",
                 name="Hot water hysteresis",
                 feature=fname,
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 unit="K",
                 attrs_fn=lambda f: {
                     "switch_on_value": prop(f, "switchOnValue"),
@@ -941,7 +955,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                     platform="sensor",
                     name=name,
                     feature=fname,
-                    value_fn=_value("value"),
+                    value_fn=_number("value"),
                     unit="L",
                     device_class="volume_storage",
                     diagnostic=True,
@@ -955,7 +969,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                 platform="sensor",
                 name="House heating load",
                 feature=fname,
-                value_fn=_value("value"),
+                value_fn=_number("value"),
                 # Per square meter and year (Viessmann).
                 unit="kWh/(m²·a)",
                 diagnostic=True,
@@ -970,7 +984,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                     platform="sensor",
                     name=f"House orientation {p}",
                     feature=fname,
-                    value_fn=_value(p),
+                    value_fn=_number(p),
                     unit="°",
                     diagnostic=True,
                 )
@@ -1002,7 +1016,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
                     platform="sensor",
                     name=name,
                     feature=fname,
-                    value_fn=_value("defaultLimit"),
+                    value_fn=_number("defaultLimit"),
                     attrs_fn=_limit_attrs,
                     unit="%",
                     diagnostic=True,
@@ -1013,7 +1027,7 @@ def _more(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
 
 def _status_on(f: Feature) -> bool | None:
     status = prop(f, "status")
-    return None if status is None else status == "on"
+    return status == "on" if isinstance(status, str) else None
 
 
 def _status_attrs(f: Feature) -> dict[str, Any]:
@@ -1046,7 +1060,7 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
 
     def sensor(key: str, name: str, fname: str, pname: str = "value", **kw: Any) -> Spec:
         unit = kw.pop("unit", None) or prop_unit(feats[fname], pname)
-        return Spec(key=key, platform="sensor", name=name, feature=fname, value_fn=_value(pname), unit=unit, **kw)
+        return Spec(key=key, platform="sensor", name=name, feature=fname, value_fn=_number(pname), unit=unit, **kw)
 
     def binary(key: str, name: str, fname: str, value_fn: Callable[[Feature], Any] = _active, **kw: Any) -> Spec:
         return Spec(key=key, platform="binary_sensor", name=name, feature=fname, value_fn=value_fn, **kw)
@@ -1299,7 +1313,7 @@ def _generic(dev: ExtrasDevice, handled: set[str]) -> list[Spec]:
                         platform="binary_sensor",
                         name=name,
                         feature=fname,
-                        value_fn=_value(pname),
+                        value_fn=(lambda f, n=pname: prop(f, n)),
                         enabled_default=False,
                         diagnostic=True,
                     )
@@ -1314,7 +1328,7 @@ def _generic(dev: ExtrasDevice, handled: set[str]) -> list[Spec]:
                         platform="sensor",
                         name=name,
                         feature=fname,
-                        value_fn=_value(pname),
+                        value_fn=_number(pname),
                         unit=unit,
                         device_class=dclass,
                         state_class="measurement" if dclass else None,
@@ -1331,7 +1345,7 @@ def _generic(dev: ExtrasDevice, handled: set[str]) -> list[Spec]:
                         platform="sensor",
                         name=name,
                         feature=fname,
-                        value_fn=(lambda f, n=pname: len(prop(f, n) or [])),
+                        value_fn=(lambda f, n=pname: _size(prop(f, n))),
                         attrs_fn=(lambda f, n=pname: _value_attrs(prop(f, n))),
                         enabled_default=False,
                         diagnostic=True,
@@ -1352,6 +1366,10 @@ def _generic(dev: ExtrasDevice, handled: set[str]) -> list[Spec]:
     return specs
 
 
+def _size(value: Any) -> int | None:
+    return len(value) if isinstance(value, (list, dict)) else None
+
+
 def _value_attrs(value: Any) -> dict[str, Any]:
     value, truncated = bounded(value)
     return {"value": value, "truncated": True} if truncated else {"value": value}
@@ -1370,7 +1388,7 @@ GAS_UNIT = "m³"
 def _gas_kwh(feature: Feature, name: str, calorific: float) -> float | None:
     """m³ x calorific value - only when the API reports the value in m³."""
     value = prop(feature, name)
-    if value is None or prop_unit(feature, name) != GAS_UNIT:
+    if not is_number(value) or prop_unit(feature, name) != GAS_UNIT:
         return None
     energy: float = round(value * calorific, 2)
     return energy
