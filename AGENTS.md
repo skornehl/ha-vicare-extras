@@ -103,9 +103,10 @@ The same in all of Sebastian's repositories.
 - **New data points:** `known_datapoints.json` holds the data points that are
   not reported to the user as new (`datapoint_catalog.py`). Its part `pyvicare`
   is written by `python scripts/known_datapoints.py <PyViCare checkout>`; CI
-  compares it with the commit named in the file. When somebody reports a data
-  point that gets no entity, enter it by hand under `triaged`. One that gets a
-  named entity needs no entry. `report_url()` fills in title and body, no issue
+  compares it with the commit named in the file. Every data point that somebody
+  reports gets a named entity, also when Sebastian's own devices do not have it;
+  it then needs no entry in the file. Only one that cannot be an entity is
+  entered by hand under `triaged`. `report_url()` fills in title and body, no issue
   form: the GitHub app leaves the text empty for a form. The form
   `.github/ISSUE_TEMPLATE/new-datapoint.yml` is for reports by hand.
 - **Values in that report** become public, so `datapoint_values.py` masks all

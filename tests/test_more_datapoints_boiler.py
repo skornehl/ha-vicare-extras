@@ -65,6 +65,7 @@ def boiler_features() -> list[dict]:
         feature("heating.cop.photovoltaic", {"value": num(3.1, "")}),
         feature("heating.seer.cooling", {"value": num(4.2, "")}),
         feature("heating.outdoor.defrosting.thermalEnergy", {"value": num(1.5, "kilowattHour")}),
+        feature("heating.solar.power.cumulativeProduced", {"value": num(1234, "kilowattHour")}),
         feature("heating.circuits.0.circulation.secondaryPump", _status("off")),
         feature("heating.circuits.0.sensors.humidity.dewpoint", _status("ok")),
         feature("heating.circuits.0.sensors.temperature.room", {**_status("connected"), "value": num(20.5, "celsius")}),
@@ -93,7 +94,7 @@ async def test_every_boiler_data_point_gets_a_curated_entity_and_no_generic_one(
         "dhw_cylinder_max_temperature", "anode_current", "dhw_cylinder_frost_protection",
         "circuit_0_zone_connected", "circuit_0_zone_demand", "circuit_0_heating_hysteresis_switch_on",
         "circuit_0_cooling_hysteresis_activation", "circuit_0_cooling_hysteresis_deactivation",
-        "cop_photovoltaic", "seer_cooling", "defrosting_thermal_energy",
+        "cop_photovoltaic", "seer_cooling", "defrosting_thermal_energy", "solar_yield_total",
         "circuit_0_heating_hysteresis_switch_off", "circuit_0_secondary_pump", "circuit_0_dew_point_detector",
         "circuit_0_room_temperature_sensor_status", "circuit_0_dhw_schedule", "circuit_0_dhw_schedule_today",
     }
@@ -156,6 +157,20 @@ async def test_defrosting_energy_is_not_reported_as_new() -> None:
     assert new_datapoints(device([feat]), Catalog({})) == {}
     odd = feature("heating.outdoor.defrosting.thermalEnergy", {"other": num(1.5, "kilowattHour")})
     assert "defrosting_thermal_energy" not in _specs([odd])
+
+
+async def test_solar_yield_total_has_statistics_only_as_energy() -> None:
+    fname = "heating.solar.power.cumulativeProduced"
+    for reported, unit, device_class, state_class in (
+        ("kilowattHour", "kWh", "energy", "total_increasing"),
+        ("wattHour", "Wh", "energy", "total_increasing"),
+        ("", None, None, None),
+    ):
+        feat = feature(fname, {"value": num(1234, reported)})
+        spec = _specs([feat])["solar_yield_total"]
+        assert (spec.unit, spec.device_class, spec.state_class) == (unit, device_class, state_class)
+        assert spec.value_fn(feat) == 1234
+        assert new_datapoints(device([feat]), Catalog({})) == {}
 
 
 async def test_translation_keys() -> None:

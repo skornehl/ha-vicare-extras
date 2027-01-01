@@ -1270,6 +1270,9 @@
       "defrosting_thermal_energy": {
         "name": "Wärmeenergie Abtauung"
       },
+      "solar_yield_total": {
+        "name": "Solarertrag gesamt"
+      },
       "cop_heating_last_month": {
         "name": "JAZ Heizung letzter Monat"
       },

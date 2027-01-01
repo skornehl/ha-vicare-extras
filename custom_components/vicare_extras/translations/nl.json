@@ -1270,6 +1270,9 @@
       "defrosting_thermal_energy": {
         "name": "Thermische energie ontdooiing"
       },
+      "solar_yield_total": {
+        "name": "Zonneopbrengst totaal"
+      },
       "cop_heating_last_month": {
         "name": "COP verwarming vorige maand"
       },

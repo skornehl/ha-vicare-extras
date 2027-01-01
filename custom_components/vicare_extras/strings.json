@@ -1270,6 +1270,9 @@
       "defrosting_thermal_energy": {
         "name": "Defrosting thermal energy"
       },
+      "solar_yield_total": {
+        "name": "Solar yield total"
+      },
       "cop_heating_last_month": {
         "name": "COP heating last month"
       },
