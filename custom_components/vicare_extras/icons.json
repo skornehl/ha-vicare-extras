@@ -588,6 +588,9 @@
       "defrosting_thermal_energy": {
         "default": "mdi:snowflake-melt"
       },
+      "solar_yield_total": {
+        "default": "mdi:solar-power"
+      },
       "cop_heating_last_month": {
         "default": "mdi:heat-pump-outline"
       },

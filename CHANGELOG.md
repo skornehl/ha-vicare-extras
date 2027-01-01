@@ -11,6 +11,13 @@ from which Home Assistant version on is listed under
 
 ## [Unreleased]
 
+### Added
+
+- *Solar yield total* of a solar thermal system
+  (`heating.solar.power.cumulativeProduced`). It was a disabled generic
+  diagnostic before; that one is removed, so use the new sensor if you had
+  enabled it. ([#132])
+
 ## [1.14.0] - 2026-12-30
 
 ### Added
@@ -609,3 +616,4 @@ a login or API calls of its own.
 [#124]: https://github.com/skornehl/ha-vicare-extras/pull/124
 [#126]: https://github.com/skornehl/ha-vicare-extras/pull/126
 [#127]: https://github.com/skornehl/ha-vicare-extras/pull/127
+[#132]: https://github.com/skornehl/ha-vicare-extras/pull/132

@@ -1155,6 +1155,16 @@ def _more_boiler(dev: ExtrasDevice, has: Callable[[str], bool]) -> list[Spec]:
             sensor("defrosting_thermal_energy", "Defrosting thermal energy", fname,
                    device_class="energy" if unit in ("Wh", "kWh") else None)
         )
+    # The core has the solar yield of the day, week, month and year, not the total.
+    fname = "heating.solar.power.cumulativeProduced"
+    if ok(fname, "value"):
+        unit = prop_unit(feats[fname], "value")
+        energy = unit in ("Wh", "kWh")
+        specs.append(
+            sensor("solar_yield_total", "Solar yield total", fname,
+                   device_class="energy" if energy else None,
+                   state_class="total_increasing" if energy else None)
+        )
 
     # --- temperatures of the system
     for fname, key, name in (
